@@ -91,6 +91,10 @@ describe('tiny-sdd-ui start / health / stop', () => {
     const sandbox = makeSandbox(version.value);
     const before = await cli(sandbox, ['status', '--json']);
     assert.equal(before.code, 3);
+    assert.equal(before.stdout.includes(JSON.stringify({ configFile: sandbox.configFile }).slice(1, -1)), true);
+    const beforeText = await cli(sandbox, ['status']);
+    assert.equal(beforeText.code, 3);
+    assert.equal(beforeText.stdout.trimEnd().split('\n').at(-1), `config ${sandbox.configFile}`);
     writeConfig(sandbox);
     const { child, listening } = startForeground(sandbox);
     const base = await listening;
@@ -124,7 +128,11 @@ describe('tiny-sdd-ui start / health / stop', () => {
       address: base,
       version: version.value,
       tinysdd: { version: version.value, path: sandbox.env['TINYSDD_BIN'] },
+      configFile: sandbox.configFile,
     });
+    const statusText = await cli(sandbox, ['status']);
+    assert.equal(statusText.stdout.trimEnd().split('\n').at(-1), `config ${sandbox.configFile}`);
+    assert.equal(statusText.stdout.includes(TEST_ACCESS_KEY), false);
 
     const exited = new Promise<void>((resolve) => child.once('exit', () => { resolve(); }));
     const stopped = await cli(sandbox, ['stop', '--json']);

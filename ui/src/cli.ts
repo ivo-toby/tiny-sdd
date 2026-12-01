@@ -169,10 +169,11 @@ async function runStatus(context: StartContext, json: boolean): Promise<number> 
   const { info } = state.value;
   const address = `http://${info.host}:${String(info.port)}`;
   if (json) {
-    out(`${JSON.stringify({ ok: true, running: true, pid: info.pid, address, version: info.version, tinysdd: info.tinysdd })}\n`);
+    out(`${JSON.stringify({ ok: true, running: true, pid: info.pid, address, version: info.version, tinysdd: info.tinysdd, configFile: context.locations.configFile })}\n`);
   } else {
     out(`tiny-sdd-ui is running (pid ${String(info.pid)}) at ${address}\n`);
     out(`daemon ${info.version}, tinysdd ${info.tinysdd.version} (${info.tinysdd.path})\n`);
+    out(`config ${context.locations.configFile}\n`);
   }
   return EXIT_OK;
 }
@@ -186,9 +187,10 @@ async function reportNotRunning(context: StartContext, json: boolean): Promise<n
   });
   const tinysdd = found.ok ? found.value : null;
   if (json) {
-    out(`${JSON.stringify({ ok: true, running: false, version: context.version, tinysdd })}\n`);
+    out(`${JSON.stringify({ ok: true, running: false, version: context.version, tinysdd, configFile: context.locations.configFile })}\n`);
   } else {
     out(`tiny-sdd-ui is not running (daemon ${context.version}, tinysdd ${tinysdd?.version ?? 'not found'}).\n`);
+    out(`config ${context.locations.configFile}\n`);
   }
   return EXIT_NOT_RUNNING;
 }

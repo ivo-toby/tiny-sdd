@@ -62,7 +62,7 @@ document. There is no install step that puts `tiny-sdd-ui` on `PATH`: call
 | `tiny-sdd-ui start` | Runs the daemon in the foreground until SIGINT or SIGTERM. Creates the config file on first use. |
 | `tiny-sdd-ui start --detach` | Starts it in the background, waits until `/health` answers, prints the address and pid, and exits. Output goes to `daemon.log` in the data directory. |
 | `tiny-sdd-ui stop [--json]` | Stops the running daemon with SIGTERM and waits up to 10 seconds for it to exit. |
-| `tiny-sdd-ui status [--json]` | Prints whether it runs, the pid, the address, the daemon version and the CLI path and version. |
+| `tiny-sdd-ui status [--json]` | Prints whether it runs, the pid, the address, the daemon version, the CLI path and version, and the config file path (`configFile` with `--json`), also when it does not run. It never prints the access key. |
 | `tiny-sdd-ui project add PATH [--name NAME] [--json]` | Registers a project. |
 | `tiny-sdd-ui project remove ID [--json]` | Unregisters a project. It deletes nothing in the project. |
 | `tiny-sdd-ui project list [--json]` | Lists projects and whether each is available. |
