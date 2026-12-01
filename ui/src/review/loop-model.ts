@@ -67,6 +67,7 @@ export function loopSummary(loop: StoredLoop): ReviewLoopSummary {
     rounds: loop.rounds.map((round) => roundSummary(round, loop.threshold)),
     reason: loop.reason,
     autoAccept: { requested: loop.autoAcceptRequested, applied: loop.autoAccept?.applied === true, note: loop.autoAccept?.note ?? null },
+    verification: loop.verification ?? null,
     updatedAt: loop.updatedAt,
   };
 }

@@ -5,7 +5,7 @@ import type { LoopProject } from './ports.js';
 import { renderReport, writeReport } from './report.js';
 import { ReviewRun } from './reviewer.js';
 import { loadRunMaterial } from './run-material.js';
-import { accept, applyRun, awaitRun, record, startRun } from './run-steps.js';
+import { accept, applyRun, awaitRun, record, startRun, verifyStep } from './run-steps.js';
 import { resolveReviewer } from './settings.js';
 import { endLoop, failure, iso, MAX_ATTEMPTS, type Ctx, type StepHost } from './step-kit.js';
 import { sessionFileFor, type LoopState, type StoredLoop } from './store.js';
@@ -50,7 +50,7 @@ async function reviewRound(ctx: Ctx, loop: StoredLoop): Promise<boolean> {
   return judge(ctx, answer);
 }
 
-async function judge(ctx: Ctx, answer: Awaited<ReturnType<ReviewRun['run']>>): Promise<boolean> {
+function judge(ctx: Ctx, answer: Awaited<ReturnType<ReviewRun['run']>>): boolean {
   const { host, project, key } = ctx;
   const loop = host.get(key);
   if (loop?.state !== 'reviewing') {
@@ -71,12 +71,12 @@ async function judge(ctx: Ctx, answer: Awaited<ReturnType<ReviewRun['run']>>): P
   const saved = host.transition(key, ['reviewing'], (current) =>
     withRound(current, { state: 'done', finishedAt: iso(host), verdict: parsed.value.verdict, summary: parsed.value.summary, findings: parsed.value.findings, counts: countBySeverity(parsed.value.findings), reportPath: written.value }),
   );
-  return saved !== undefined && (await decide(ctx));
+  return saved !== undefined && decide(ctx);
 }
 
-/** What a judged round leads to: the end of a manual review, a revision, the round limit, or a clean end. */
-async function decide(ctx: Ctx): Promise<boolean> {
-  const { host, project, key } = ctx;
+/** What a judged round leads to: the end of a manual review, a revision, the round limit, or the verification of a clean run. */
+function decide(ctx: Ctx): boolean {
+  const { host, key } = ctx;
   const loop = host.get(key);
   if (loop?.state !== 'reviewing') {
     return false;
@@ -90,11 +90,8 @@ async function decide(ctx: Ctx): Promise<boolean> {
   if (blocking.length > 0) {
     return nextRevision(ctx, loop, blocking.length);
   }
-  if (!loop.autoAcceptRequested) {
-    endLoop(host, key, 'clean', null);
-    return false;
-  }
-  return autoAccept(ctx, loop, project.ref.path);
+  // A clean review always goes through the CLI's own checks: the operator sees them whether or not the loop may accept.
+  return host.transition(key, ['reviewing'], (current) => ({ ...current, state: 'verifying', intentAt: iso(host) })) !== undefined;
 }
 
 function nextRevision(ctx: Ctx, loop: StoredLoop, open: number): boolean {
@@ -107,27 +104,9 @@ function nextRevision(ctx: Ctx, loop: StoredLoop, open: number): boolean {
   return host.transition(key, ['reviewing'], (current) => ({ ...current, state: 'recording', intentAt: iso(host) })) !== undefined;
 }
 
-async function autoAccept(ctx: Ctx, loop: StoredLoop, projectPath: string): Promise<boolean> {
-  const { host, key } = ctx;
-  const { checks } = host.deps;
-  const available = checks.availability();
-  if (!available.available) {
-    host.transition(key, ['reviewing'], (current) => ({ ...current, state: 'clean', autoAccept: { applied: false, note: available.reason } }));
-    return false;
-  }
-  const outcome = await checks.run(projectPath, loop.taskId, loop.runId);
-  if (outcome.kind !== 'passed') {
-    const what = outcome.kind === 'failed' ? 'failed' : 'could not run';
-    endLoop(host, key, 'failed', { code: 'CHECKS_NOT_PASSED', message: `The independently run checks ${what}: ${outcome.detail} Nothing was applied or accepted.` });
-    return false;
-  }
-  return host.transition(key, ['reviewing'], (current) => ({ ...current, state: 'applying' })) !== undefined;
-}
-
-
 function reviewingStep(ctx: Ctx, loop: StoredLoop): Promise<boolean> {
   if (lastRound(loop).state === 'done') {
-    return decide(ctx);
+    return Promise.resolve(decide(ctx));
   }
   return ctx.host.hasRun(ctx.key) ? Promise.resolve(false) : roundOrGiveUp(ctx, loop);
 }
@@ -139,6 +118,7 @@ const idle: Handler = () => Promise.resolve(false);
 /** One handler per state; the ended states do nothing. */
 const HANDLERS: Readonly<Record<LoopState, Handler>> = {
   reviewing: reviewingStep,
+  verifying: verifyStep,
   recording: record,
   starting: startRun,
   awaiting_run: (ctx, loop) => Promise.resolve(awaitRun(ctx, loop)),

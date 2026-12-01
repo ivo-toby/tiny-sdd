@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { findingsAnswer, makeLaunch, NOW, OPERATOR_LABEL } from './engine-fixtures.js';
+import { findingsAnswer, makeLaunch, makeVerification, NOW, OPERATOR_LABEL } from './engine-fixtures.js';
 import { completeLastLaunch, finishedRun, makeRig, PROJECT, RUN_1, RUN_2, state, TASK, until, type Rig } from './engine-rig.js';
 import { newRound } from './loop-model.js';
 import { loadLoops, saveLoop, type LoopState, type StoredLoop, type StoredRound } from './store.js';
@@ -158,11 +158,58 @@ describe('restart: awaiting_run', () => {
   });
 });
 
+describe('restart: verifying', () => {
+  const clean = { rounds: [doneRound({ findings: [], verdict: 'clean', counts: { P0: 0, P1: 0, P2: 0, P3: 0, P4: 0 } })] };
+
+  it('runs the checks when the earlier daemon recorded none', async () => {
+    const rig = restart(stored('verifying', clean));
+    await until(rig, () => state(rig) === 'clean', 'the verification');
+    assert.deepEqual(rig.client.calls, [`verify ${TASK} ${RUN_1}`]);
+    assert.equal(rig.engine.loopOf(PROJECT, TASK)?.verification?.status, 'passed');
+  });
+
+  it('adopts a current verification recorded after the step began, and does not run the checks again', async () => {
+    const before = makeRig();
+    finishedRun(before);
+    before.project.setTask(TASK, { verifications: [makeVerification(RUN_1, 'passed', { verifiedAt: '2026-12-01T10:05:00.000Z' })] });
+    saveLoop(before.dataDir, stored('verifying', { ...clean, autoAcceptRequested: true, intentAt: '2026-12-01T10:00:00.000Z' }));
+    const rig = makeRig({ from: before });
+    await until(rig, () => state(rig) === 'accepted', 'accepted');
+    assert.deepEqual(rig.client.calls.map((call) => call.split(' ')[0]), ['apply', 'review']);
+  });
+
+  it('does not adopt a verification from before the step began or one that is not current', async () => {
+    for (const patch of [{ verifiedAt: '2026-12-01T09:00:00.000Z' }, { current: false, staleReasons: ['candidate'] }]) {
+      const before = makeRig();
+      finishedRun(before);
+      before.project.setTask(TASK, { verifications: [makeVerification(RUN_1, 'passed', { verifiedAt: '2026-12-01T10:05:00.000Z', ...patch })] });
+      saveLoop(before.dataDir, stored('verifying', { ...clean, intentAt: '2026-12-01T10:00:00.000Z' }));
+      const rig = makeRig({ from: before });
+      await until(rig, () => state(rig) === 'clean', 'the verification');
+      assert.deepEqual(rig.client.calls, [`verify ${TASK} ${RUN_1}`]);
+    }
+  });
+});
+
 describe('restart: applying and accepting', () => {
   const auto = { autoAcceptRequested: true };
+  const verified = (rig: Rig): void => {
+    rig.project.setTask(TASK, { verifications: [makeVerification(RUN_1, 'passed')] });
+  };
+
+  it('stops at the operator, applying nothing, when no current passed verification backs the apply', async () => {
+    const rig = restart(stored('applying', auto));
+    await until(rig, () => state(rig) === 'clean', 'held at the operator');
+    assert.equal(rig.client.calls.length, 0);
+    assert.match(rig.engine.loopOf(PROJECT, TASK)?.autoAccept.note ?? '', /not current any more/u);
+  });
 
   it('applies, then records accepted', async () => {
-    const rig = restart(stored('applying', { ...auto, rounds: [doneRound({ findings: [], verdict: 'clean', counts: { P0: 0, P1: 0, P2: 0, P3: 0, P4: 0 } })] }));
+    const before = makeRig();
+    finishedRun(before);
+    verified(before);
+    saveLoop(before.dataDir, stored('applying', { ...auto, rounds: [doneRound({ findings: [], verdict: 'clean', counts: { P0: 0, P1: 0, P2: 0, P3: 0, P4: 0 } })] }));
+    const rig = makeRig({ from: before });
     await until(rig, () => state(rig) === 'accepted', 'accepted');
     assert.deepEqual(rig.client.calls.map((call) => call.split(' ')[0]), ['apply', 'review']);
   });
@@ -170,7 +217,7 @@ describe('restart: applying and accepting', () => {
   it('does not apply twice when the CLI already holds the apply', async () => {
     const before = makeRig();
     finishedRun(before);
-    before.project.setTask(TASK, { applied: { runId: RUN_1, appliedAt: NOW, files: 1 } });
+    before.project.setTask(TASK, { applied: { runId: RUN_1, appliedAt: NOW, files: 1 }, verifications: [makeVerification(RUN_1, 'passed')] });
     saveLoop(before.dataDir, stored('applying', auto));
     const rig = makeRig({ from: before });
     await until(rig, () => state(rig) === 'accepted', 'accepted');

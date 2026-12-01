@@ -3,7 +3,7 @@ import type { HarnessFactory } from '../conversations/harness.js';
 import type { HubProject, ProjectHub } from '../projects/hub.js';
 import { createTinysddClient } from '../tinysdd/client.js';
 import { createReviewEngine, type ReviewEngine } from './engine.js';
-import { NO_INDEPENDENT_CHECKS, type IndependentChecks, type LoopClient, type LoopProject, type LoopProjects } from './ports.js';
+import { type LoopClient, type LoopProject, type LoopProjects } from './ports.js';
 import type { ReviewConfig, ReviewerConfig } from './settings.js';
 
 const CLIENT_TIMEOUT_MS = 30_000;
@@ -19,7 +19,6 @@ export interface ReviewWiring {
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly factory?: HarnessFactory;
   readonly client?: LoopClient;
-  readonly checks?: IndependentChecks;
   readonly announce?: (line: string) => void;
   readonly now?: () => Date;
   readonly reviewTimeoutMs?: number;
@@ -71,7 +70,6 @@ export function createReviewService(wiring: ReviewWiring): ReviewEngine {
     promptFile: wiring.promptFile,
     env: wiring.env ?? process.env,
     config: { reviewer: wiring.reviewer ?? {}, review: wiring.review ?? {} },
-    checks: wiring.checks ?? NO_INDEPENDENT_CHECKS,
     now: wiring.now ?? (() => new Date()),
     announce: wiring.announce ?? (() => undefined),
     ...(wiring.reviewTimeoutMs === undefined ? {} : { reviewTimeoutMs: wiring.reviewTimeoutMs }),

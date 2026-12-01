@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ReviewLoopState, ReviewLoopSummary } from '../../src/api/review-contract.js';
-import { planFor } from './actions.js';
-import { isLoopActive, loopLabel, loopOf, roundsWord } from './review-model.js';
+import { planFor, verifyPlan } from './actions.js';
+import { isLoopActive, loopLabel, loopOf, roundsWord, verificationLine } from './review-model.js';
 import { taskPill, taskRows } from './rows.js';
 import { first, launch, task, view } from './test-fixtures.js';
 import { turnItems, yourTurnCount } from './turn.js';
@@ -15,11 +15,11 @@ function loop(state: ReviewLoopState, extra: Partial<ReviewLoopSummary> = {}): R
     { n: 1, runId: 'worker-8', state: 'done' as const, counts: { ...COUNTS, P1: 1 }, blocking: 1, reportPath: 'docs/reviews/T-1/round-1.md' },
     { n: 2, runId: 'worker-9', state: 'done' as const, counts: { ...COUNTS, P1: 2, P4: 1 }, blocking: 2, reportPath: 'docs/reviews/T-1/round-2.md' },
   ];
-  return { taskId: 'T-1', mode: 'loop', state, threshold: 'P2', maxRounds: 3, round: 2, runId: 'worker-9', rounds, reason: null, autoAccept: { requested: false, applied: false, note: null }, updatedAt: '2026-12-01T10:06:00.000Z', ...extra };
+  return { taskId: 'T-1', mode: 'loop', state, threshold: 'P2', maxRounds: 3, round: 2, runId: 'worker-9', rounds, reason: null, autoAccept: { requested: false, applied: false, note: null }, verification: null, updatedAt: '2026-12-01T10:06:00.000Z', ...extra };
 }
 
 function withLoop(state: ReviewLoopState, extra: Partial<ReviewLoopSummary> = {}, launches = [FINISHED]): ReturnType<typeof view> {
-  return view({ tasks: [task('T-1')], launches, review: { settings: { enabled: true, threshold: 'P2', maxRounds: 3, operatorSet: true, autoAccept: { requested: false, available: false, reason: null }, reviewer: { provider: 'p', model: 'm' }, problem: null, armedAt: null }, loops: { 'T-1': loop(state, extra) } } });
+  return view({ tasks: [task('T-1')], launches, review: { settings: { enabled: true, threshold: 'P2', maxRounds: 3, operatorSet: true, autoAccept: { requested: false }, reviewer: { provider: 'p', model: 'm' }, problem: null, armedAt: null }, loops: { 'T-1': loop(state, extra) } } });
 }
 
 describe('loop labels', () => {
@@ -69,6 +69,29 @@ describe('Your turn with a loop', () => {
   it('shows the auto-accept note on a clean ending', () => {
     const item = first(turnItems(withLoop('clean', { autoAccept: { requested: true, applied: false, note: 'Auto-accept is on, but this daemon cannot run checks by itself.' } })));
     assert.match(item.detail, /cannot run checks/u);
+  });
+
+  it('says what the independent checks found on the accept item, and never calls a failed run verified', () => {
+    const passed = { status: 'passed' as const, runId: 'worker-9', at: 'x', checks: [{ id: 'unit', outcome: 'passed' }, { id: 'lint', outcome: 'passed' }], note: null };
+    const ok = first(turnItems(withLoop('clean', { verification: passed })));
+    assert.equal(ok.title, 'Review finished clean after 2 rounds: accept?');
+    assert.match(ok.detail, /^Checks run independently of the worker passed \(unit, lint\)\./u);
+    const failed = { ...passed, status: 'failed' as const, checks: [{ id: 'unit', outcome: 'timed_out' }, { id: 'lint', outcome: 'passed' }], note: 'Failed: unit timed out.' };
+    const bad = first(turnItems(withLoop('clean', { verification: failed, autoAccept: { requested: true, applied: false, note: 'Auto-accept did not apply: x Nothing was applied or accepted.' } })));
+    assert.match(bad.title, /the independent checks did not pass: accept\?$/u);
+    assert.match(bad.detail, /did not pass: unit timed out\./u);
+    assert.match(bad.detail, /Nothing was applied or accepted\./u);
+    assert.match(verificationLine({ ...passed, status: 'not_run', checks: [], note: 'runner missing' }), /could not be run independently of the worker: runner missing/u);
+  });
+
+  it('plans the Verify button for one run: no confirmation, the run id in the body', () => {
+    const plan = verifyPlan(task('T-1'), 'worker-9', false);
+    assert.equal(plan.kind, 'verify');
+    assert.equal(plan.confirm, false);
+    assert.equal(plan.label, 'Verify');
+    assert.equal(plan.path, 'tasks/T-1/verify');
+    assert.deepEqual(plan.body({}), { runId: 'worker-9' });
+    assert.equal(verifyPlan(task('T-1'), 'worker-9', true).label, 'Verify again');
   });
 
   it('reports the round limit with the open findings, and a failure with its reason', () => {

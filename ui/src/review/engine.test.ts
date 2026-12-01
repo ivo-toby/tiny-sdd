@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { CRASH, findingsAnswer, HANG, makeLaunch, makeTask, OPERATOR_LABEL, writeRun } from './engine-fixtures.js';
+import { CRASH, findingsAnswer, HANG, makeLaunch, makeTask, makeVerification, OPERATOR_LABEL, writeRun } from './engine-fixtures.js';
 import { completeLastLaunch, finishedRun, makeRig, PROJECT, reportFile, RUN_1, RUN_2, RUN_3, state, TASK, until, type Rig } from './engine-rig.js';
 import type { ReviewLoopView } from '../api/review-contract.js';
 import type { Launch, Task } from '../tinysdd/types.js';
@@ -32,7 +32,7 @@ describe('review loop: the way through', () => {
   it('reviews a finished run, records a revision, starts the next run on it, and ends clean at the operator', async () => {
     const rig = makeRig({ script: FINDINGS_THEN_CLEAN });
     await toClean(rig);
-    assert.deepEqual(rig.client.calls.map((call) => call.replace(/ evidence.*/u, '')), [`review ${TASK} revision`, `start ${TASK} base=${RUN_1}`]);
+    assert.deepEqual(rig.client.calls.map((call) => call.replace(/ evidence.*/u, '')), [`review ${TASK} revision`, `start ${TASK} base=${RUN_1}`, `verify ${TASK} ${RUN_2}`]);
     assert.equal(rig.client.reviews[0]?.by, OPERATOR_LABEL);
     assert.equal(rig.client.reviews[0].evidence, `docs/reviews/${TASK}/round-1.md`);
     assert.equal(rig.client.starts[0]?.worker, 'small');
@@ -86,7 +86,7 @@ describe('review loop: the way through', () => {
     const strict = makeRig({ review: { enabled: true, operator: 'ivo', threshold: 'P1' }, script: () => findingsAnswer([...P3, ...P2]) });
     finishedRun(strict);
     await until(strict, () => state(strict) === 'clean', 'a clean end below the threshold');
-    assert.equal(strict.client.calls.length, 0);
+    assert.deepEqual(strict.client.calls, [`verify ${TASK} ${RUN_1}`]);
     assert.match(reportFile(strict, 1), /Reported, not required/u);
   });
 });
@@ -320,56 +320,94 @@ describe('review loop: the operator', () => {
   });
 });
 
-describe('review loop: auto-accept', () => {
-  const passing = { availability: () => ({ available: true as const }), run: () => Promise.resolve({ kind: 'passed' as const }) };
+function verificationOf(loop: ReviewLoopView): NonNullable<ReviewLoopView['verification']> {
+  assert.ok(loop.verification !== null, 'the loop recorded a verification');
+  return loop.verification;
+}
 
-  it('applies and records accepted with the delegated label only when requested and checks pass', async () => {
-    const rig = makeRig({ review: { enabled: true, operator: 'ivo', autoAccept: true }, checks: passing, script: FINDINGS_THEN_CLEAN });
+describe('review loop: independent verification and auto-accept', () => {
+  const AUTO = { enabled: true, operator: 'ivo', autoAccept: true };
+  const stateCalls = (rig: ReturnType<typeof makeRig>): string[] => rig.client.calls.filter((call) => !call.startsWith('verify')).map((call) => call.replace(/ evidence=.*? by=/u, ' by='));
+
+  it('verifies the clean run and applies and records accepted with the delegated label when the checks passed', async () => {
+    const rig = makeRig({ review: AUTO, script: FINDINGS_THEN_CLEAN });
     finishedRun(rig);
     await until(rig, () => state(rig) === 'awaiting_run', 'a revision run');
     completeLastLaunch(rig, RUN_2);
     await until(rig, () => state(rig) === 'accepted', 'accepted');
-    assert.deepEqual(rig.client.calls.slice(2).map((call) => call.replace(/ evidence=.*? by=/u, ' by=')), [`apply ${TASK} ${RUN_2} by=${OPERATOR_LABEL}`, `review ${TASK} accepted by=${OPERATOR_LABEL}`]);
-    assert.equal(loopOf(rig).autoAccept.applied, true);
-  });
-
-  it('never accepts when no independent checks exist: ends clean at the operator and says why', async () => {
-    const rig = makeRig({ review: { enabled: true, operator: 'ivo', autoAccept: true }, script: () => findingsAnswer([]) });
-    finishedRun(rig);
-    await until(rig, () => state(rig) === 'clean', 'clean');
+    assert.deepEqual(rig.client.calls.slice(2).map((call) => call.replace(/ evidence=.*? by=/u, ' by=')), [`verify ${TASK} ${RUN_2}`, `apply ${TASK} ${RUN_2} by=${OPERATOR_LABEL}`, `review ${TASK} accepted by=${OPERATOR_LABEL}`]);
+    assert.equal(rig.client.calls.filter((call) => call.startsWith('verify')).length, 1, 'only the clean run is verified');
     const loop = loopOf(rig);
-    assert.equal(loop.autoAccept.requested, true);
-    assert.equal(loop.autoAccept.applied, false);
-    assert.match(loop.autoAccept.note ?? '', /no command that runs a task's checks independently/u);
-    assert.equal(rig.client.calls.length, 0);
-    assert.equal(rig.engine.snapshotData(PROJECT)?.settings.autoAccept.available, false);
+    assert.equal(loop.autoAccept.applied, true);
+    assert.equal(verificationOf(loop).status, 'passed');
+    assert.equal(verificationOf(loop).runId, RUN_2);
   });
 
-  it('never accepts without the setting, even with passing checks', async () => {
-    const rig = makeRig({ checks: passing, script: () => findingsAnswer([]) });
+  it('verifies a clean run without the setting, shows the result and leaves apply and accept to the operator', async () => {
+    const rig = makeRig({ script: () => findingsAnswer([]) });
     finishedRun(rig);
     await until(rig, () => state(rig) === 'clean', 'clean');
-    assert.equal(rig.client.calls.length, 0);
+    assert.deepEqual(rig.client.calls, [`verify ${TASK} ${RUN_1}`]);
+    const loop = loopOf(rig);
+    assert.equal(loop.autoAccept.requested, false);
+    assert.equal(verificationOf(loop).status, 'passed');
+    assert.deepEqual(verificationOf(loop).checks, [{ id: 'unit', outcome: 'passed' }]);
   });
 
-  it('fails without applying when the checks fail or cannot run', async () => {
-    for (const outcome of [{ kind: 'failed' as const, detail: 'unit failed.' }, { kind: 'not_run' as const, detail: 'no runner.' }]) {
-      const rig = makeRig({ review: { enabled: true, operator: 'ivo', autoAccept: true }, checks: { availability: () => ({ available: true as const }), run: () => Promise.resolve(outcome) }, script: () => findingsAnswer([]) });
-      finishedRun(rig);
-      await until(rig, () => state(rig) === 'failed', 'failed');
-      assert.equal(loopOf(rig).reason?.code, 'CHECKS_NOT_PASSED');
-      assert.equal(rig.client.calls.length, 0);
-    }
+  it('stops at the operator, applying and accepting nothing, when a check fails', async () => {
+    const rig = makeRig({ review: AUTO, verify: 'failed', script: () => findingsAnswer([]) });
+    finishedRun(rig);
+    await until(rig, () => state(rig) === 'clean', 'clean');
+    assert.deepEqual(stateCalls(rig), []);
+    const loop = loopOf(rig);
+    assert.equal(verificationOf(loop).status, 'failed');
+    assert.match(verificationOf(loop).note ?? '', /unit failed/u);
+    assert.equal(loop.autoAccept.applied, false);
+    assert.match(loop.autoAccept.note ?? '', /did not pass \(unit failed\).*Nothing was applied or accepted/u);
+  });
+
+  it('stops at the operator with the reason when the checks cannot run', async () => {
+    const rig = makeRig({ review: AUTO, verify: 'refused', script: () => findingsAnswer([]) });
+    rig.client.failing = { verify: 'the host check runner is unavailable' };
+    finishedRun(rig);
+    await until(rig, () => state(rig) === 'clean', 'clean');
+    assert.deepEqual(stateCalls(rig), []);
+    const loop = loopOf(rig);
+    assert.equal(verificationOf(loop).status, 'not_run');
+    assert.match(verificationOf(loop).note ?? '', /host check runner is unavailable/u);
+    assert.match(loop.autoAccept.note ?? '', /could not be run independently/u);
+  });
+
+  it('never accepts at the round limit, even with passing checks', async () => {
+    const rig = makeRig({ review: { ...AUTO, maxRounds: 1 }, script: () => findingsAnswer([{ id: 'F1', class: 'P1' }]) });
+    finishedRun(rig);
+    await until(rig, () => state(rig) === 'limit', 'the round limit');
+    assert.deepEqual(rig.client.calls, []);
   });
 
   it('fails with the CLI refusal when apply or accept is refused', async () => {
     for (const failing of [{ apply: 'RUN_MALFORMED' }, { accept: 'APPLY_REQUIRED' }]) {
-      const rig = makeRig({ review: { enabled: true, operator: 'ivo', autoAccept: true }, checks: passing, script: () => findingsAnswer([]) });
+      const rig = makeRig({ review: AUTO, script: () => findingsAnswer([]) });
       rig.client.failing = failing;
       finishedRun(rig);
       await until(rig, () => state(rig) === 'failed', 'failed');
       assert.match(loopOf(rig).reason?.message ?? '', /RUN_MALFORMED|APPLY_REQUIRED/u);
     }
+  });
+
+  it('does not apply when the passed verification went stale before the apply', async () => {
+    const rig = makeRig({ review: AUTO, script: () => findingsAnswer([]) });
+    finishedRun(rig);
+    // The candidate changes the moment the verification is recorded: the CLI reports it as not current.
+    const original = rig.client.verifyRun.bind(rig.client);
+    rig.client.verifyRun = async (path, request) => {
+      const result = await original(path, request);
+      rig.project.setTask(TASK, { verifications: [makeVerification(RUN_1, 'passed', { current: false, staleReasons: ['candidate'] })] });
+      return result;
+    };
+    await until(rig, () => state(rig) === 'clean', 'held at the operator');
+    assert.deepEqual(stateCalls(rig), []);
+    assert.match(loopOf(rig).autoAccept.note ?? '', /did not pass|not current any more/u);
   });
 });
 

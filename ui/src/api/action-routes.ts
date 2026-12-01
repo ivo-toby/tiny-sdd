@@ -1,8 +1,8 @@
 import type { ProjectHub } from '../projects/hub.js';
-import type { Result } from '../result.js';
+import { ok, type Result } from '../result.js';
 import type { TinysddClient } from '../tinysdd/client.js';
 import type { ActionData } from './contract.js';
-import { parseAcceptFeature, parseApply, parseApprove, parseReview, parseStart, parseStop } from './action-body.js';
+import { parseAcceptFeature, parseApply, parseApprove, parseReview, parseStart, parseStop, parseVerify } from './action-body.js';
 import { availableProject } from './project-routes.js';
 import { sendData, sendFailure } from './respond.js';
 import type { Handler, Route } from './router.js';
@@ -43,6 +43,11 @@ export function actionRoutes(hub: ProjectHub, client: TinysddClient): Route[] {
     post('tasks/:taskId/approve', actionHandler(hub, parseApprove, (path, request) => client.approveTask(path, request))),
     post('tasks/:taskId/start', actionHandler(hub, parseStart, (path, request) => client.startWorker(path, request))),
     post('tasks/:taskId/apply', actionHandler(hub, parseApply, (path, request) => client.applyRun(path, request))),
+    // A failing check is a recorded result, so the route answers ok; the page reads the verdict from the snapshot.
+    post('tasks/:taskId/verify', actionHandler(hub, parseVerify, async (path, request) => {
+      const done = await client.verifyRun(path, request);
+      return done.ok ? ok({ action: 'verify', taskId: request.taskId, launchId: null, warnings: [] }) : done;
+    })),
     post('tasks/:taskId/review', actionHandler(hub, parseReview, (path, request) => client.reviewTask(path, request))),
     post('launches/:launchId/stop', actionHandler(hub, parseStop, (path, request) => client.stopLaunch(path, request))),
     post('features/:feature/accept', actionHandler(hub, parseAcceptFeature, (path, request) => client.acceptFeature(path, request))),

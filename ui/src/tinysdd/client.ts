@@ -14,6 +14,7 @@ import {
   reviewArgs,
   startArgs,
   stopArgs,
+  verifyArgs,
   type AcceptFeatureRequest,
   type ActionContext,
   type ApplyRequest,
@@ -21,14 +22,22 @@ import {
   type ReviewRequest,
   type StartRequest,
   type StopRequest,
+  type VerifyRequest,
 } from './action-args.js';
-import { parseDone, parseStart } from './parse-action.js';
-import type { FeatureReport, Launch, NextData, PhaseStatus, RunEventsPage, StatusData, UsageReport, WorkerInfo } from './types.js';
+import { parseDone, parseStart, parseVerify } from './parse-action.js';
+import type { FeatureReport, Launch, NextData, PhaseStatus, RunEventsPage, StatusData, UsageReport, VerifyResult, WorkerInfo } from './types.js';
 
 const STDERR_TAIL_CHARS = 500;
 const DEFAULT_LOCKED_RETRIES = 5;
 const DEFAULT_LOCKED_BACKOFF_MS = 100;
 const LOCKED = 'LOCKED';
+/** A failed check is a result, not a failure of the command: the CLI prints it beside this code. */
+const CHECKS_FAILED = 'VERIFY_CHECKS_FAILED';
+/** `task verify` runs every approved check of the task in a sandbox, so it may take minutes. */
+const VERIFY_TIMEOUT_MINUTES = 20;
+const SECONDS_PER_MINUTE = 60;
+const MS_PER_SECOND = 1000;
+const DEFAULT_VERIFY_TIMEOUT_MS = VERIFY_TIMEOUT_MINUTES * SECONDS_PER_MINUTE * MS_PER_SECOND;
 /** The shape the core accepts for a worker run id; checked here so nothing else reaches the CLI. */
 const RUN_ID = /^worker-[0-9A-Za-z-]+$/u;
 
@@ -58,6 +67,8 @@ export interface TinysddClientOptions {
   readonly lockedRetries?: number;
   /** Delay before retry n is n times this. Default 100 ms. */
   readonly lockedBackoffMs?: number;
+  /** The time limit of `task verify` alone. Default 20 minutes. */
+  readonly verifyTimeoutMs?: number;
 }
 
 export interface TinysddClient {
@@ -81,6 +92,11 @@ export interface TinysddClient {
   startWorker(projectPath: string, request: StartRequest): Promise<Result<ActionData>>;
   stopLaunch(projectPath: string, request: StopRequest): Promise<Result<ActionData>>;
   applyRun(projectPath: string, request: ApplyRequest): Promise<Result<ActionData>>;
+  /**
+   * `task verify`: runs the task's approved checks against the run's candidate and records the result with the run.
+   * It changes no task state. A failing check is a result (`verification.status` failed), not an error.
+   */
+  verifyRun(projectPath: string, request: VerifyRequest): Promise<Result<VerifyResult>>;
   reviewTask(projectPath: string, request: ReviewRequest): Promise<Result<ActionData>>;
   acceptFeature(projectPath: string, request: AcceptFeatureRequest): Promise<Result<ActionData>>;
   /** `worker events`; RUN_NOT_FOUND and RUN_OUTPUT_MISSING of the CLI come back as codes of their own. */
@@ -131,8 +147,13 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+function isVerify(args: readonly string[]): boolean {
+  return args[0] === 'task' && args[1] === 'verify';
+}
+
 async function runOnce(options: TinysddClientOptions, projectPath: string, args: readonly string[]): Promise<Result<unknown>> {
-  const outcome = await runTinysddProcess(options.binary, ['--json', '--project', projectPath, ...args], options.timeoutMs);
+  const timeoutMs = isVerify(args) ? (options.verifyTimeoutMs ?? DEFAULT_VERIFY_TIMEOUT_MS) : options.timeoutMs;
+  const outcome = await runTinysddProcess(options.binary, ['--json', '--project', projectPath, ...args], timeoutMs);
   return outcome.ok ? readEnvelope(outcome.value) : outcome;
 }
 
@@ -187,6 +208,13 @@ export function createTinysddClient(options: TinysddClientOptions): TinysddClien
     startWorker: (projectPath, request) => act(projectPath, startArgs(request), { action: 'start', taskId: request.taskId, launchId: null }, parseStart),
     stopLaunch: (projectPath, request) => act(projectPath, stopArgs(request), { action: 'stop', taskId: null, launchId: request.launchId }, parseDone),
     applyRun: (projectPath, request) => act(projectPath, applyArgs(request), { action: 'apply', taskId: request.taskId, launchId: null }, parseDone),
+    async verifyRun(projectPath, request) {
+      const result = await run(projectPath, verifyArgs(request));
+      if (result.ok) {
+        return parseVerify(result.value);
+      }
+      return result.error.cli?.code === CHECKS_FAILED ? parseVerify(result.error.cli.data) : result;
+    },
     reviewTask: (projectPath, request) => act(projectPath, reviewArgs(request), { action: 'review', taskId: request.taskId, launchId: null }, parseDone),
     acceptFeature: (projectPath, request) => act(projectPath, acceptFeatureArgs(request), { action: 'accept-feature', taskId: null, launchId: null }, parseDone),
     status: (projectPath, feature) =>

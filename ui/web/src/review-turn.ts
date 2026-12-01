@@ -1,18 +1,25 @@
 import type { Task } from '../../src/api/contract.js';
 import type { ReviewLoopSummary } from '../../src/api/review-contract.js';
 import type { ProjectView } from './model.js';
-import { isLoopHeld, loopOf, roundsWord } from './review-model.js';
+import { isLoopHeld, loopOf, roundsWord, verificationLine } from './review-model.js';
 import type { TurnItem } from './turn.js';
 
 type Common = Pick<TurnItem, 'taskId' | 'feature' | 'command'>;
 
+function cleanDetail(loop: ReviewLoopSummary, task: Task): string {
+  const { verification } = loop;
+  const base = loop.autoAccept.note ?? `Nothing at or above ${loop.threshold} is open in ${task.id}. Check the candidate, apply it, then record accepted.`;
+  return verification === null ? base : `${verificationLine(verification)} ${base}`;
+}
+
 function cleanItem(loop: ReviewLoopSummary, task: Task, common: Common): TurnItem {
+  const unverified = loop.verification !== null && loop.verification.status !== 'passed';
   return {
     ...common,
     key: `review-clean:${task.id}:${loop.runId}`,
     kind: 'review-clean',
-    title: `Review finished clean after ${roundsWord(loop.rounds.length)}: accept?`,
-    detail: loop.autoAccept.note ?? `Nothing at or above ${loop.threshold} is open in ${task.id}. Check the candidate, apply it, then record accepted.`,
+    title: `Review finished clean after ${roundsWord(loop.rounds.length)}${unverified ? ', but the independent checks did not pass' : ''}: accept?`,
+    detail: cleanDetail(loop, task),
   };
 }
 

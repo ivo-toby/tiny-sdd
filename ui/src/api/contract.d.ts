@@ -40,6 +40,33 @@ export interface TaskClosure {
   readonly supersededBy: string[];
 }
 
+/** What one check of an independent verification did. `tail` is the end of its output, bounded by the CLI and cut again here. */
+export interface TaskVerificationCheck {
+  readonly id: string;
+  /** `passed`, `failed`, `timed_out` or `cancelled`. Kept as text so a new CLI outcome shows up. */
+  readonly outcome: string;
+  readonly exitCode: number | null;
+  readonly timedOut: boolean;
+  readonly durationMs: number;
+  readonly truncated: boolean;
+  readonly tail: string;
+}
+
+/**
+ * The newest `tinysdd task verify` of one run (#250): the task's approved checks run by the CLI against the run's
+ * retained candidate, not by the worker. `current` says it still describes the candidate, the checks and the approval.
+ */
+export interface TaskVerification {
+  readonly verificationId: string;
+  readonly runId: string;
+  readonly status: 'passed' | 'failed';
+  readonly verifiedAt: string;
+  readonly current: boolean;
+  /** Why it is not current: `approval`, `checks` and/or `candidate`. */
+  readonly staleReasons: readonly string[];
+  readonly checks: readonly TaskVerificationCheck[];
+}
+
 export interface Task {
   readonly id: string;
   readonly feature: string | null;
@@ -69,6 +96,8 @@ export interface Task {
   readonly review: TaskReview | null;
   readonly applied: TaskApplied | null;
   readonly closure: TaskClosure | null;
+  /** The newest verification of each run that has one; none for a run without one (absent, not failed). */
+  readonly verifications: readonly TaskVerification[];
   /** The task object exactly as the CLI printed it, including fields not typed here. */
   readonly raw: Json;
 }
@@ -143,7 +172,7 @@ export interface FeatureAcceptance {
 }
 
 /** The state-changing actions of the page; each is one `tinysdd` command. */
-export type ActionName = 'approve' | 'start' | 'stop' | 'apply' | 'review' | 'accept-feature';
+export type ActionName = 'approve' | 'start' | 'stop' | 'apply' | 'verify' | 'review' | 'accept-feature';
 
 /** The answer of an action route: what ran, never what the CLI printed beyond its warnings. */
 export interface ActionData {

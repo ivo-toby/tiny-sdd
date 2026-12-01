@@ -77,7 +77,9 @@ holds for the root.
   issues so far are #242 (`mkdir`, `git init` and `tinysdd init` to start a
   project, behind the `projectRoots` check) and #243 (`task approve`, `worker
   start`, `worker stop`, `task apply`, `task review` and `feature accept`, each
-  only on a request from a logged-in operator, with no automatic follow-up).
+  only on a request from a logged-in operator, with no automatic follow-up) and
+  #250 (`task verify`: the Verify button, and the review loop after a clean
+  review; it records a result and never a verdict).
 - **Version:** `ui/package.json` carries the same version as the root; the release
   step keeps them equal.
 

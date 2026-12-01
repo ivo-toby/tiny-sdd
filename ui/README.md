@@ -325,6 +325,7 @@ start a worker, and applying does not review.
 | Approve / Approve again | Your turn, task view | `task approve --id --by --reason` | name, reason |
 | Start worker | Your turn, task view | `worker start --task [--worker]` | nothing; the worker the task prefers, else the CLI's default |
 | Stop worker | Task view, run view | `worker stop --id LAUNCH --wait-ms 15000` | confirmation |
+| Verify / Verify again | Run table, task view | `task verify --id --run` | nothing; runs the task's approved checks on the run's candidate, records a result and no verdict |
 | Apply run | Your turn, task view | `task apply --id --run --by` | name |
 | Review | Your turn, task view | `task review --id --verdict --evidence --by` | verdict, review notes file, name |
 | Accept feature | Your turn | `feature accept --feature --by --reason` | name, reason |
@@ -634,8 +635,8 @@ report is never replaced once the CLI recorded it as evidence (the CLI refuses a
 revision whose evidence changed: `STALE_REVIEW_EVIDENCE`). The write refuses a path
 that would leave the project (a symlinked folder or file under `docs/reviews`, a task id that
 is not a plain folder name). The loop calls only these CLI commands: `worker start
---base-run`, `task review` (revision, and accepted only under auto-accept) and
-`task apply` (only under auto-accept). Its own state (rounds, findings, the
+--base-run`, `task verify` (for every clean run), `task review` (revision, and accepted only
+under auto-accept) and `task apply` (only under auto-accept). Its own state (rounds, findings, the
 reviewer sessions) is in `reviews/<project id>/` in the data directory, so a restart
 resumes it.
 
@@ -647,16 +648,24 @@ recognises its own records by this label.
 
 ### Auto-accept: when it applies and when it never does
 
-`review.autoAccept: true` lets the loop apply the run and record `accepted` after a
-**clean** review, but only when the checks pass when the daemon runs them itself,
-independently of the worker. **This daemon cannot do that today**: the CLI has
-no command that runs a task's checks on their own (the checks a worker runs are
-marked `acceptanceEvidence: false`, and `slice-tests check` needs an assessment
-event from a producer model). So with the real CLI a clean review always ends at
-you, and the page says why. The code that applies and accepts is written against a
-port and tested with injected checkers; it has never run against a real CLI. It never applies without a clean review,
-never with a failed, stopped or manual review, and the reviewer never records
-`accepted` in any other case.
+After a clean review the loop always runs `task verify --id --run` for the run it
+reviewed, whether or not `autoAccept` is on. The CLI runs the task's approved checks
+on the run's retained candidate in its own sandbox, independently of the worker, and
+records the result as CLI-produced acceptance evidence bound to the candidate and
+the approved checks. The "accept?" item and the Review panel show the result
+(passed, failed, or could not run, with the reason); the run table shows each
+check with its bounded output and whether the result is still current.
+
+`review.autoAccept: true` lets the loop go on from there: only when every check
+passed **and** the CLI reports the verification as current, it runs `task apply`
+and then records `accepted` with the last round's report as evidence and the
+delegated label. Anything else stops at you with the reason and nothing applied or
+accepted: a failed or timed-out check, a verification that cannot run (no check
+runner on the host, no checks, stale approval), a verification that went stale
+before the apply (the loop re-reads it before `task apply` and before `accepted`),
+a failed, stopped or manual review, and the round limit. After a restart the loop
+adopts a current verification recorded since the step began and never repeats
+`task verify`, `task apply` or `task review` blindly.
 
 ### Verified against the CLI
 
@@ -694,7 +703,7 @@ hang) and the stub `tinysdd`, in unit tests and in the browser test. Not verifie
   a scratch project; the loop itself never drove them);
 - a restart in the middle of `task review` or `worker start`: the loop reconciles
   from the project state, tested with fakes only;
-- auto-accept against a real CLI (it cannot run today, see above);
+- auto-accept and `task verify` against a real CLI with a real bubblewrap runner (the browser test drives a fake CLI that plays `task verify`, `task apply` and `task review`; the CLI side is tested in the root suite);
 - loops across several projects at once under real load, and a project with a
   very large diff (the brief given to the reviewer is cut at 64 KiB and the patch at 256 KiB; the bounds were
   not tuned on real runs).
@@ -754,9 +763,9 @@ front:
   init`, run `tinysdd init` and add an entry to the registry; they only touch
   folders inside `projectRoots`, which by default is your whole home directory:
   narrow it if the page should not be able to create folders anywhere in it. The
-  six action routes under `/api/projects/:id/` (see [Actions from the
+  seven action routes under `/api/projects/:id/` (see [Actions from the
   page](#actions-from-the-page)) run `task approve`, `worker start`, `worker
-  stop`, `task apply`, `task review` and `feature accept` of the CLI, each only
+  stop`, `task verify`, `task apply`, `task review` and `feature accept` of the CLI, each only
   on a request from a logged-in operator and never as a follow-up of another
   action. Whoever holds the access key can therefore approve, start a worker
   that makes model calls with the daemon's environment, and accept work in every
@@ -818,6 +827,7 @@ the change at once.
 | `POST /api/setup/register` `{ "path", "name"? }` | yes | Registers the project (the same checks as `project add`) and returns its id. |
 | `POST /api/projects/:id/tasks/:taskId/approve` `{ "by", "reason" }` | yes | `task approve`. |
 | `POST /api/projects/:id/tasks/:taskId/start` `{ "worker"? }` | yes | `worker start`; answers with the new `launchId` and the CLI's warnings. |
+| `POST /api/projects/:id/tasks/:taskId/verify` `{ "runId" }` | yes | `task verify`; a failed check still answers 200 (the result is in the snapshot), a refusal passes the CLI code through. |
 | `POST /api/projects/:id/tasks/:taskId/apply` `{ "runId", "by" }` | yes | `task apply`. |
 | `POST /api/projects/:id/tasks/:taskId/review` `{ "verdict", "evidence", "by" }` | yes | `task review`; `verdict` is `accepted`, `revision` or `blocked`, `evidence` a project path. |
 | `POST /api/projects/:id/launches/:launchId/stop` | yes | `worker stop`, waiting up to 15 seconds for the result. |

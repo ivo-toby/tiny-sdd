@@ -37,6 +37,7 @@ const DEFAULT_REPLAY: Readonly<Record<string, string>> = {
   models: 'handmade-models.json',
   'task approve': DONE,
   'task apply': DONE,
+  'task verify': 'handmade-verify-passed.json',
   'task review': DONE,
   'feature accept': DONE,
   'worker start': 'handmade-worker-start.json',

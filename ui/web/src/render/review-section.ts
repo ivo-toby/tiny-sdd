@@ -5,7 +5,7 @@ import { el, mono, muted, pillEl } from '../dom.js';
 import { helpButton, helpHeading } from '../help.js';
 import { appliableLaunchOf, type ProjectView } from '../model.js';
 import { dismissReviewNotice, reviewRun, reviewUi, stopLoop } from '../review-state.js';
-import { isLoopActive, loopLabel } from '../review-model.js';
+import { isLoopActive, loopLabel, verificationLine } from '../review-model.js';
 import type { Pill } from '../rows.js';
 import { roundEl } from './review-rounds.js';
 import { keepLive, liveKey } from './review-live.js';
@@ -31,6 +31,7 @@ function summaryNodes(loop: ReviewLoopView, settings: ReviewSettingsView): Node[
   return [
     el('p', { class: 'review-state' }, pillEl(loopPill(loop)), ' ', muted(`threshold ${loop.threshold} · at most ${String(loop.maxRounds)} rounds · reviewer `), mono(reviewerName(settings), 'muted'), ' ', helpButton('review-threshold'), ' ', helpButton('review-classes')),
     loop.reason === null ? null : el('p', { class: 'review-reason' }, `${loop.reason.message} `, mono(loop.reason.code, 'muted')),
+    loop.verification === null ? null : el('p', { class: loop.verification.status === 'passed' ? 'muted' : 'review-reason', 'data-key': 'review-verification' }, verificationLine(loop.verification)),
     loop.autoAccept.note === null ? null : el('p', { class: 'muted' }, loop.autoAccept.note),
     loop.mode === 'manual' ? el('p', { class: 'muted' }, 'A review started by hand. It records nothing in the project except its report.') : null,
   ].filter((node) => node !== null);

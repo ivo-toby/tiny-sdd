@@ -8,6 +8,7 @@ import {
   type ReviewVerdict,
   type StartRequest,
   type StopRequest,
+  type VerifyRequest,
 } from '../tinysdd/action-args.js';
 import { isRunId } from '../tinysdd/client.js';
 
@@ -113,6 +114,19 @@ export function parseApply(params: Params, raw: unknown): Result<ApplyRequest> {
     return invalid('Send "runId": a run id like worker-2026-01-01T00-00-00-000Z-0a1b2c3d.');
   }
   return by === undefined ? invalid(NEEDS.by) : ok({ taskId, runId, by });
+}
+
+export function parseVerify(params: Params, raw: unknown): Result<VerifyRequest> {
+  const body = objectOf(raw, ['runId']);
+  const taskId = identifier(params['taskId']);
+  if (!body.ok) {
+    return body;
+  }
+  const runId = boundedText(body.value['runId'], MAX_ID);
+  if (taskId === undefined) {
+    return invalid(BAD_TASK);
+  }
+  return runId !== undefined && isRunId(runId) ? ok({ taskId, runId }) : invalid('Send "runId": a run id like worker-2026-01-01T00-00-00-000Z-0a1b2c3d.');
 }
 
 function isVerdict(value: unknown): value is ReviewVerdict {

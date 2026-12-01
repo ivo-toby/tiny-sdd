@@ -2201,3 +2201,37 @@ a.button.small[href] {
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
+
+.verify-details {
+  margin: 4px 0;
+}
+
+.verify-details > summary {
+  cursor: pointer;
+}
+
+.verify-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.verify-check {
+  min-width: 0;
+}
+
+.verify-tail {
+  max-height: 12em;
+  margin: 4px 0 0;
+  padding: 8px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

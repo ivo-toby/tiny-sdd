@@ -20,6 +20,7 @@ export function task(id: string, overrides: Partial<Task> = {}): Task {
     review: null,
     applied: null,
     closure: null,
+    verifications: [],
     raw: {},
     ...overrides,
   };

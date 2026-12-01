@@ -2,8 +2,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeTempDir } from '../testing.js';
 import { createReviewEngine, type ReviewEngine } from './engine.js';
-import { FakeClient, FakeProject, findingsAnswer, makeClock, makeLaunch, makeTask, scriptedFactory, Starts, writeRun, type Script } from './engine-fixtures.js';
-import { NO_INDEPENDENT_CHECKS, type IndependentChecks } from './ports.js';
+import { FakeClient, FakeProject, findingsAnswer, makeClock, makeLaunch, makeTask, scriptedFactory, Starts, writeRun, type Script, type VerifyMode } from './engine-fixtures.js';
 import { pickOr } from './text.js';
 import type { ReviewConfig, ReviewerConfig, ReviewerOverride } from './settings.js';
 
@@ -18,7 +17,8 @@ export interface RigOptions {
   readonly override?: { readonly review?: ReviewConfig; readonly reviewer?: ReviewerOverride };
   readonly reviewer?: ReviewerConfig;
   readonly script?: Script;
-  readonly checks?: IndependentChecks;
+  /** What the fake `task verify` does; default: it records a pass. */
+  readonly verify?: VerifyMode;
   readonly timeoutMs?: number;
   /** Reuse a folder, project and client: a "restart" of the daemon. */
   readonly from?: Rig;
@@ -69,6 +69,9 @@ export function makeRig(options: RigOptions = {}): Rig {
   mkdirSync(repo, { recursive: true });
   const dataDir = join(root, 'data');
   const { project, client, starts, clock } = partsOf(options, repo);
+  if (options.verify !== undefined) {
+    client.verifying = options.verify;
+  }
   const announced: string[] = [];
   const engine = createReviewEngine({
     dataDir,
@@ -78,7 +81,6 @@ export function makeRig(options: RigOptions = {}): Rig {
     promptFile: '/unused',
     env: {},
     config: { reviewer: pickOr(REVIEWER, options.reviewer), review: pickOr(ON, options.review) },
-    checks: pickOr(NO_INDEPENDENT_CHECKS, options.checks),
     now: clock,
     announce: (line) => announced.push(line),
     ...(options.timeoutMs === undefined ? {} : { reviewTimeoutMs: options.timeoutMs }),

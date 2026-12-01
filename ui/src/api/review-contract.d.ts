@@ -7,11 +7,11 @@ import type { ProjectSnapshotData } from './contract.js';
 export type ReviewClass = 'P0' | 'P1' | 'P2' | 'P3' | 'P4';
 
 /**
- * Where a task's loop is: `reviewing` (the reviewer works), `recording` (the revision verdict goes to the CLI),
+ * Where a task's loop is: `reviewing` (the reviewer works), `verifying` (the CLI runs the task's checks on the clean run), `recording` (the revision verdict goes to the CLI),
  * `starting` (the next run starts), `awaiting_run` (the revision run works), `applying` and `accepting` (auto-accept);
  * ended: `clean` (the operator decides), `accepted` (by the loop), `limit`, `failed`, `stopped`, `reviewed` (a review by hand).
  */
-export type ReviewLoopState = 'reviewing' | 'recording' | 'starting' | 'awaiting_run' | 'applying' | 'accepting' | 'clean' | 'accepted' | 'limit' | 'failed' | 'stopped' | 'reviewed';
+export type ReviewLoopState = 'reviewing' | 'verifying' | 'recording' | 'starting' | 'awaiting_run' | 'applying' | 'accepting' | 'clean' | 'accepted' | 'limit' | 'failed' | 'stopped' | 'reviewed';
 
 export interface ReviewReason {
   readonly code: string;
@@ -52,6 +52,15 @@ export interface ReviewRoundView extends ReviewRoundSummary {
   readonly live: boolean;
 }
 
+/** The independent verification of the run a loop ended clean on; `not_run` when the checks could not run. */
+export interface ReviewVerification {
+  readonly status: 'passed' | 'failed' | 'not_run';
+  readonly runId: string;
+  readonly at: string;
+  readonly checks: readonly { readonly id: string; readonly outcome: string }[];
+  readonly note: string | null;
+}
+
 export interface ReviewLoopSummary {
   readonly taskId: string;
   readonly mode: 'loop' | 'manual';
@@ -65,6 +74,8 @@ export interface ReviewLoopSummary {
   /** Why the loop ended or is held. */
   readonly reason: ReviewReason | null;
   readonly autoAccept: { readonly requested: boolean; readonly applied: boolean; readonly note: string | null };
+  /** The checks the CLI ran on the clean run; null until a loop got that far. */
+  readonly verification: ReviewVerification | null;
   readonly updatedAt: string;
 }
 
@@ -78,7 +89,7 @@ export interface ReviewSettingsView {
   readonly maxRounds: number;
   /** Whether `review.operator` is set; without it the loop does not start. */
   readonly operatorSet: boolean;
-  readonly autoAccept: { readonly requested: boolean; readonly available: boolean; readonly reason: string | null };
+  readonly autoAccept: { readonly requested: boolean };
   readonly reviewer: { readonly provider: string; readonly model: string } | null;
   /** What keeps the loop from starting, naming the key to set; null when it is ready or off. */
   readonly problem: ReviewReason | null;

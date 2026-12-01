@@ -5,8 +5,8 @@ import type { AgentAnswer, ControllerHarness, HarnessFactory } from '../conversa
 import type { ProjectRef } from '../projects/validate.js';
 import { fail, ok, type Result } from '../result.js';
 import type { ProjectSnapshot } from '../tinysdd/snapshot.js';
-import type { ApplyRequest, ReviewRequest, StartRequest } from '../tinysdd/action-args.js';
-import type { Launch, Task } from '../tinysdd/types.js';
+import type { ApplyRequest, ReviewRequest, StartRequest, VerifyRequest } from '../tinysdd/action-args.js';
+import type { Launch, Task, TaskVerification, VerifyResult } from '../tinysdd/types.js';
 import type { LoopClient, LoopProject } from './ports.js';
 
 const LAUNCH_DIGITS = 8;
@@ -26,7 +26,7 @@ export function makeClock(): () => Date {
 export const OPERATOR_LABEL = 'tiny-sdd-ui review loop, delegated by ivo';
 
 export function makeTask(id: string, patch: Partial<Task> = {}): Task {
-  return { id, feature: null, brief: 'docs/brief.md', title: null, status: 'ready', order: 1, dependsOn: [], dependents: [], blockedBy: [], allow: [], protect: [], worker: null, workerReason: null, approval: null, review: null, applied: null, closure: null, raw: {}, ...patch };
+  return { id, feature: null, brief: 'docs/brief.md', title: null, status: 'ready', order: 1, dependsOn: [], dependents: [], blockedBy: [], allow: [], protect: [], worker: null, workerReason: null, approval: null, review: null, applied: null, closure: null, verifications: [], raw: {}, ...patch };
 }
 
 export function makeLaunch(id: string, task: string, patch: Partial<Launch> = {}): Launch {
@@ -98,7 +98,15 @@ export class FakeProject implements LoopProject {
   }
 }
 
-export type Failing = Partial<Record<'start' | 'apply' | 'review' | 'accept', string>>;
+export type Failing = Partial<Record<'start' | 'apply' | 'review' | 'accept' | 'verify', string>>;
+
+/** What the fake `task verify` does: record a passing or a failing verification, or fail the way the CLI refuses. */
+export type VerifyMode = 'passed' | 'failed' | 'refused';
+
+export function makeVerification(runId: string, status: 'passed' | 'failed', patch: Partial<TaskVerification> = {}): TaskVerification {
+  const checks = status === 'passed' ? [{ id: 'unit', outcome: 'passed', exitCode: 0, timedOut: false, durationMs: 7, truncated: false, tail: 'ok\n' }] : [{ id: 'unit', outcome: 'failed', exitCode: 1, timedOut: false, durationMs: 7, truncated: false, tail: 'boom\n' }];
+  return { verificationId: `verify-${runId.slice(-LAUNCH_DIGITS)}`, runId, status, verifiedAt: LATER, current: true, staleReasons: [], checks, ...patch };
+}
 
 /** Records every call and changes the fake project the way the CLI would; `failing` makes one command refuse. */
 export class FakeClient implements LoopClient {
@@ -106,6 +114,9 @@ export class FakeClient implements LoopClient {
   readonly starts: StartRequest[] = [];
   readonly reviews: ReviewRequest[] = [];
   failing: Failing = {};
+  /** What `verifyRun` does next. */
+  verifying: VerifyMode = 'passed';
+  readonly verifies: VerifyRequest[] = [];
   private launchNumber = 0;
 
   constructor(
@@ -136,6 +147,18 @@ export class FakeClient implements LoopClient {
     }
     this.project.setTask(request.taskId, { applied: { runId: request.runId, appliedAt: NOW, files: 1 } });
     return Promise.resolve(this.done('apply', request));
+  }
+
+  verifyRun(_path: string, request: VerifyRequest): Promise<Result<VerifyResult>> {
+    this.calls.push(`verify ${request.taskId} ${request.runId}`);
+    this.verifies.push(request);
+    if (this.verifying === 'refused') {
+      return Promise.resolve(fail('TINYSDD_ERROR', this.failing.verify ?? 'checks cannot run', undefined));
+    }
+    const verification = makeVerification(request.runId, this.verifying, { verifiedAt: this.clock().toISOString() });
+    const task = this.project.tasks.find((item) => item.id === request.taskId);
+    this.project.setTask(request.taskId, { verifications: [...(task?.verifications ?? []).filter((item) => item.runId !== request.runId), verification] });
+    return Promise.resolve(ok({ verification }));
   }
 
   reviewTask(_path: string, request: ReviewRequest): Promise<Result<ActionData>> {

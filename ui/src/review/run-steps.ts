@@ -1,9 +1,12 @@
+import { ok } from '../result.js';
 import { isActive } from '../tinysdd/launch-state.js';
 import type { Launch } from '../tinysdd/types.js';
 import { lastRound, newRound, withRound } from './loop-model.js';
 import type { LoopProject } from './ports.js';
+import { cliReason } from './ports.js';
 import { endLoop, failure, iso, LAUNCH_GRACE_MS, taskOf, type Ctx } from './step-kit.js';
-import type { StoredLoop } from './store.js';
+import type { StoredLoop, StoredVerification } from './store.js';
+import type { TaskVerification } from '../tinysdd/types.js';
 
 
 function revisionRecorded(project: LoopProject, loop: StoredLoop): boolean {
@@ -91,10 +94,82 @@ function missingLaunch(ctx: Ctx, loop: StoredLoop): void {
   }
 }
 
+const WORDS: Readonly<Record<string, string>> = { passed: 'passed', failed: 'failed', timed_out: 'timed out', cancelled: 'was cancelled' };
+
+function describeChecks(verification: TaskVerification): string {
+  return verification.checks.filter((check) => check.outcome !== 'passed').map((check) => `${check.id} ${WORDS[check.outcome] ?? check.outcome}`).join(', ');
+}
+
+/** The newest verification of the run that the CLI says is passed and still current. */
+function currentPass(project: LoopProject, loop: StoredLoop): TaskVerification | undefined {
+  return taskOf(project, loop.taskId)?.verifications.find((item) => item.runId === loop.runId && item.status === 'passed' && item.current);
+}
+
+const NOT_APPLIED = 'Nothing was applied or accepted.';
+
+/** What the loop tells the operator when it stops short of accepting; it never says more than it did. */
+function heldNote(loop: StoredLoop, what: string): { readonly applied: false; readonly note: string } | null {
+  return loop.autoAcceptRequested ? { applied: false, note: `Auto-accept did not apply: ${what}` } : null;
+}
+
+function resultOf(loop: StoredLoop, at: string, verification: TaskVerification): StoredVerification {
+  return { status: verification.status, runId: loop.runId, at, checks: verification.checks.map((check) => ({ id: check.id, outcome: check.outcome })), note: verification.status === 'passed' ? null : `Failed: ${describeChecks(verification)}.` };
+}
+
+/** Runs `task verify` for the clean run (or adopts the one a stopped daemon left), then goes on to apply, or stops at the operator. */
+export async function verifyStep(ctx: Ctx, loop: StoredLoop): Promise<boolean> {
+  const { host, project } = ctx;
+  await project.refresh();
+  const since = Date.parse(loop.intentAt ?? loop.updatedAt);
+  const adopted = taskOf(project, loop.taskId)?.verifications.find((item) => item.runId === loop.runId && item.current && Date.parse(item.verifiedAt) >= since);
+  const outcome = adopted === undefined ? await host.deps.client.verifyRun(project.ref.path, { taskId: loop.taskId, runId: loop.runId }) : ok({ verification: adopted });
+  if (adopted === undefined) {
+    await project.refresh();
+  }
+  const now = iso(host);
+  if (!outcome.ok) {
+    const reason = cliReason(outcome.error);
+    const note = `The checks could not be run independently: ${reason.message} (${reason.code}).`;
+    const stored: StoredVerification = { status: 'not_run', runId: loop.runId, at: now, checks: [], note };
+    return settle(ctx, { verification: stored, accept: heldNote(loop, `${note} ${NOT_APPLIED}`) });
+  }
+  const { verification } = outcome.value;
+  const stored = resultOf(loop, now, verification);
+  const passed = verification.status === 'passed' && verification.current;
+  return settle(ctx, { verification: stored, accept: passed ? null : heldNote(loop, `the independently run checks did not pass (${describeChecks(verification)}). ${NOT_APPLIED}`), proceed: passed && loop.autoAcceptRequested });
+}
+
+interface Settled {
+  readonly verification: StoredVerification;
+  readonly accept: { readonly applied: false; readonly note: string } | null;
+  readonly proceed?: boolean;
+}
+
+function settle(ctx: Ctx, settled: Settled): boolean {
+  const { host, key } = ctx;
+  const changed = host.transition(key, ['verifying'], (current) =>
+    settled.proceed === true
+      ? { ...current, state: 'applying', verification: settled.verification }
+      : { ...current, state: 'clean', verification: settled.verification, autoAccept: settled.accept ?? current.autoAccept },
+  );
+  return changed?.state === 'applying';
+}
+
+/** Stops at the operator when the verification the loop relied on is gone or no longer matches. */
+function holdForVerification(ctx: Ctx, loop: StoredLoop): boolean {
+  const { host, key } = ctx;
+  const note = `Auto-accept did not apply: the passed verification of run ${loop.runId} is not current any more (the candidate, the checks or the approval changed). Nothing more was applied or accepted.`;
+  host.transition(key, ['applying', 'accepting'], (current) => ({ ...current, state: 'clean', autoAccept: { applied: false, note } }));
+  return false;
+}
+
 export async function applyRun(ctx: Ctx, loop: StoredLoop): Promise<boolean> {
   const { host, project, key } = ctx;
   await project.refresh();
   if (taskOf(project, loop.taskId)?.applied?.runId !== loop.runId) {
+    if (currentPass(project, loop) === undefined) {
+      return holdForVerification(ctx, loop);
+    }
     const result = await host.deps.client.applyRun(project.ref.path, { taskId: loop.taskId, runId: loop.runId, by: loop.label });
     if (!result.ok) {
       endLoop(host, key, 'failed', failure(result.error));
@@ -110,6 +185,9 @@ export async function accept(ctx: Ctx, loop: StoredLoop): Promise<boolean> {
   const review = taskOf(project, loop.taskId)?.review ?? null;
   const done = review !== null && review.verdict === 'accepted' && review.by === loop.label;
   if (!done) {
+    if (currentPass(project, loop) === undefined) {
+      return holdForVerification(ctx, loop);
+    }
     const result = await host.deps.client.reviewTask(project.ref.path, { taskId: loop.taskId, verdict: 'accepted', evidence: lastRound(loop).reportPath ?? '', by: loop.label });
     if (!result.ok) {
       endLoop(host, key, 'failed', failure(result.error));

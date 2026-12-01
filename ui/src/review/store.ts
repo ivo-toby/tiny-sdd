@@ -9,16 +9,17 @@ import { isSeverity, type Finding, type Severity, type SeverityCounts, type Verd
 /**
  * Where a task's loop is. The first five are steps the daemon works on, the rest end the loop.
  * - `reviewing`: the reviewer works on the newest round (or its answer is being judged);
+ * - `verifying`: a clean review's run goes through `task verify`, the checks run by the CLI and not by the worker;
  * - `recording`: the revision verdict goes to the CLI;
  * - `starting`: the next run is being started;
  * - `awaiting_run`: the revision run works;
  * - `applying` and `accepting`: auto-accept applies the run, then records `accepted`.
  * Ended: `clean` (the operator decides), `accepted` (by the loop), `limit`, `failed`, `stopped`, and `reviewed` (a review by hand).
  */
-export const LOOP_STATES = ['reviewing', 'recording', 'starting', 'awaiting_run', 'applying', 'accepting', 'clean', 'accepted', 'limit', 'failed', 'stopped', 'reviewed'] as const;
+export const LOOP_STATES = ['reviewing', 'verifying', 'recording', 'starting', 'awaiting_run', 'applying', 'accepting', 'clean', 'accepted', 'limit', 'failed', 'stopped', 'reviewed'] as const;
 export type LoopState = (typeof LOOP_STATES)[number];
 
-const ACTIVE_STATES: readonly LoopState[] = ['reviewing', 'recording', 'starting', 'awaiting_run', 'applying', 'accepting'];
+const ACTIVE_STATES: readonly LoopState[] = ['reviewing', 'verifying', 'recording', 'starting', 'awaiting_run', 'applying', 'accepting'];
 
 export function isActiveState(state: LoopState): boolean {
   return ACTIVE_STATES.includes(state);
@@ -52,6 +53,16 @@ export interface StoredRound {
   readonly failure: Reason | null;
 }
 
+/** What the independent verification of the clean run said: `not_run` when it could not run at all. */
+export interface StoredVerification {
+  readonly status: 'passed' | 'failed' | 'not_run';
+  readonly runId: string;
+  readonly at: string;
+  readonly checks: readonly { readonly id: string; readonly outcome: string }[];
+  /** Why it did not run, or what auto-accept did not do because of it. */
+  readonly note: string | null;
+}
+
 export interface StoredLoop {
   readonly schemaVersion: 1;
   readonly projectId: string;
@@ -80,6 +91,8 @@ export interface StoredLoop {
   readonly autoAcceptRequested: boolean;
   /** What auto-accept did or why it did not apply. */
   readonly autoAccept: { readonly applied: boolean; readonly note: string } | null;
+  /** The verification of the run the loop ended clean on; absent in loops stored before it existed. */
+  readonly verification?: StoredVerification | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

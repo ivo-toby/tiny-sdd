@@ -1,5 +1,5 @@
 import type { Json } from './reader.js';
-import type { NextAction, Task, UsageTotals } from '../api/contract.js';
+import type { NextAction, Task, TaskVerification, UsageTotals } from '../api/contract.js';
 
 // The shapes the page also reads live in the API contract; this file re-exports them.
 export type {
@@ -18,12 +18,19 @@ export type {
   TaskApproval,
   TaskClosure,
   TaskReview,
+  TaskVerification,
+  TaskVerificationCheck,
   UsageMetrics,
   UsageTotals,
   UsageValue,
   WorkerInfo,
 } from '../api/contract.js';
 export type { Json };
+
+/** What `task verify` answers: the recorded verification, passed or failed (a failed one still printed its result). */
+export interface VerifyResult {
+  readonly verification: TaskVerification;
+}
 
 export interface StatusData {
   readonly feature: string | null;

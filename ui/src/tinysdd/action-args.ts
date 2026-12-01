@@ -33,6 +33,11 @@ export interface ApplyRequest {
   readonly by: string;
 }
 
+export interface VerifyRequest {
+  readonly taskId: string;
+  readonly runId: string;
+}
+
 export interface ReviewRequest {
   readonly taskId: string;
   readonly verdict: ReviewVerdict;
@@ -61,6 +66,10 @@ export function stopArgs(request: StopRequest): string[] {
 
 export function applyArgs(request: ApplyRequest): string[] {
   return ['task', 'apply', `--id=${request.taskId}`, `--run=${request.runId}`, `--by=${request.by}`];
+}
+
+export function verifyArgs(request: VerifyRequest): string[] {
+  return ['task', 'verify', `--id=${request.taskId}`, `--run=${request.runId}`];
 }
 
 export function reviewArgs(request: ReviewRequest): string[] {

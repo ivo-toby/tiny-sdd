@@ -8,7 +8,7 @@ import type { LoopState, Reason, StoredLoop } from './store.js';
 export const MAX_ATTEMPTS = 2;
 /** A launch the CLI just created may not be in the snapshot yet. */
 export const LAUNCH_GRACE_MS = 60_000;
-export const ACTIVE_LOOP_STATES: readonly LoopState[] = ['reviewing', 'recording', 'starting', 'awaiting_run', 'applying', 'accepting'];
+export const ACTIVE_LOOP_STATES: readonly LoopState[] = ['reviewing', 'verifying', 'recording', 'starting', 'awaiting_run', 'applying', 'accepting'];
 
 export type Change = (loop: StoredLoop) => StoredLoop;
 

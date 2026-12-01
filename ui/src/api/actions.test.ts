@@ -5,7 +5,7 @@ import { bearer, errorCode, json, sameOrigin, send, startHarness, type Harness, 
 
 const LAUNCH = 'launch-11111111-1111-1111-1111-111111111111';
 const RUN = 'worker-2026-12-01T10-00-05-000Z-abcd1234';
-const WRITING = new Set(['task approve', 'task apply', 'task review', 'worker start', 'worker stop', 'feature accept']);
+const WRITING = new Set(['task approve', 'task apply', 'task verify', 'task review', 'worker start', 'worker stop', 'feature accept']);
 
 interface Case {
   readonly name: string;
@@ -20,6 +20,7 @@ const CASES: readonly Case[] = [
   { name: 'start', path: 'tasks/alpha/start', body: { worker: 'qwen' }, args: ['worker', 'start', '--task=alpha', '--worker=qwen'] },
   { name: 'stop', path: `launches/${LAUNCH}/stop`, body: {}, args: ['worker', 'stop', `--id=${LAUNCH}`, '--wait-ms=15000'] },
   { name: 'apply', path: 'tasks/alpha/apply', body: { runId: RUN, by: 'ivo' }, args: ['task', 'apply', '--id=alpha', `--run=${RUN}`, '--by=ivo'] },
+  { name: 'verify', path: 'tasks/alpha/verify', body: { runId: RUN }, args: ['task', 'verify', '--id=alpha', `--run=${RUN}`] },
   { name: 'review', path: 'tasks/alpha/review', body: { verdict: 'revision', evidence: 'docs/reviews/alpha.md', by: 'ivo' }, args: ['task', 'review', '--id=alpha', '--verdict=revision', '--evidence=docs/reviews/alpha.md', '--by=ivo'] },
   { name: 'accept', path: 'features/feat-one/accept', body: { by: 'ivo', reason: 'all accepted' }, args: ['feature', 'accept', '--feature=feat-one', '--by=ivo', '--reason=all accepted'] },
 ];
@@ -88,6 +89,14 @@ describe('action routes', () => {
     assert.deepEqual(dataOf(await post(h, 'launches/' + LAUNCH + '/stop', undefined)), { action: 'stop', taskId: null, launchId: LAUNCH, warnings: [] });
   });
 
+  it('answers ok for a verification whose checks failed: the result is in the snapshot, not an error', async () => {
+    h.stub.set({ replay: { 'task verify': 'handmade-verify-failed.json' } });
+    const reply = await post(h, 'tasks/alpha/verify', { runId: RUN });
+    h.stub.set({ replay: { 'task verify': 'handmade-verify-passed.json' } });
+    assert.equal(reply.status, 200, reply.text);
+    assert.deepEqual(dataOf(reply), { action: 'verify', taskId: 'alpha', launchId: null, warnings: [] });
+  });
+
   it('passes a CLI refusal through with its own code and message', async () => {
     h.stub.set({ mode: 'error', errorCode: 'APPROVAL_STALE' });
     for (const item of CASES) {
@@ -123,6 +132,10 @@ describe('action routes', () => {
       ['launches/launch-1/stop', {}],
       [`launches/${LAUNCH}/stop`, { wait: 1 }],
       ['tasks/alpha/apply', { by: 'ivo' }],
+      ['tasks/alpha/verify', {}],
+      ['tasks/alpha/verify', { runId: '../x' }],
+      ['tasks/alpha/verify', { runId: RUN, by: 'ivo' }],
+      ['tasks/--flag/verify', { runId: RUN }],
       ['tasks/alpha/apply', { runId: 'not-a-run', by: 'ivo' }],
       ['tasks/alpha/apply', { runId: RUN }],
       ['tasks/alpha/review', { verdict: 'accepted', by: 'ivo' }],

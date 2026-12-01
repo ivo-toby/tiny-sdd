@@ -19,13 +19,12 @@ export function projectSettings(deps: EngineDeps, project: LoopProject): Project
 /** What the page shows about the loop's settings of one project, including what keeps it from starting. */
 export function settingsView(deps: EngineDeps, project: LoopProject): ReviewSettingsView {
   const { review, reviewer, readiness } = projectSettings(deps, project);
-  const checks = deps.checks.availability();
   return {
     enabled: review.enabled,
     threshold: review.threshold,
     maxRounds: review.maxRounds,
     operatorSet: review.operator !== undefined,
-    autoAccept: { requested: review.autoAccept, available: checks.available, reason: checks.available ? null : checks.reason },
+    autoAccept: { requested: review.autoAccept },
     reviewer: reviewer.ok ? { provider: reviewer.value.provider, model: reviewer.value.model } : null,
     problem: review.enabled && !readiness.ok ? { code: readiness.error.code, message: readiness.error.message } : null,
     armedAt: readArmedAt(deps.dataDir, project.ref.id) ?? null,

@@ -111,6 +111,22 @@ function applyPlan(task: Task, launch: Launch): ActionPlan {
   };
 }
 
+/** Runs the task's approved checks against a completed run's candidate; records a result and no verdict. */
+export function verifyPlan(task: Task, runId: string, again: boolean): ActionPlan {
+  return {
+    key: `verify:${task.id}:${runId}`,
+    kind: 'verify',
+    taskId: task.id,
+    label: again ? 'Verify again' : 'Verify',
+    confirmLabel: 'Verify run',
+    path: taskPath(task.id, 'verify'),
+    fields: [],
+    binds: [],
+    confirm: false,
+    body: () => ({ runId }),
+  };
+}
+
 function reviewBinds(task: Task, stale: boolean): string[] {
   const applied = task.applied;
   return [
@@ -246,6 +262,7 @@ const DONE: Readonly<Record<ActionName, string>> = {
   start: 'Started a worker for',
   stop: 'Stopped the worker of',
   apply: 'Applied the run of',
+  verify: 'Ran the checks of',
   review: 'Recorded the review of',
   'accept-feature': 'Accepted',
 };

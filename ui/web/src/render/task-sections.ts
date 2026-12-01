@@ -8,6 +8,7 @@ import { isActive, modelOf, type ProjectView } from '../model.js';
 import { workerEl } from './overview.js';
 import { runPath, taskPath } from '../routes.js';
 import { launchPill, statusPill } from '../rows.js';
+import { verificationCell } from './verification.js';
 
 export type Section = HTMLElement;
 
@@ -63,6 +64,7 @@ function runRow(projectId: string, launch: Launch, task: Task, view: ProjectView
     el('td', { 'data-label': 'Worker' }, workerEl(launch.worker, modelOf(view, launch.worker))),
     el('td', { 'data-label': 'Outcome' }, pillEl(launchPill(launch)), launch.errorCode === null ? null : mono(` ${launch.errorCode}`, 'muted'), launch.errorMessage === null ? null : el('p', { class: 'launch-message' }, launch.errorMessage)),
     el('td', { 'data-label': 'Duration' }, duration),
+    verificationCell(projectId, task, launch),
   );
 }
 
@@ -70,7 +72,7 @@ export function runsSection(projectId: string, task: Task, launches: readonly La
   if (launches.length === 0) {
     return section('Runs', 'run', muted('No worker has run this task.'));
   }
-  const head = ['Run', 'Worker', 'Outcome', 'Duration'];
+  const head = ['Run', 'Worker', 'Outcome', 'Duration', 'Checks'];
   return section(
     'Runs',
     'run',

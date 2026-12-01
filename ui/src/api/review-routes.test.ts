@@ -11,9 +11,9 @@ import { eventually, bearer, errorCode, json, openStream, sameOrigin, send, star
 import type { ReviewLoopSummary, ReviewLoopView, ReviewSettingsView } from './review-contract.js';
 
 const RUN = 'worker-2026-12-01T10-00-05-000Z-abcd1234';
-const SETTINGS: ReviewSettingsView = { enabled: true, threshold: 'P2', maxRounds: 3, operatorSet: true, autoAccept: { requested: false, available: false, reason: 'no checks' }, reviewer: { provider: 'p', model: 'm' }, problem: null, armedAt: null };
+const SETTINGS: ReviewSettingsView = { enabled: true, threshold: 'P2', maxRounds: 3, operatorSet: true, autoAccept: { requested: false }, reviewer: { provider: 'p', model: 'm' }, problem: null, armedAt: null };
 
-const SUMMARY: ReviewLoopSummary = { taskId: 'alpha', mode: 'loop', state: 'clean', threshold: 'P2', maxRounds: 3, round: 1, runId: RUN, rounds: [], reason: null, autoAccept: { requested: false, applied: false, note: null }, updatedAt: '2026-12-01T10:00:00.000Z' };
+const SUMMARY: ReviewLoopSummary = { taskId: 'alpha', mode: 'loop', state: 'clean', threshold: 'P2', maxRounds: 3, round: 1, runId: RUN, rounds: [], reason: null, autoAccept: { requested: false, applied: false, note: null }, verification: null, updatedAt: '2026-12-01T10:00:00.000Z' };
 const VIEW: ReviewLoopView = { ...SUMMARY, rounds: [{ n: 1, runId: RUN, state: 'done', counts: null, blocking: 0, reportPath: 'docs/reviews/alpha/round-1.md', startedAt: 'a', finishedAt: 'b', reviewer: 'p/m', verdict: 'clean', summary: 's', findings: [], failure: null, live: false }] };
 
 interface Fake extends ReviewEngine {

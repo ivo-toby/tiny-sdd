@@ -36,7 +36,23 @@ const cfg = JSON.parse(readFileSync(join(here, 'drive.json'), 'utf8'));
 const argv = process.argv.slice(2);
 const flag = (name) => { const hit = argv.find((item) => item.startsWith('--' + name + '=')); return hit === undefined ? undefined : hit.slice(name.length + 3); };
 const send = (text) => process.stdout.write(text.trim() + '\n');
-if (argv.includes('review')) {
+if (argv.includes('verify')) {
+  const state = JSON.parse(readFileSync(cfg.state, 'utf8'));
+  const failed = cfg.verify === 'fail';
+  const check = (id, outcome, exitCode, tail) => ({ id, outcome, exitCode, timedOut: false, durationMs: 120, truncated: false, tail });
+  const checks = failed ? [check('unit', 'failed', 1, '1 failing: add() sums\n'), check('lint', 'passed', 0, '')] : [check('unit', 'passed', 0, '2 passing\n'), check('lint', 'passed', 0, '')];
+  const verification = { verificationId: 'verify-' + Date.now(), runId: flag('run'), status: failed ? 'failed' : 'passed', verifiedAt: new Date().toISOString(), current: true, staleReasons: [], checks };
+  state.data.tasks[0].verifications = [verification];
+  writeFileSync(cfg.state, JSON.stringify(state));
+  const data = { task: flag('id'), runId: flag('run'), verification };
+  send(JSON.stringify(failed ? { ok: false, error: { code: 'VERIFY_CHECKS_FAILED', message: 'verification failed: unit (failed)' }, data } : { ok: true, data }));
+  process.exitCode = failed ? 1 : 0;
+} else if (argv.includes('apply')) {
+  const state = JSON.parse(readFileSync(cfg.state, 'utf8'));
+  state.data.tasks[0].applied = { runId: flag('run'), appliedAt: new Date().toISOString(), files: 1 };
+  writeFileSync(cfg.state, JSON.stringify(state));
+  send(readFileSync(cfg.done, 'utf8'));
+} else if (argv.includes('review')) {
   const state = JSON.parse(readFileSync(cfg.state, 'utf8'));
   state.data.tasks[0].review = { verdict: flag('verdict'), by: flag('by'), reviewedAt: new Date().toISOString(), current: true };
   writeFileSync(cfg.state, JSON.stringify(state));
@@ -71,7 +87,7 @@ interface Rig {
   open(browser: Browser, size?: { width: number; height: number }): Promise<{ page: Page; problems: string[] }>;
 }
 
-async function startRig(marker: string, maxRounds: number): Promise<Rig> {
+async function startRig(marker: string, maxRounds: number, options: { autoAccept?: boolean; verify?: 'pass' | 'fail' } = {}): Promise<Rig> {
   const folder = makeTempDir();
   const stateFile = join(folder, 'state.json');
   writeFileSync(stateFile, stateText());
@@ -86,7 +102,7 @@ async function startRig(marker: string, maxRounds: number): Promise<Rig> {
         dataDir,
         binaryPath: stub.path,
         reviewer: { provider: 'test', model: 'strong-model', piBin: createFakePi(root) },
-        review: { enabled: true, operator: 'ivo', threshold: 'P2', maxRounds },
+        review: { enabled: true, operator: 'ivo', threshold: 'P2', maxRounds, autoAccept: options.autoAccept === true },
         promptFile: REVIEW_PROMPT,
         env: { PATH: process.env['PATH'], HOME: root },
       }),
@@ -96,8 +112,8 @@ async function startRig(marker: string, maxRounds: number): Promise<Rig> {
   writeFileSync(join(project, 'briefs', 'T-001.md'), '# Task T-001: add numbers\n\nadd() sums its arguments.\n');
   const driver = join(folder, 'drive-cli.mjs');
   writeFileSync(driver, DRIVE_CLI);
-  writeFileSync(join(folder, 'drive.json'), JSON.stringify({ state: stateFile, project, pid: process.pid, done: join(FIXTURES, 'handmade-action-done.json'), start: join(FIXTURES, 'handmade-worker-start.json') }));
-  harness.stub.set({ passthrough: { 'task review': driver, 'worker start': driver } });
+  writeFileSync(join(folder, 'drive.json'), JSON.stringify({ state: stateFile, project, pid: process.pid, done: join(FIXTURES, 'handmade-action-done.json'), start: join(FIXTURES, 'handmade-worker-start.json'), verify: options.verify ?? 'pass' }));
+  harness.stub.set({ passthrough: { 'task review': driver, 'worker start': driver, 'task verify': driver, 'task apply': driver } });
   let counter = 100;
   const touch = (): void => {
     counter += 1;
@@ -194,7 +210,9 @@ describe('the review loop in a browser', () => {
     const turn = page.locator('.turn-item', { hasText: 'Review finished clean after 2 rounds: accept?' });
     await turn.waitFor();
     await turn.getByRole('button', { name: 'Apply run…' }).waitFor();
+    await turn.getByText('Checks run independently of the worker passed (unit, lint).').waitFor();
     await row(page).getByText('review clean: accept').waitFor();
+    assert.deepEqual(rig.commands('task verify'), [`task verify --id=T-001 --run=${RUN_2}`], 'the clean run, and only that one, was verified');
     assert.equal(rig.commands('task review').filter((line) => line.includes('--verdict=accepted')).length, 0, 'the loop never accepts here');
     assert.equal(rig.commands('task apply').length, 0, 'the loop never applies here');
 
@@ -211,6 +229,49 @@ describe('the review loop in a browser', () => {
     await page.screenshot({ path: join(SHOTS, 'review-loop-clean.png') });
     await page.setViewportSize(PHONE);
     assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, 'no sideways scroll on a phone');
+    assert.deepEqual(problems, []);
+  });
+
+  it('verifies a clean run and accepts it by itself when every check passed and auto-accept is on', async () => {
+    const rig = await startRig('@@clean', 3, { autoAccept: true, verify: 'pass' });
+    rigs.push(rig);
+    const { page, problems } = await rig.open(await chromiumOnce());
+    rig.firstRunFinishes();
+    await eventually(() => rig.commands('task review').some((line) => line.includes('--verdict=accepted')), 30_000);
+    const lines = rig.harness.stub.calls().map((call) => call.slice(3).join(' ')).filter((line) => /^task (verify|apply|review)/u.test(line));
+    assert.deepEqual(lines.map((line) => line.split(' ').slice(0, 2).join(' ')), ['task verify', 'task apply', 'task review'], 'verify, then apply, then accepted');
+    assert.equal(lines[1]?.includes(`--run=${RUN_1}`), true);
+    assert.equal(lines[2]?.includes(`--by=${LABEL}`), true);
+    assert.equal(lines[2].includes('--evidence=docs/reviews/T-001/round-1.md'), true);
+    await page.locator('.turn-item', { hasText: 'Apply the finished run of T-001' }).waitFor({ state: 'detached' });
+    await page.locator('a.task-link', { hasText: 'T-001' }).click();
+    const run = page.locator('tr', { hasText: RUN_1.slice(0, 20) }).first();
+    await run.getByText('checks passed').waitFor();
+    await run.getByText('current').waitFor();
+    await run.locator('summary', { hasText: '2 checks' }).click();
+    await run.getByText('2 passing').waitFor();
+    await page.screenshot({ path: join(SHOTS, 'review-verified.png') });
+    assert.deepEqual(problems, []);
+  });
+
+  it('stops at the operator, accepting nothing, when a check fails', async () => {
+    const rig = await startRig('@@clean', 3, { autoAccept: true, verify: 'fail' });
+    rigs.push(rig);
+    const { page, problems } = await rig.open(await chromiumOnce());
+    rig.firstRunFinishes();
+    const turn = page.locator('.turn-item', { hasText: 'the independent checks did not pass: accept?' });
+    await turn.waitFor();
+    await turn.getByText('unit failed').first().waitFor();
+    await turn.getByText('Nothing was applied or accepted.').waitFor();
+    assert.equal(rig.commands('task apply').length, 0);
+    assert.equal(rig.commands('task review').length, 0);
+    assert.equal(rig.commands('task verify').length, 1);
+    await page.locator('a.task-link', { hasText: 'T-001' }).click();
+    const run = page.locator('tr', { hasText: RUN_1.slice(0, 20) }).first();
+    await run.getByText('checks failed').waitFor();
+    await run.locator('summary', { hasText: '2 checks' }).click();
+    await run.getByText('1 failing: add() sums').waitFor();
+    await page.screenshot({ path: join(SHOTS, 'review-verify-failed.png') });
     assert.deepEqual(problems, []);
   });
 

@@ -9,6 +9,7 @@ import type {
   TaskApproval,
   TaskClosure,
   TaskReview,
+  TaskVerification,
 } from './types.js';
 
 function approvalOf(reader: Reader, task: Json, path: string): TaskApproval | null {
@@ -77,6 +78,46 @@ function closureOf(reader: Reader, task: Json, path: string): TaskClosure | null
   };
 }
 
+/** One verification as `task verify` and `status` print it; `status` adds `current` and `staleReasons`. */
+export function verificationOf(reader: Reader, value: unknown, path: string): TaskVerification {
+  const source = reader.object(value, path);
+  const status = reader.str(source, path, 'status');
+  const checks = reader.list(source, path, 'checks').map((item, index) => {
+    const at = `${path}.checks[${String(index)}]`;
+    const check = reader.object(item, at);
+    return {
+      id: reader.str(check, at, 'id'),
+      outcome: reader.str(check, at, 'outcome'),
+      exitCode: check['exitCode'] === undefined || check['exitCode'] === null ? null : reader.num(check, at, 'exitCode'),
+      timedOut: reader.optBool(check, at, 'timedOut') ?? false,
+      durationMs: reader.num(check, at, 'durationMs'),
+      truncated: reader.optBool(check, at, 'truncated') ?? false,
+      tail: reader.optStr(check, at, 'tail') ?? '',
+    };
+  });
+  if (status !== 'passed' && status !== 'failed') {
+    reader.problems.push(`${path}.status must be passed or failed, got ${status}`);
+  }
+  const allPassed = checks.length > 0 && checks.every((check) => check.outcome === 'passed');
+  return {
+    verificationId: reader.str(source, path, 'verificationId'),
+    runId: reader.str(source, path, 'runId'),
+    // A record that says passed while a check did not is never shown as a pass.
+    status: status === 'passed' && allPassed ? 'passed' : 'failed',
+    verifiedAt: reader.str(source, path, source['verifiedAt'] === undefined ? 'finishedAt' : 'verifiedAt'),
+    current: reader.bool(source, path, 'current'),
+    staleReasons: reader.optStrList(source, path, 'staleReasons') ?? [],
+    checks,
+  };
+}
+
+function verificationsOf(reader: Reader, task: Json, path: string): TaskVerification[] {
+  if (task['verifications'] === undefined) {
+    return [];
+  }
+  return reader.list(task, path, 'verifications').map((item, index) => verificationOf(reader, item, `${path}.verifications[${String(index)}]`));
+}
+
 function taskOf(reader: Reader, value: unknown, path: string): Task {
   const source = reader.object(value, path);
   return {
@@ -97,6 +138,7 @@ function taskOf(reader: Reader, value: unknown, path: string): Task {
     review: reviewOf(reader, source, path),
     applied: appliedOf(reader, source, path),
     closure: closureOf(reader, source, path),
+    verifications: verificationsOf(reader, source, path),
     raw: source,
   };
 }

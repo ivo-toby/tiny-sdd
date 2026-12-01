@@ -1,6 +1,9 @@
 import type { ActionData } from '../api/contract.js';
 import { fail, isRecord, ok, type Result } from '../result.js';
 import type { ActionContext } from './action-args.js';
+import { createReader, finish } from './reader.js';
+import { verificationOf } from './parse-task.js';
+import type { VerifyResult } from './types.js';
 
 function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
@@ -27,4 +30,11 @@ export function parseDone(data: unknown, context: ActionContext): Result<ActionD
     return fail('TINYSDD_INVALID_OUTPUT', 'Unexpected tinysdd output: data is not an object.');
   }
   return ok({ action: context.action, taskId: context.taskId, launchId: context.launchId, warnings: [] });
+}
+
+/** `task verify` prints `{ task, runId, verification }`, on success and (with VERIFY_CHECKS_FAILED) beside the error. */
+export function parseVerify(data: unknown): Result<VerifyResult> {
+  const reader = createReader();
+  const source = reader.object(data, 'data');
+  return finish(reader, { verification: verificationOf(reader, source['verification'], 'data.verification') });
 }

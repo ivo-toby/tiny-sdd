@@ -28,6 +28,7 @@ describe('client actions', () => {
     valueOf(await client.startWorker(PROJECT, { taskId: 'alpha', worker: 'qwen', baseRun: 'worker-2026-12-01T10-00-05-000Z-abcd1234' }));
     valueOf(await client.stopLaunch(PROJECT, { launchId: 'launch-11111111-1111-1111-1111-111111111111' }));
     valueOf(await client.applyRun(PROJECT, { taskId: 'alpha', runId: 'worker-2026-12-01T10-00-05-000Z-abcd1234', by: 'ivo' }));
+    valueOf(await client.verifyRun(PROJECT, { taskId: 'alpha', runId: 'worker-2026-12-01T10-00-05-000Z-abcd1234' }));
     valueOf(await client.reviewTask(PROJECT, { taskId: 'alpha', verdict: 'accepted', evidence: 'docs/reviews/alpha.md', by: 'ivo' }));
     valueOf(await client.acceptFeature(PROJECT, { feature: 'feat-one', by: 'ivo', reason: 'all slices accepted' }));
     assert.deepEqual(
@@ -39,10 +40,38 @@ describe('client actions', () => {
         ['worker', 'start', '--task=alpha', '--worker=qwen', '--base-run=worker-2026-12-01T10-00-05-000Z-abcd1234'],
         ['worker', 'stop', '--id=launch-11111111-1111-1111-1111-111111111111', '--wait-ms=15000'],
         ['task', 'apply', '--id=alpha', '--run=worker-2026-12-01T10-00-05-000Z-abcd1234', '--by=ivo'],
+        ['task', 'verify', '--id=alpha', '--run=worker-2026-12-01T10-00-05-000Z-abcd1234'],
         ['task', 'review', '--id=alpha', '--verdict=accepted', '--evidence=docs/reviews/alpha.md', '--by=ivo'],
         ['feature', 'accept', '--feature=feat-one', '--by=ivo', '--reason=all slices accepted'],
       ],
     );
+  });
+
+  it('reads a verification, and takes a failing check for a result, not an error', async () => {
+    const stub = createStub();
+    const client = clientFor(stub.path);
+    const run = { taskId: 'alpha', runId: 'worker-2026-12-01T10-00-05-000Z-abcd1234' };
+    const passed = valueOf(await client.verifyRun(PROJECT, run)).verification;
+    assert.equal(passed.status, 'passed');
+    assert.equal(passed.current, true);
+    assert.deepEqual(passed.checks.map((check) => [check.id, check.outcome, check.exitCode]), [['unit', 'passed', 0], ['lint', 'passed', 0]]);
+    stub.set({ replay: { 'task verify': 'handmade-verify-failed.json' } });
+    const failed = valueOf(await client.verifyRun(PROJECT, run)).verification;
+    assert.equal(failed.status, 'failed');
+    assert.deepEqual(failed.checks.map((check) => check.outcome), ['failed', 'passed']);
+    assert.equal(failed.checks[0]?.tail, '1 failing\n');
+  });
+
+  it('returns any other refusal of task verify as an error, and never reads a pass out of a malformed answer', async () => {
+    const stub = createStub();
+    const client = clientFor(stub.path);
+    const run = { taskId: 'alpha', runId: 'worker-2026-12-01T10-00-05-000Z-abcd1234' };
+    stub.set({ mode: 'error', errorCode: 'CHECK_RUNNER_UNAVAILABLE' });
+    const refused = await client.verifyRun(PROJECT, run);
+    assert.equal(!refused.ok && refused.error.cli?.code, 'CHECK_RUNNER_UNAVAILABLE');
+    stub.set({ mode: 'replay', replay: { 'task verify': 'handmade-action-done.json' } });
+    const odd = await client.verifyRun(PROJECT, run);
+    assert.equal(odd.ok, false);
   });
 
   it('reads the launch id and the warnings of worker start, without repeating a warning', async () => {
