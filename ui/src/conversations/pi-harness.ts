@@ -70,7 +70,7 @@ class PiHarness implements ControllerHarness {
   }
 
   async send(text: string, mode: 'prompt' | 'steer'): Promise<Result<Disposition>> {
-    const reply = await this.request(mode === 'steer' ? { type: 'steer', message: text } : { type: 'prompt', message: text }, COMMAND_TIMEOUT_MS);
+    const reply = await this.request(mode === 'steer' ? { type: 'prompt', message: text, streamingBehavior: 'steer' } : { type: 'prompt', message: text }, COMMAND_TIMEOUT_MS);
     if (!reply.ok) {
       return reply;
     }
@@ -78,8 +78,13 @@ class PiHarness implements ControllerHarness {
     return ok(disposition === 'queued' || disposition === 'handled' ? disposition : 'started');
   }
 
+  async clearQueue(): Promise<Result<void>> {
+    const done = await this.request({ type: 'clear_queue' }, COMMAND_TIMEOUT_MS);
+    return done.ok ? ok(undefined) : done;
+  }
+
   async abort(): Promise<Result<void>> {
-    await this.request({ type: 'clear_queue' }, COMMAND_TIMEOUT_MS);
+    await this.clearQueue();
     const done = await this.request({ type: 'abort' }, ABORT_TIMEOUT_MS);
     return done.ok ? ok(undefined) : done;
   }

@@ -118,6 +118,38 @@ describe('the conversation manager', () => {
     assert.deepEqual(late.frames.map((frame) => frame.seq), first.frames.slice(-late.frames.length).map((frame) => frame.seq), 'a second listener gets the same frames as the first');
   });
 
+  it('sends a message that arrives as the turn ends as the next prompt, never dropping it', async () => {
+    const fixture = makeFixture();
+    const manager = manage(fixture);
+    const info = project(fixture);
+    const { id } = created(manager, info);
+    const listener = listen(manager, info, id);
+    await manager.send(info, id, 'linger a little');
+    await until(() => listener.frames.some((frame) => frame.event.type === 'turn_started'));
+    const late = await manager.send(info, id, 'late word');
+    assert.ok(late.ok);
+    assert.equal(late.value.mode, 'steer', 'Pi queued it behind the running turn');
+    await until(() => settled(listener.frames) === 2);
+    assert.ok(listener.frames.some((frame) => frame.event.type === 'user_message' && frame.event.text === 'late word'));
+    assert.ok(listener.frames.some((frame) => frame.event.type === 'text_final' && frame.event.text.includes('you said: late word')));
+  });
+
+  it('does not send a queued message again after the operator stops the turn', async () => {
+    const fixture = makeFixture();
+    const manager = manage(fixture);
+    const info = project(fixture);
+    const { id } = created(manager, info);
+    const listener = listen(manager, info, id);
+    await manager.send(info, id, 'linger a little');
+    await until(() => listener.frames.some((frame) => frame.event.type === 'turn_started'));
+    await manager.send(info, id, 'never mind');
+    await manager.abort(info, id);
+    await until(() => settled(listener.frames) === 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(settled(listener.frames), 1);
+    assert.ok(!listener.frames.some((frame) => frame.event.type === 'user_message' && frame.event.text === 'never mind'));
+  });
+
   it('stops a turn with abort', async () => {
     const fixture = makeFixture();
     const manager = manage(fixture);

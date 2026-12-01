@@ -155,6 +155,7 @@ async function script(text) {
   if (text.startsWith('Review one run of task')) { await review(text); return; }
   if (text.includes('exit')) process.exit(3);
   if (text.includes('stubborn')) { stubborn = true; process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); await say('Ignoring stop signals.', ['Ignoring stop signals.']); return; }
+  if (text.includes('linger')) { await sleep(400); await say('Hello, you said: ' + text, ['Hello, ', 'you said: ', text]); return; }
   if (text.includes('slow')) { await slow(); return; }
   if (text.includes('tool')) {
     await runTool('call-1', 'tinysdd task add --json');
@@ -213,6 +214,10 @@ function onCommand(command) {
     return respond(id, type, true, { data: { disposition: 'queued' } });
   }
   if (type === 'prompt') {
+    if (streaming && command.streamingBehavior === 'steer') {
+      steers.push(command.message);
+      return respond(id, type, true, { data: { disposition: 'queued' } });
+    }
     if (streaming) return respond(id, type, false, { error: 'Agent is already streaming. Use streamingBehavior to queue the message.' });
     respond(id, type, true, { data: { disposition: 'started' } });
     void turn(command.message);

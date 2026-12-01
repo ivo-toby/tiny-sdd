@@ -83,6 +83,7 @@ describe('the conversation in a browser', () => {
     await call.locator('summary').click();
     await call.getByText('ok: 3 tasks registered').waitFor();
     await page.locator('.msg-agent', { hasText: 'Done: registered 3 tasks.' }).waitFor();
+    await page.getByText('Agent is idle').waitFor();
 
     await say(page, 'slow work');
     await page.getByText('Agent is working').waitFor();

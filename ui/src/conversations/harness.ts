@@ -60,8 +60,13 @@ export interface ControllerHarness {
   readonly alive: boolean;
   /** Starts the process, or resumes the session in `sessionFile`; resolves when it answers. */
   start(): Promise<Result<void>>;
-  /** `prompt` starts a turn, `steer` adds to the running one. */
+  /**
+   * `prompt` starts a turn and fails while one runs. `steer` is a prompt that Pi itself places: it starts a turn
+   * when none runs and queues behind the running one otherwise, so the caller never has to guess which.
+   */
   send(text: string, mode: 'prompt' | 'steer'): Promise<Result<Disposition>>;
+  /** Drops the messages Pi still holds in its steering and follow-up queues. */
+  clearQueue(): Promise<Result<void>>;
   /** Drops queued messages and stops the running turn. */
   abort(): Promise<Result<void>>;
   /** The conversation so far, as the agent holds it. */

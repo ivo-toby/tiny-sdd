@@ -209,6 +209,7 @@ export function scriptedFactory(script: Script, tally: Starts): HarnessFactory {
     const harness: ControllerHarness = {
       alive: true,
       start: () => Promise.resolve(ok(undefined)),
+      clearQueue: () => Promise.resolve(ok(undefined)),
       send: (text) => {
         tally.begin(text);
         const round = Number(/Round: (\d+)/u.exec(text)?.[1] ?? '0');

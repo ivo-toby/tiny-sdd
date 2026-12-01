@@ -35,6 +35,8 @@ export class LiveConversation {
   private starting: Promise<Result<void>> | undefined;
   private generation = 0;
   private idleTimer: NodeJS.Timeout | undefined;
+  /** Messages Pi accepted into its queue while a turn ran and has not shown as user messages yet. */
+  private queued: string[] = [];
 
   constructor(private readonly deps: LiveDeps) {
     this.seeded = !existsSync(deps.sessionFile);
@@ -65,21 +67,24 @@ export class LiveConversation {
     return this.starting;
   }
 
+  /**
+   * Pi decides whether the message starts a turn or joins the running one; the daemon's own `busy` flag is
+   * never consulted, because it can be a moment behind. A message that joined a turn which then ends without
+   * reading it is sent again as a prompt (`flushQueued`), and a refusal is returned to the caller.
+   */
   async send(text: string): Promise<Result<ConversationSendData>> {
     const started = await this.ensureStarted();
     if (!started.ok) {
       return started;
     }
-    const first = await this.deliver(text, this.busy ? 'steer' : 'prompt');
-    // The turn can end while the steer is on its way; then the message starts a new one.
-    const retry = !first.ok && !this.busy && first.error.code === 'CONTROLLER_COMMAND_FAILED';
-    return retry ? this.deliver(text, 'prompt') : first;
+    return this.deliver(text);
   }
 
   async abort(): Promise<Result<boolean>> {
     if (this.harness?.alive !== true || !this.busy) {
       return ok(false);
     }
+    this.queued = [];
     const stopped = await this.harness.abort();
     return stopped.ok ? ok(true) : stopped;
   }
@@ -91,24 +96,42 @@ export class LiveConversation {
     this.harness = undefined;
     clearTimeout(this.idleTimer);
     this.busy = false;
+    this.queued = [];
     await harness?.stop();
   }
 
-  private async deliver(text: string, mode: 'prompt' | 'steer'): Promise<Result<ConversationSendData>> {
+  private async deliver(text: string): Promise<Result<ConversationSendData>> {
     const { harness } = this;
     if (harness?.alive !== true) {
       return fail('CONTROLLER_EXITED', 'The controlling agent is not running.');
     }
-    const sent = await harness.send(text, mode);
+    const sent = await harness.send(text, 'steer');
     if (!sent.ok) {
       return sent;
     }
-    if (sent.value !== 'handled') {
+    if (sent.value === 'queued') {
+      this.queued.push(text);
+    } else if (sent.value === 'started') {
       this.busy = true;
     }
     this.deps.activity();
     this.armIdle();
-    return ok({ mode });
+    return ok({ mode: sent.value === 'queued' ? 'steer' : 'prompt' });
+  }
+
+  /** The turn ended: what Pi still holds was never read by it, so it is dropped there and sent as the next prompt. */
+  private async flushQueued(): Promise<void> {
+    const texts = this.queued;
+    this.queued = [];
+    const { harness } = this;
+    if (texts.length === 0 || harness?.alive !== true) {
+      return;
+    }
+    await harness.clearQueue();
+    const sent = await this.deliver(texts.join('\n\n'));
+    if (!sent.ok) {
+      this.record({ type: 'error', code: sent.error.code, message: `A message sent while the agent was finishing could not be delivered: ${sent.error.message}` });
+    }
   }
 
   private async start(): Promise<Result<void>> {
@@ -165,9 +188,19 @@ export class LiveConversation {
     if (event.type === 'turn_settled') {
       this.busy = false;
     }
+    if (event.type === 'user_message') {
+      const read = this.queued.indexOf(event.text);
+      if (read >= 0) {
+        this.queued.splice(read, 1);
+      }
+    }
     this.broadcast({ kind: 'frame', frame: this.transcript.apply(event, this.deps.now().toISOString()) });
     if (event.type === 'turn_settled') {
       this.deps.activity();
+      if (event.aborted) {
+        this.queued = [];
+      }
+      void this.flushQueued();
     }
     this.armIdle();
   }
@@ -182,6 +215,7 @@ export class LiveConversation {
       this.record({ type: 'turn_settled', aborted: true });
     }
     this.busy = false;
+    this.queued = [];
     this.deps.released();
   }
 
