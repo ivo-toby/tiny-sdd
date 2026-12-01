@@ -27,7 +27,7 @@ async function git(root, ...args) {
   return execFile('git', args, { cwd: root, maxBuffer: 16 * 1024 * 1024 });
 }
 
-async function repo({ remoteAtFeature = true, withTag = true, message = 'feat: add release behavior', content = 'feature\n' } = {}) {
+async function repo({ remoteAtFeature = true, withTag = true, message = 'feat: add release behavior', content = 'feature\n', ui = undefined } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'tinysdd-release-lifecycle-'));
   const remote = await mkdtemp(join(tmpdir(), 'tinysdd-release-remote-'));
   await rm(remote, { recursive: true, force: true });
@@ -40,6 +40,10 @@ async function repo({ remoteAtFeature = true, withTag = true, message = 'feat: a
     repository: { type: 'git', url: 'https://github.com/ivo-toby/tiny-sdd.git' },
   }, null, 2)}\n`);
   await writeFile(join(root, 'README.md'), 'initial\n');
+  if (ui) {
+    await mkdir(join(root, 'ui'));
+    for (const [name, text] of Object.entries(ui)) await writeFile(join(root, 'ui', name), text);
+  }
   await git(root, 'add', '.');
   await git(root, 'commit', '--quiet', '-m', 'chore: initial repository');
   if (withTag) await git(root, 'tag', '-a', 'v1.0.0', '-m', 'initial release');
@@ -394,6 +398,85 @@ test('resumes a pending release before planning the newer main commit', async ()
     } finally {
       await rm(retryRoot, { recursive: true, force: true });
     }
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+    await rm(fixture.remote, { recursive: true, force: true });
+  }
+});
+
+const UI_MANIFEST = `${JSON.stringify({ name: 'tiny-sdd-ui', version: '1.0.0', private: true, devDependencies: { typescript: '1.0.0' } }, null, 2)}\n`;
+const UI_LOCK = `${JSON.stringify({
+  name: 'tiny-sdd-ui',
+  version: '1.0.0',
+  lockfileVersion: 3,
+  requires: true,
+  packages: {
+    '': { name: 'tiny-sdd-ui', version: '1.0.0', devDependencies: { typescript: '1.0.0' } },
+    'node_modules/typescript': { version: '1.0.0', dev: true },
+  },
+}, null, 2)}\n`;
+
+test('the release commit writes the new version into the ui manifest and the root entries of its lock file', async () => {
+  const fixture = await repo({ ui: { 'package.json': UI_MANIFEST, 'package-lock.json': UI_LOCK } });
+  try {
+    const head = (await git(fixture.root, 'rev-parse', 'HEAD')).stdout.trim();
+    const candidate = await prepareReleaseCandidate({ root: fixture.root, git: gitAdapter, commit: head, version: '1.1.0', runTests: async () => {}, verify: async () => {} });
+    const show = async (path) => (await git(fixture.root, 'show', `${candidate.commit}:${path}`)).stdout;
+    const manifest = JSON.parse(await show('ui/package.json'));
+    assert.equal(manifest.version, '1.1.0');
+    assert.deepEqual(manifest.devDependencies, { typescript: '1.0.0' });
+    const lock = JSON.parse(await show('ui/package-lock.json'));
+    assert.equal(lock.version, '1.1.0');
+    assert.equal(lock.packages[''].version, '1.1.0');
+    assert.equal(lock.packages['node_modules/typescript'].version, '1.0.0', 'a dependency entry is not a root entry');
+    assert.equal(await show('ui/package.json'), UI_MANIFEST.replace('"version": "1.0.0"', '"version": "1.1.0"'), 'only the version line of the manifest changes');
+    const changed = (await git(fixture.root, 'diff', '--name-only', `${head}`, candidate.commit)).stdout.trim().split('\n').sort();
+    assert.deepEqual(changed, ['package.json', 'ui/package-lock.json', 'ui/package.json']);
+    assert.equal((await git(fixture.root, 'log', '-1', '--format=%s', candidate.commit)).stdout.trim(), 'chore(release): v1.1.0');
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+    await rm(fixture.remote, { recursive: true, force: true });
+  }
+});
+
+test('a checkout without ui files releases only the root package version', async () => {
+  const fixture = await repo();
+  try {
+    const head = (await git(fixture.root, 'rev-parse', 'HEAD')).stdout.trim();
+    const candidate = await prepareReleaseCandidate({ root: fixture.root, git: gitAdapter, commit: head, version: '1.1.0', runTests: async () => {}, verify: async () => {} });
+    const changed = (await git(fixture.root, 'diff', '--name-only', head, candidate.commit)).stdout.trim().split('\n');
+    assert.deepEqual(changed, ['package.json']);
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+    await rm(fixture.remote, { recursive: true, force: true });
+  }
+});
+
+test('an unreadable ui manifest stops the release before any commit is made', async () => {
+  const fixture = await repo({ ui: { 'package.json': '{ not json' } });
+  try {
+    const head = (await git(fixture.root, 'rev-parse', 'HEAD')).stdout.trim();
+    await assert.rejects(
+      prepareReleaseCandidate({ root: fixture.root, git: gitAdapter, commit: head, version: '1.1.0', runTests: async () => {}, verify: async () => {} }),
+      { code: 'RELEASE_PACKAGE_INVALID' },
+    );
+    assert.equal((await git(fixture.root, 'rev-parse', 'HEAD')).stdout.trim(), head);
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+    await rm(fixture.remote, { recursive: true, force: true });
+  }
+});
+
+test('a full release keeps the ui version in the tagged commit', async () => {
+  const fixture = await repo({ ui: { 'package.json': UI_MANIFEST, 'package-lock.json': UI_LOCK } });
+  const bundle = adapters();
+  try {
+    const result = await runRelease(await releaseOptions(fixture.root, bundle));
+    assert.equal(result.status, 'published');
+    const tagged = (await git(fixture.root, 'show', 'v1.1.0:ui/package.json')).stdout;
+    assert.equal(JSON.parse(tagged).version, '1.1.0');
+    assert.equal(JSON.parse((await git(fixture.root, 'show', 'v1.1.0:ui/package-lock.json')).stdout).packages[''].version, '1.1.0');
+    assert.equal(JSON.parse((await git(fixture.root, 'show', 'v1.1.0:package.json')).stdout).version, '1.1.0');
   } finally {
     await rm(fixture.root, { recursive: true, force: true });
     await rm(fixture.remote, { recursive: true, force: true });

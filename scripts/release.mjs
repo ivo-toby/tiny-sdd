@@ -462,6 +462,45 @@ async function defaultRunTests({ cwd, env }) {
   await execute('npm', ['test'], { cwd, env });
 }
 
+// The ui daemon is released at the core's version. Its manifest and the root entries of its
+// lock file follow the root package.json; npm is not run and no dependency entry is touched.
+export const UI_VERSION_FILES = Object.freeze(['ui/package.json', 'ui/package-lock.json']);
+
+async function readJsonIfPresent(path, relativePath) {
+  let text;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch (cause) {
+    if (cause?.code === 'ENOENT') return null;
+    throw cause;
+  }
+  let document;
+  try {
+    document = JSON.parse(text);
+  } catch (cause) {
+    throw releaseError('RELEASE_PACKAGE_INVALID', `could not read ${relativePath}: ${cause instanceof Error ? cause.message : String(cause)}`);
+  }
+  if (!document || typeof document !== 'object' || Array.isArray(document)) {
+    throw releaseError('RELEASE_PACKAGE_INVALID', `${relativePath} must contain an object`);
+  }
+  return document;
+}
+
+/** Writes `version` into the ui files that exist and returns their relative paths. */
+async function writeUiVersion(root, version) {
+  const changed = [];
+  for (const relativePath of UI_VERSION_FILES) {
+    const path = join(root, relativePath);
+    const document = await readJsonIfPresent(path, relativePath);
+    if (document === null) continue;
+    document.version = version;
+    if (relativePath.endsWith('package-lock.json') && document.packages?.['']) document.packages[''].version = version;
+    await writeFile(path, `${JSON.stringify(document, null, 2)}\n`);
+    changed.push(relativePath);
+  }
+  return changed;
+}
+
 async function prepareWorktree({ root, git, commit, version, changePackage, runTests = defaultRunTests, verify = verifyPackage } = {}) {
   const worktree = await mkdtemp(join(tmpdir(), 'tinysdd-release-worktree-'));
   const artifactRoot = await mkdtemp(join(tmpdir(), 'tinysdd-release-artifact-'));
@@ -475,7 +514,8 @@ async function prepareWorktree({ root, git, commit, version, changePackage, runT
     if (changePackage) {
       packageDocument.version = version;
       await writeFile(packagePath, `${JSON.stringify(packageDocument, null, 2)}\n`);
-      await git.run(['add', 'package.json'], worktree);
+      const uiPaths = await writeUiVersion(worktree, version);
+      await git.run(['add', 'package.json', ...uiPaths], worktree);
       await git.run([
         '-c', 'user.name=github-actions[bot]',
         '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com',

@@ -23,6 +23,22 @@ To preview the next version from a checkout, run
 the tags reachable from `HEAD`, so fetch the full history and tags first; a
 shallow or tagless clone reports `bootstrap`.
 
+## The ui daemon version
+
+`ui/` (`tiny-sdd-ui`) is released together with the core and carries the same
+version. The release step that writes the new version into `package.json` also
+writes it into `ui/package.json` and into the root entries of
+`ui/package-lock.json` (`version` and `packages[""].version`), in the same
+`chore(release): vX.Y.Z` commit. It does not run npm and does not touch any
+dependency entry. `tests/ui-version.test.mjs` fails when the three versions
+differ. `ui/` stays `"private": true` and is not in the root package's `files`,
+so the published `tinysdd` package does not change.
+
+Publishing `tiny-sdd-ui` as a second npm package at the same version is planned
+and is not done. It needs the package owner to bootstrap the package and its
+trusted publisher first, as described for `tinysdd` below, and a change to the
+workflow. Until then `ui/` is built from a checkout.
+
 ## First package bootstrap (done)
 
 These steps are kept for re-creating the package or its trusted publisher.
@@ -67,9 +83,10 @@ release. The largest selected change wins; `docs`, `test` and other unrelated
 types produce no release. Generated `chore(release): vX.Y.Z` commits are
 excluded from the next plan.
 
-Each normal release first prepares a detached candidate, bumps only
-`package.json`, runs the complete offline suite, packs the candidate and runs
-the isolated installed-package smoke. The candidate's package integrity and
+Each normal release first prepares a detached candidate, bumps `package.json`
+and the ui version files (see [the ui daemon version](#the-ui-daemon-version)),
+runs the complete offline suite, packs the candidate and runs the isolated
+installed-package smoke. The candidate's package integrity and
 commit are recorded in an annotated immutable tag. The commit and tag are
 pushed atomically after a fresh `origin/main` check. The versioned Git archive,
 package metadata, draft GitHub release asset and npm artifact are checked
