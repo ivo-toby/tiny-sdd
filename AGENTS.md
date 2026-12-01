@@ -73,7 +73,9 @@ holds for the root.
 - **Boundary:** the daemon goes only through the `tinysdd` CLI (`--json`) and
   reads files under `.tinysdd/` it needs to show. It never writes `.tinysdd`
   state itself, so it cannot do anything the CLI refuses. A change that makes it
-  write or run a state-changing command needs an explicit issue.
+  write or run a state-changing command needs an explicit issue. The one such
+  issue so far is #242: `mkdir`, `git init` and `tinysdd init` to start a
+  project, behind the `projectRoots` check.
 - **Version:** `ui/package.json` carries the same version as the root; the release
   step keeps them equal.
 

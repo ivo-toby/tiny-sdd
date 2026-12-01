@@ -31,7 +31,7 @@ or a small model pilot does not establish reliable delivery across projects.
 | Review and acceptance | Explicit task approval, candidate application, review and feature integration checks; living-spec archive tooling | The operator owns decisions. `feature accept` requires a configured integration command and fresh evidence. |
 | Slice-test assessment | Configured Jev assessment, bounded revisions, independent checks and a recorded strong review | Strong-model review is externally performed and attested. Live comparative evaluation remains open. |
 | Benchmarks | Retained runs, independent visible/held-out verification, qualification and effective-settings confirmation | Coverage and fixture quality still need calibration. A benchmark score is not a guarantee of correct code. |
-| Operator page | `ui/tiny-sdd-ui`: a read-only daemon and web page with project list, overview with "Your turn", task view and a live run view; access key, bind address and allowed hosts for VPN use | Step 1 only: it starts no worker and records no approval, review or acceptance. Built from a checkout, not on npm. Tried only in Chromium and on Linux, and not against a live Pi or OpenCode worker. See [ui/README.md](ui/README.md). |
+| Operator page | `ui/tiny-sdd-ui`: a daemon and web page with project list, adding, creating and initialising a project, overview with "Your turn", task view and a live run view; access key, bind address and allowed hosts for VPN use | Step 1 only: it starts no worker and records no approval, review or acceptance. Built from a checkout, not on npm. Tried only in Chromium and on Linux, and not against a live Pi or OpenCode worker. See [ui/README.md](ui/README.md). |
 | Model registry | Profiles in `profiles/` per exact model configuration (route, context, `maxTokens`, timeout, thinking) with aggregate polyglot benchmark results; `setup` installs the registry, `init --model` selects the matching profile, `tinysdd models` lists them, `tinysdd profiles new` creates a local one and `tinysdd profiles update` refreshes the registry. The developer benchmark in `bench/polyglot` is not shipped in the npm package. | Worker runs apply the profile's context window, `maxTokens` and limits; the server must actually serve that configuration. A registry score describes that exact configuration, not the model in general. |
 
 Other open work includes [full workflow experiments](https://github.com/ivo-toby/tiny-sdd/issues/110),
@@ -154,8 +154,10 @@ See the [quickstart](docs/quickstart.md),
 `ui/` holds a separate daemon, `tiny-sdd-ui`, that serves a web page for the
 projects you register. It shows what waits for you, which task is where, which
 worker and model is on it, and the events of a running worker. It reads project
-state through the `tinysdd` CLI and changes nothing: the page shows the command
-for each item and you run it yourself. It listens on `127.0.0.1` by default and
+state through the `tinysdd` CLI. For a task the page shows the command and you
+run it yourself; the one thing it does is start a project: it can register a
+folder, create it with `git init`, and run `tinysdd init` there, only inside the
+folders of its `projectRoots` setting. It listens on `127.0.0.1` by default and
 needs an access key. It is written in TypeScript with its own dependencies, is
 built from a checkout and is not published to npm yet. The `tinysdd` package
 stays dependency-free. See [ui/README.md](ui/README.md) for build, commands,

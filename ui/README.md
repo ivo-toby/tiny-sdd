@@ -5,10 +5,13 @@ work happens and serves a web page. For each registered project the page shows
 what waits for you, which task is where, which worker and model is on it, and
 what a running worker is doing.
 
-In step 1 it is read-only. It reads project state through the `tinysdd` CLI
-and a few files under `.tinysdd/`, and it changes nothing in a project. Every
-action stays a CLI command: the page shows the exact command next to each item
-and a Copy button, and you run it yourself.
+It reads project state through the `tinysdd` CLI and a few files under
+`.tinysdd/`. For tasks it changes nothing: the page shows the exact command next
+to each item and a Copy button, and you run it yourself. The one thing it does
+is start a project: from the page you can register a folder, create it, run
+`git init` and run `tinysdd init` in it (see [Adding a project from the
+page](#adding-a-project-from-the-page)). Even then the daemon writes nothing in
+`.tinysdd/` itself; `init` is the CLI's.
 
 It is not a replacement for the CLI, it does not start workers, and it does not
 approve, apply, review or accept anything. See [Not yet](#not-yet).
@@ -127,6 +130,7 @@ names the key.
 | `accessKey` | yes | 32 random bytes as 64 hex characters | At least 32 characters. |
 | `tinysddBin` | no | not set | Path of the `tinysdd` executable to use. See [Requirements](#requirements). |
 | `allowedHosts` | no | not set | List of extra `Host` header values the daemon answers to. Required when `host` is `0.0.0.0` or `::`. |
+| `projectRoots` | no | the home directory of the user running the daemon | Non-empty list of absolute folders. The page may only register, create or initialise projects inside one of them. `tiny-sdd-ui project add` on the command line is not limited by it. See [Adding a project from the page](#adding-a-project-from-the-page). |
 | `trustProxy` | no | `false` | `true` when a reverse proxy in front of the daemon terminates TLS. |
 
 ## Access key
@@ -184,6 +188,55 @@ listed as unavailable with its code and message. The daemon checks it again
 when its folder changes and every 60 seconds, and it becomes available again
 when the cause is fixed.
 
+## Adding a project from the page
+
+On the project list, **Add project** (`/add`) walks through four steps. Nothing
+changes until you press the button of a step.
+
+1. **Path.** The absolute path of a folder on the daemon's machine. Checking it
+   changes nothing.
+2. **Check.** The page says what the folder is: it does not exist, is a file,
+   is not in a git work tree, has no `.tinysdd/config.json` (not initialised),
+   has a TinySDD config the CLI refuses (`config_invalid`, with the CLI's own
+   code), is ready, is already registered, or is outside the project roots.
+3. **Prepare.** For a folder that does not exist, **Create folder and git
+   repository** makes it (with missing parents) and runs `git init`. For a
+   folder that is not a work tree, **Run git init**. For a folder that is not
+   initialised, **Initialise project** runs `tinysdd init`. The worker choice
+   comes from `tinysdd models`: a profile that names a model route, a worker
+   name (default `worker`) and the provider id. `init` gets the profile's
+   route as `--model` and the profile as `--profile`, so a route with several
+   profiles is no problem. The provider id is not in the CLI's output; the page
+   suggests the first part of the route (`titan/llamacpp/x` gives `titan`) and
+   you can change it. Untick **Set up a worker now** to initialise without a
+   worker. When the CLI refuses, the page shows its message and code unchanged.
+4. **Register.** **Register project** (name defaults to the folder name) adds
+   the project and opens its overview.
+
+A registered project that is not a git work tree or not initialised shows a
+**Repair** link in the list (and on its page); it opens the same steps at that
+folder (`/p/ID/repair`). `tinysdd init` does not change an existing config, so
+for an invalid config there is nothing the page can run: it shows the CLI's
+message and `tinysdd config validate`, and **Check again** reads the folder
+once you fixed the file by hand. A folder that is gone still offers only
+`tiny-sdd-ui project remove ID`. A project outside `projectRoots` shows its
+reason and command but cannot be repaired from the page.
+
+Which folders the page may touch is set by `projectRoots`. A path is checked
+twice before anything changes: as written (with `..` resolved), and after
+following symbolic links for the nearest part that exists, so a link inside a
+root that leads out is refused. The root itself is allowed. The refusal is
+`PATH_OUTSIDE_ROOTS`. Every later step works on the real path that was checked.
+
+| Code | Meaning | Fix |
+| --- | --- | --- |
+| `PATH_OUTSIDE_ROOTS` | The folder is not inside a project root. | Pick a folder inside one, or add its parent to `projectRoots` and restart. |
+| `PROJECT_CREATE_FAILED` | The folder could not be made. | Check the permissions of its parent. |
+| `GIT_INIT_FAILED` | `git init` failed. | Run `git init` in the folder by hand to see why. |
+| `PROJECT_ALREADY_INITIALISED` | The folder has `.tinysdd/config.json`; `init` would not change it. | Use Check again, or fix the config by hand. |
+| `TINYSDD_ERROR` | The CLI refused. The answer carries the CLI's `cli.code` and `cli.message`. | Do what the message says, for example choose another profile. |
+| `INVALID_BODY` | The request is malformed, or asks for nothing (create needs `createDirectory` or `gitInit` set to true). | Use the page. |
+
 ## The page
 
 Open `http://127.0.0.1:4817/` (or the address `status` prints) and log in with
@@ -193,8 +246,9 @@ keyboard and fits a phone.
 
 - **Projects** (`/`). One row per registered project: name, path, whether it is
   available, how many items wait for you, how many workers run, and when its
-  state was last read. An unavailable project shows its reason and a command to
-  fix it.
+  state was last read. An unavailable project shows its reason, a command to
+  fix it, and, when the page can fix it, a **Repair** link. **Add project**
+  starts the steps above.
 - **Overview** (`/p/ID`). The stage of the tasks as counts, then **Your turn**,
   the task table and token usage. **Your turn** lists what waits for you, most
   urgent first: a task to approve (or to approve again because its inputs
@@ -266,11 +320,16 @@ front:
   contain whatever the worker printed or read. Whoever holds the access key can
   read all of it for every registered project. Register only projects you are
   willing to show to the people who have the key.
-- **What it cannot do.** It runs only read commands of the CLI (`status`,
-  `next`, `config show`, `config validate`, `phase status`, `usage report`,
-  `feature report`, `worker status`, `worker events`). On a small test project
-  these commands changed no file. The HTTP API has no route that changes a
-  project.
+- **What it can change.** For tasks it runs only read commands of the CLI
+  (`status`, `next`, `config show`, `config validate`, `phase status`,
+  `usage report`, `feature report`, `worker status`, `worker events`, `models`).
+  On a small test project the read commands changed no file. The state-changing
+  routes are the five under `/api/setup/` (below); between them they make a
+  folder, run `git init`, run `tinysdd init` and add an entry to the registry.
+  They only touch folders inside `projectRoots`, which by default is your whole
+  home directory: narrow it if the page should not be able to create folders
+  anywhere in it. There is no route that approves, applies, reviews or accepts a
+  task, and the daemon never writes `.tinysdd/` itself.
 - **Session.** A successful login sets the cookie `tsui_session`: `HttpOnly`,
   `SameSite=Strict`, `Path=/`, and `Secure` only behind a trusted proxy that
   reports HTTPS. A session ends after 12 hours without a request or 7 days at
@@ -281,7 +340,8 @@ front:
   not counted.
 - **Request guards.** Every route except `/health` checks the `Host` header
   (421). A POST needs an `Origin` equal to its `Host` (403), `content-type:
-  application/json` (415) and at most 64 KiB (413). Responses carry
+  application/json` (415) and at most 64 KiB (413); the `/api/setup/` routes are
+  all POSTs, so each needs a session and these checks. Responses carry
   `nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`, and
   JSON responses `cache-control: no-store`.
 - **Page.** The page is served with a Content Security Policy that allows only
@@ -296,7 +356,10 @@ front:
 
 Every route returns JSON, `{ "ok": true, "data": ... }` or
 `{ "ok": false, "error": { "code", "message" } }`, except the event streams and
-the static files of the page. Nothing in it changes TinySDD state.
+the static files of the page. Only the `/api/setup/` routes change anything:
+folders and git repositories under `projectRoots`, `tinysdd init`, and the
+registry. A failure of the CLI carries its own `cli: { code, message }` in
+`error`.
 
 | Route | Key | Purpose |
 | --- | --- | --- |
@@ -308,6 +371,11 @@ the static files of the page. Nothing in it changes TinySDD state.
 | `GET /api/projects/:id/events` | yes | Server-sent events: `snapshot` with the names of the changed parts, a heartbeat comment every 20 seconds, replay from `Last-Event-ID` (or `?lastEventId=`), one `resync` event when that id is older than the 256-event buffer. |
 | `GET /api/projects/:id/runs/:runId` | yes | What the run folder retains: task, runner, provider, model, worker, limits, outcome, duration. |
 | `GET /api/projects/:id/runs/:runId/events?after=N&limit=N` | yes | A page of normalized events (`limit` from 1 to 2000). |
+| `POST /api/setup/inspect` `{ "path" }` | yes | What the folder is (`outside_roots`, `missing`, `not_a_directory`, `no_git`, `not_initialised`, `config_invalid`, `ready`, `registered`). Changes nothing. A registered project that is not fine keeps its real state and carries its `projectId`. |
+| `POST /api/setup/options` `{ "path" }` | yes | The profiles of `tinysdd models` that name a model route, and the CLI's warnings. The folder must exist. |
+| `POST /api/setup/create` `{ "path", "createDirectory"?, "gitInit"? }` | yes | Makes the folder and/or runs `git init`, only for what is `true`; at least one must be. Returns the new state. |
+| `POST /api/setup/init` `{ "path" \| "projectId", "worker"?: { "name", "provider", "model", "profile"? } }` | yes | Runs `tinysdd init`. Refuses a folder that already has a config. `projectId` is for repairing a registered project. |
+| `POST /api/setup/register` `{ "path", "name"? }` | yes | Registers the project (the same checks as `project add`) and returns its id. |
 | `GET /api/projects/:id/runs/:runId/stream` | yes | Server-sent events of a run: `run-event`, `problem`, `complete` and `gone`; heartbeat every 15 seconds; resumes from `Last-Event-ID`. |
 
 The daemon keeps each project's snapshot current by watching the project's
@@ -348,6 +416,11 @@ The conventions for changing `ui/` are in [AGENTS.md](../AGENTS.md).
 Only what was not verified is listed here.
 
 - The page was tried only in Chromium.
+- The add and repair flow ran against the real `tinysdd init` (with the profiles
+  bundled in the checkout) and a recorded, hand-made `tinysdd models` answer. It
+  was not tried against an installed profile registry, a live Pi worker, or a
+  project root on another file system. The provider id is a suggestion taken from
+  the model route; the CLI does not report it, and the page cannot check it.
 - Nothing was run against a live Pi or OpenCode worker. The run view and the
   `worker events` parsers were tested with recorded and fake run output.
 - A launch that is still running records no run id. The daemon matches it to
@@ -362,7 +435,7 @@ Only what was not verified is listed here.
 
 ## Not yet
 
-These are planned for later steps and do not exist in step 1: scheduling
+These are planned for later steps and do not exist yet: scheduling
 several tasks at once with slots per worker, settings pages, approving,
 applying or reviewing from the page, documents with inline feedback, the chat
 with the controlling agent, and the product stage (interview and brief).

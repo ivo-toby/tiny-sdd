@@ -68,10 +68,13 @@ of several recent changes is unverified; see the section 3.7 table in
 `ui/` holds `tiny-sdd-ui`, a separate program released at the same version as
 the CLI. It is an add-on: TinySDD works without it, it uses the `tinysdd` CLI
 with `--json` and never writes `.tinysdd` state itself, so it cannot do
-anything the CLI refuses. In step 1 it only reads. It shows registered
-projects, what waits for the operator, task status, and the events of a
-running worker, and it shows the CLI command for each action instead of
-running it. The approval, review and acceptance rules above are unchanged.
+anything the CLI refuses. It shows registered projects, what waits for the
+operator, task status, and the events of a running worker, and it shows the CLI
+command for each task action instead of running it. The one thing it changes
+is the start of a project: from the page you can register a folder, create it
+with `git init`, and run `tinysdd init` in it, only inside the folders its
+`projectRoots` setting allows. The approval, review and acceptance rules above
+are unchanged.
 See [ui/README.md](../ui/README.md).
 
 Running several tasks at once is planned for the daemon only (a configurable
