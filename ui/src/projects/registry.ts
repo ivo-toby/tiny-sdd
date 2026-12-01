@@ -148,6 +148,16 @@ function uniqueId(name: string, taken: ReadonlySet<string>): string {
   return candidate;
 }
 
+/** The registered project whose real path is `path` (itself a real path); undefined when there is none. */
+export function findRegisteredProject(dataDir: string, path: string): Result<ProjectRef | undefined> {
+  const loaded = loadRegistry(dataDir);
+  if (!loaded.ok) {
+    return loaded;
+  }
+  const real = realPathOrSelf(path);
+  return ok(loaded.value.projects.find((project) => realPathOrSelf(project.path) === real));
+}
+
 export function listProjects(dataDir: string): Result<readonly ProjectRef[]> {
   const loaded = loadRegistry(dataDir);
   return loaded.ok ? ok(loaded.value.projects) : loaded;

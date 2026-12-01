@@ -141,6 +141,8 @@ export interface FeatureAcceptance {
 export interface ErrorBody {
   readonly code: string;
   readonly message: string;
+  /** Present when the TinySDD CLI itself refused: its own code and message, unchanged. */
+  readonly cli?: { readonly code: string; readonly message: string };
 }
 
 export type Envelope<T> =
@@ -297,4 +299,54 @@ export interface RunCompleteData {
 export interface RunProblemData {
   readonly code: string;
   readonly message: string;
+}
+
+/**
+ * What a folder is, as far as starting a project there goes:
+ * `outside_roots` (the page may not use it), `missing`, `not_a_directory`, `registered`,
+ * `no_git` (a folder without a git work tree), `not_initialised` (no `.tinysdd/config.json`),
+ * `config_invalid` (`tinysdd config validate` refuses it), `ready` (can be registered).
+ */
+export type SetupState = 'outside_roots' | 'missing' | 'not_a_directory' | 'registered' | 'no_git' | 'not_initialised' | 'config_invalid' | 'ready';
+
+export interface SetupInspection {
+  /** The real path every later step uses. For `outside_roots` it is the path as sent. */
+  readonly path: string;
+  readonly state: SetupState;
+  /** One sentence that says what was found and what to do. */
+  readonly message: string;
+  /** The code behind the state: the CLI's own for `config_invalid`, else null. */
+  readonly code: string | null;
+  /** Set for `registered`. */
+  readonly projectId: string | null;
+  /** The folder name, the default project name. */
+  readonly suggestedName: string;
+}
+
+/** A model profile `tinysdd models` lists, with the model route a worker is configured with. */
+export interface SetupProfile {
+  readonly id: string;
+  /** What `init --model` takes, and the profile is matched on. */
+  readonly route: string;
+  readonly status: string | null;
+  readonly contextWindow: number | null;
+  /** Headline pass@1 of the profile's benchmark, 0..1. */
+  readonly pass1: number | null;
+}
+
+export interface SetupOptionsData {
+  readonly profiles: readonly SetupProfile[];
+  /** The CLI's own warnings, for example that no profile registry is installed. */
+  readonly warnings: readonly string[];
+}
+
+export interface SetupInitData {
+  readonly configCreated: boolean;
+  /** The profile `init` selected, if a worker was configured. */
+  readonly profile: string | null;
+  readonly inspection: SetupInspection;
+}
+
+export interface SetupRegisterData {
+  readonly project: { readonly id: string; readonly name: string; readonly path: string };
 }

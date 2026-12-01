@@ -23,6 +23,16 @@ const STATUS: Readonly<Partial<Record<ErrorCode, number>>> = {
   RUN_OUTPUT_MISSING: 404,
   METHOD_NOT_ALLOWED: 405,
   PROJECT_UNAVAILABLE: 409,
+  PROJECT_PATH_MISSING: 409,
+  PROJECT_NOT_A_DIRECTORY: 409,
+  PROJECT_NOT_A_GIT_REPO: 409,
+  PROJECT_NOT_INITIALISED: 409,
+  PROJECT_CONFIG_INVALID: 409,
+  PROJECT_ALREADY_REGISTERED: 409,
+  PROJECT_ALREADY_INITIALISED: 409,
+  PROJECT_CREATE_FAILED: 409,
+  PATH_OUTSIDE_ROOTS: 403,
+  TINYSDD_ERROR: 422,
   BODY_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
   HOST_NOT_ALLOWED: 421,
@@ -57,9 +67,11 @@ export function sendData(response: ServerResponse, data: unknown, headers: Recor
   sendJson(response, HTTP_OK, { ok: true, data }, headers);
 }
 
-export function sendFailure(response: ServerResponse, failure: Pick<Failure, 'code' | 'message'>, headers: Record<string, string> = {}): void {
+export function sendFailure(response: ServerResponse, failure: Pick<Failure, 'code' | 'message' | 'cli'>, headers: Record<string, string> = {}): void {
   const status = STATUS[failure.code] ?? HTTP_INTERNAL_ERROR;
-  sendJson(response, status, { ok: false, error: { code: failure.code, message: failure.message } }, headers);
+  // The CLI's own code and message travel beside ours so the page can show what the CLI said.
+  const cli = failure.cli === undefined ? {} : { cli: { code: failure.cli.code, message: failure.cli.message } };
+  sendJson(response, status, { ok: false, error: { code: failure.code, message: failure.message, ...cli } }, headers);
 }
 
 export function sendError(response: ServerResponse, code: ErrorCode, message: string, headers: Record<string, string> = {}): void {

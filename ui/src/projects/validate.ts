@@ -17,7 +17,7 @@ export type ProjectStatus =
 
 const GIT_TIMEOUT_MS = 10_000;
 const CLI_TIMEOUT_MS = 30_000;
-const TINYSDD_CONFIG = join('.tinysdd', 'config.json');
+export const TINYSDD_CONFIG = join('.tinysdd', 'config.json');
 
 function statOrError(path: string): { readonly stat: Stats } | { readonly code: string | undefined } {
   try {
@@ -36,7 +36,7 @@ function checkPath(path: string): Result<void> {
   return found.stat.isDirectory() ? ok(undefined) : fail('PROJECT_NOT_A_DIRECTORY', `The project path ${path} is not a directory.`);
 }
 
-function checkGit(path: string): Promise<Result<void>> {
+export function checkGit(path: string): Promise<Result<void>> {
   return new Promise((resolve) => {
     execFile('git', ['-C', path, 'rev-parse', '--is-inside-work-tree'], { timeout: GIT_TIMEOUT_MS, encoding: 'utf8' }, (error, stdout) => {
       if (error !== null && errnoCode(error) === 'ENOENT') {
@@ -50,14 +50,14 @@ function checkGit(path: string): Promise<Result<void>> {
   });
 }
 
-function checkInitialised(path: string): Result<void> {
+export function checkInitialised(path: string): Result<void> {
   const found = statOrError(join(path, TINYSDD_CONFIG));
   return 'stat' in found && found.stat.isFile()
     ? ok(undefined)
     : fail('PROJECT_NOT_INITIALISED', `${path} has no ${TINYSDD_CONFIG}. Run "tinysdd init" in that folder.`);
 }
 
-async function checkConfig(path: string, binaryPath: string): Promise<Result<void>> {
+export async function checkConfig(path: string, binaryPath: string): Promise<Result<void>> {
   const client = createTinysddClient({ binary: binaryPath, timeoutMs: CLI_TIMEOUT_MS, lockedRetries: 0 });
   const ran = await client.run(path, ['config', 'validate']);
   if (ran.ok) {

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, isAbsolute } from 'node:path';
 import type { Locations } from './paths.js';
 import { describeError, errnoCode, fail, isRecord, ok, type Result } from './result.js';
@@ -14,6 +15,8 @@ export interface Config {
   readonly trustProxy?: boolean;
   /** Extra `Host` header values (`host` or `host:port`) the server answers to. */
   readonly allowedHosts?: readonly string[];
+  /** Absolute folders the page may register or create projects in. Default: the user's home directory. */
+  readonly projectRoots?: readonly string[];
 }
 
 export const DEFAULT_HOST = '127.0.0.1';
@@ -24,7 +27,7 @@ const ACCESS_KEY_BYTES = 32;
 const MIN_ACCESS_KEY_LENGTH = 32;
 const PRIVATE_FILE_MODE = 0o600;
 const PRIVATE_DIR_MODE = 0o700;
-const KNOWN_KEYS = new Set(['host', 'port', 'dataDir', 'accessKey', 'tinysddBin', 'trustProxy', 'allowedHosts']);
+const KNOWN_KEYS = new Set(['host', 'port', 'dataDir', 'accessKey', 'tinysddBin', 'trustProxy', 'allowedHosts', 'projectRoots']);
 
 type Raw = Record<string, unknown>;
 
@@ -70,8 +73,22 @@ function readAllowedHosts(raw: Raw): readonly string[] | undefined | Error {
   return valid ? value.filter((item): item is string => typeof item === 'string') : new Error('"allowedHosts" must be a list of non-empty strings');
 }
 
+function readProjectRoots(raw: Raw): readonly string[] | undefined | Error {
+  const value = raw['projectRoots'];
+  if (value === undefined) {
+    return undefined;
+  }
+  const valid = Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string' && isAbsolute(item));
+  return valid ? value.filter((item): item is string => typeof item === 'string') : new Error('"projectRoots" must be a non-empty list of absolute paths');
+}
+
+/** The folders the page may use: `projectRoots`, else the home directory. */
+export function effectiveProjectRoots(config: Pick<Config, 'projectRoots'>): readonly string[] {
+  return config.projectRoots ?? [homedir()];
+}
+
 type Required4 = Pick<Config, 'host' | 'port' | 'dataDir' | 'accessKey'>;
-type Optional3 = Pick<Config, 'tinysddBin' | 'trustProxy' | 'allowedHosts'>;
+type Optional4 = Pick<Config, 'tinysddBin' | 'trustProxy' | 'allowedHosts' | 'projectRoots'>;
 
 function readRequired(raw: Raw, file: string): Result<Required4> {
   const host = check(readString(raw, 'host', nonBlank), file);
@@ -90,10 +107,11 @@ function readRequired(raw: Raw, file: string): Result<Required4> {
   return accessKey.ok ? ok({ host: host.value, port: port.value, dataDir: dataDir.value, accessKey: accessKey.value }) : accessKey;
 }
 
-function readOptional(raw: Raw, file: string): Result<Optional3> {
+function readOptional(raw: Raw, file: string): Result<Optional4> {
   const tinysddBin = raw['tinysddBin'] === undefined ? ok(undefined) : check(readString(raw, 'tinysddBin', nonBlank), file);
   const trustProxy = check(readTrustProxy(raw), file);
   const allowedHosts = check(readAllowedHosts(raw), file);
+  const projectRoots = check(readProjectRoots(raw), file);
   if (!tinysddBin.ok) {
     return tinysddBin;
   }
@@ -103,10 +121,14 @@ function readOptional(raw: Raw, file: string): Result<Optional3> {
   if (!allowedHosts.ok) {
     return allowedHosts;
   }
+  if (!projectRoots.ok) {
+    return projectRoots;
+  }
   return ok({
     ...(tinysddBin.value === undefined ? {} : { tinysddBin: tinysddBin.value }),
     ...(trustProxy.value === undefined ? {} : { trustProxy: trustProxy.value }),
     ...(allowedHosts.value === undefined ? {} : { allowedHosts: allowedHosts.value }),
+    ...(projectRoots.value === undefined ? {} : { projectRoots: projectRoots.value }),
   });
 }
 

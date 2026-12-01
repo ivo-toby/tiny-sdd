@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { checkExposure, loadConfig, loadOrCreateConfig, validateConfig } from './config.js';
+import { homedir } from 'node:os';
+import { checkExposure, effectiveProjectRoots, loadConfig, loadOrCreateConfig, validateConfig } from './config.js';
 import { resolveLocations } from './paths.js';
 import { makeTempDir, TEST_ACCESS_KEY } from './testing.js';
 
@@ -51,6 +52,30 @@ describe('validateConfig', () => {
 
   it('rejects a non-object', () => {
     assert.equal(failureMessage([]), 'Invalid config cfg.json: the top level must be a JSON object');
+  });
+});
+
+describe('projectRoots', () => {
+  it('accepts a list of absolute paths', () => {
+    const result = validateConfig({ ...VALID, projectRoots: ['/work', '/srv/code'] }, 'cfg.json');
+    assert.deepEqual(result, { ok: true, value: { ...VALID, projectRoots: ['/work', '/srv/code'] } });
+  });
+
+  it('rejects an empty list, a relative path and a non-list', () => {
+    for (const projectRoots of [[], ['rel/dir'], ['/ok', 3], '/work', null]) {
+      assert.match(failureMessage({ ...VALID, projectRoots }), /"projectRoots" must be a non-empty list of absolute paths/);
+    }
+  });
+
+  it('defaults to the home directory and does not write the default into a created file', () => {
+    assert.deepEqual(effectiveProjectRoots({}), [homedir()]);
+    assert.deepEqual(effectiveProjectRoots({ projectRoots: ['/work'] }), ['/work']);
+    const root = makeTempDir();
+    const locations = resolveLocations({ TINY_SDD_UI_CONFIG_DIR: join(root, 'cfg'), TINY_SDD_UI_DATA_DIR: join(root, 'data') }, root);
+    const loaded = loadOrCreateConfig(locations);
+    assert.ok(loaded.ok);
+    assert.equal(loaded.value.config.projectRoots, undefined);
+    assert.doesNotMatch(readFileSync(locations.configFile, 'utf8'), /projectRoots/);
   });
 });
 

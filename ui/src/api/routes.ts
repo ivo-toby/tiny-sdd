@@ -6,6 +6,7 @@ import { createTinysddClient } from '../tinysdd/client.js';
 import { listHandler, snapshotHandler, taskHandler } from './project-routes.js';
 import type { Route } from './router.js';
 import { runEventsHandler, runInfoHandler, runStreamHandler } from './run-routes.js';
+import { createHandler, initHandler, inspectHandler, optionsHandler, registerHandler } from './setup-routes.js';
 import { createRunStreams, RUN_EVENTS_PAGE } from './run-stream.js';
 
 export interface ApiServices {
@@ -14,6 +15,10 @@ export interface ApiServices {
   readonly heartbeatMs?: number;
   /** The tinysdd binary the run routes call. */
   readonly binaryPath: string;
+  /** The registry's folder; the setup routes register projects there. */
+  readonly dataDir: string;
+  /** The folders the setup routes may create, initialise or register projects in. */
+  readonly projectRoots: readonly string[];
   /** Polling of a followed run; the defaults are 1500 ms, growing to 8000 ms while nothing is new. */
   readonly runPoll?: { readonly pollMs: number; readonly maxPollMs: number };
 }
@@ -24,6 +29,7 @@ export function createRoutes(services: ApiServices): Route[] {
   const { auth, hub } = services;
   const client = createTinysddClient({ binary: services.binaryPath, timeoutMs: RUN_CLIENT_TIMEOUT_MS });
   const streams = createRunStreams({ read: (path, runId, after) => client.workerEvents(path, runId, { after, limit: RUN_EVENTS_PAGE }), ...services.runPoll });
+  const setup = { dataDir: services.dataDir, binaryPath: services.binaryPath, roots: services.projectRoots, client };
   return [
     { method: 'POST', pattern: '/api/login', access: 'public', handler: loginHandler(auth) },
     { method: 'POST', pattern: '/api/logout', access: 'public', handler: logoutHandler(auth) },
@@ -35,5 +41,10 @@ export function createRoutes(services: ApiServices): Route[] {
     { method: 'GET', pattern: '/api/projects/:id/runs/:runId', access: 'session', handler: runInfoHandler(hub) },
     { method: 'GET', pattern: '/api/projects/:id/runs/:runId/events', access: 'session', handler: runEventsHandler(hub, client) },
     { method: 'GET', pattern: '/api/projects/:id/runs/:runId/stream', access: 'session', handler: runStreamHandler(hub, streams, services.heartbeatMs) },
+    { method: 'POST', pattern: '/api/setup/inspect', access: 'session', handler: inspectHandler(setup, hub) },
+    { method: 'POST', pattern: '/api/setup/options', access: 'session', handler: optionsHandler(setup) },
+    { method: 'POST', pattern: '/api/setup/create', access: 'session', handler: createHandler(setup) },
+    { method: 'POST', pattern: '/api/setup/init', access: 'session', handler: initHandler(setup, hub) },
+    { method: 'POST', pattern: '/api/setup/register', access: 'session', handler: registerHandler(setup, hub) },
   ];
 }

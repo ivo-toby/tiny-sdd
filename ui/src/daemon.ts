@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { checkExposure, loadOrCreateConfig, type Config } from './config.js';
+import { checkExposure, effectiveProjectRoots, loadOrCreateConfig, type Config } from './config.js';
 import { logFilePath, pidFilePath, type Env, type Locations } from './paths.js';
 import {
   acquirePidFile,
@@ -14,8 +14,8 @@ import {
   type PidState,
 } from './pidfile.js';
 import { describeError, fail, ok, type Result } from './result.js';
-import { createProjectHub } from './projects/hub.js';
-import { closeServer, createServer, listen } from './server.js';
+import { createProjectHub, type ProjectHub } from './projects/hub.js';
+import { closeServer, createServer, listen, type ServerOptions } from './server.js';
 import { connectHost, isRecordedDaemon } from './daemon-verify.js';
 import { requireMinimumVersion, resolveBinary, type TinysddBinary } from './tinysdd-binary.js';
 
@@ -91,6 +91,23 @@ function waitForSignal(): Promise<void> {
 const STATIC_ROOT = fileURLToPath(new URL('./web/', import.meta.url));
 const ENTRY_FILE = fileURLToPath(new URL('./bin.js', import.meta.url));
 
+function serverOptions(prepared: Prepared, version: string, hub: ProjectHub, announce: (line: string) => void): ServerOptions {
+  const { config, tinysdd } = prepared;
+  return {
+    version,
+    tinysdd: { version: tinysdd.version, path: tinysdd.path },
+    host: config.host,
+    allowedHosts: config.allowedHosts ?? [],
+    trustProxy: config.trustProxy ?? false,
+    accessKey: config.accessKey,
+    hub,
+    dataDir: config.dataDir,
+    projectRoots: effectiveProjectRoots(config),
+    staticRoot: STATIC_ROOT,
+    onError: announce,
+  };
+}
+
 /** Serves until SIGINT or SIGTERM, then removes the pid file. */
 export async function runForeground(
   prepared: Prepared,
@@ -99,17 +116,7 @@ export async function runForeground(
 ): Promise<Result<void>> {
   const { config, tinysdd, pidFile } = prepared;
   const hub = await createProjectHub({ dataDir: config.dataDir, binaryPath: tinysdd.path, announce });
-  const server = createServer({
-    version,
-    tinysdd: { version: tinysdd.version, path: tinysdd.path },
-    host: config.host,
-    allowedHosts: config.allowedHosts ?? [],
-    trustProxy: config.trustProxy ?? false,
-    accessKey: config.accessKey,
-    hub,
-    staticRoot: STATIC_ROOT,
-    onError: announce,
-  });
+  const server = createServer(serverOptions(prepared, version, hub, announce));
   const listening = await listen(server, config.host, config.port);
   if (!listening.ok) {
     await hub.close();

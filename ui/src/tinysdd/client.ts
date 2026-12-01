@@ -4,7 +4,9 @@ import { parseWorkers } from './parse-config.js';
 import { parseRunEvents } from './parse-events.js';
 import { parseWorkerStatus } from './parse-launch.js';
 import { parseFeatureReport, parsePhaseStatus } from './parse-report.js';
+import { parseInit, parseModels, type InitOutcome } from './parse-setup.js';
 import { parseNext, parseStatus } from './parse-task.js';
+import type { SetupOptionsData } from '../api/contract.js';
 import type { FeatureReport, Launch, NextData, PhaseStatus, RunEventsPage, StatusData, UsageReport, WorkerInfo } from './types.js';
 
 const STDERR_TAIL_CHARS = 500;
@@ -22,6 +24,14 @@ export interface RunEventsRequest {
   /** Index of the last event the caller has; 0 for all. */
   readonly after: number;
   readonly limit?: number;
+}
+
+/** The worker `init` configures; all of name, provider and model go together. */
+export interface InitWorker {
+  readonly name: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly profile?: string;
 }
 
 export interface TinysddClientOptions {
@@ -45,6 +55,10 @@ export interface TinysddClient {
   workerStatus(projectPath: string, launchId: string): Promise<Result<Launch>>;
   /** The project's workers by name, from `config show`. */
   workers(projectPath: string): Promise<Result<Record<string, WorkerInfo>>>;
+  /** The one command here that writes: `init`, with the worker the operator chose, or none. */
+  init(projectPath: string, worker?: InitWorker): Promise<Result<InitOutcome>>;
+  /** `models`: the profiles that name a model route. */
+  models(projectPath: string): Promise<Result<SetupOptionsData>>;
   /** `worker events`; RUN_NOT_FOUND and RUN_OUTPUT_MISSING of the CLI come back as codes of their own. */
   workerEvents(projectPath: string, runId: string, request: RunEventsRequest): Promise<Result<RunEventsPage>>;
 }
@@ -123,6 +137,14 @@ function eventsOf(result: Result<unknown>): Result<RunEventsPage> {
   return result;
 }
 
+function initArgs(worker: InitWorker | undefined): string[] {
+  if (worker === undefined) {
+    return [];
+  }
+  const base = ['--worker', worker.name, '--provider', worker.provider, '--model', worker.model];
+  return worker.profile === undefined ? base : [...base, '--profile', worker.profile];
+}
+
 export function createTinysddClient(options: TinysddClientOptions): TinysddClient {
   const run = (projectPath: string, args: readonly string[]): Promise<Result<unknown>> => runWithRetry(options, projectPath, args);
   const typed = async <T>(
@@ -143,6 +165,8 @@ export function createTinysddClient(options: TinysddClientOptions): TinysddClien
     featureReport: (projectPath, feature) => typed(projectPath, ['feature', 'report', '--feature', feature], parseFeatureReport),
     workerStatus: (projectPath, launchId) => typed(projectPath, ['worker', 'status', '--id', launchId], parseWorkerStatus),
     workers: (projectPath) => typed(projectPath, ['config', 'show'], parseWorkers),
+    init: (projectPath, worker) => typed(projectPath, ['init', ...initArgs(worker)], parseInit),
+    models: (projectPath) => typed(projectPath, ['models'], parseModels),
     async workerEvents(projectPath, runId, request) {
       if (!isRunId(runId)) {
         return fail('INVALID_RUN_ID', 'A run id looks like worker-2026-01-01T00-00-00-000Z-0a1b2c3d.');

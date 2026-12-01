@@ -17,6 +17,10 @@ export interface ServerOptions {
   readonly trustProxy: boolean;
   readonly accessKey: string;
   readonly hub: ProjectHub;
+  /** The registry's folder, where the page registers projects. */
+  readonly dataDir: string;
+  /** Folders the page may create, initialise or register projects in. */
+  readonly projectRoots: readonly string[];
   /** Folder of the built page, `ui/dist/web`. */
   readonly staticRoot: string;
   readonly heartbeatMs?: number;
@@ -57,6 +61,8 @@ class App {
       auth: this.auth,
       hub: options.hub,
       binaryPath: options.tinysdd.path,
+      dataDir: options.dataDir,
+      projectRoots: options.projectRoots,
       ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
       ...(options.runPoll === undefined ? {} : { runPoll: options.runPoll }),
     };

@@ -101,6 +101,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     trustProxy: false,
     accessKey: TEST_ACCESS_KEY,
     hub,
+    dataDir,
+    projectRoots: [root],
     staticRoot: join(root, 'web'),
     onError: (line) => errors.push(line),
     ...options.server,
