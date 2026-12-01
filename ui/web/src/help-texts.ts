@@ -41,7 +41,7 @@ export const HELP = {
   start: topic('Start a worker', 'Starts a worker in the background for this task. It works in a disposable copy of the project, not in your files, and hands back a candidate.', 'You can follow the run while it works, and stop it.'),
   stop: topic('Stop a worker', 'Ends the run with the outcome stopped. Its evidence and candidate are kept.'),
   apply: topic('Apply', 'Copies the files a finished run kept into your project folder. Do it before the review, because accepting binds the project files.', 'Applying does not accept anything.'),
-  review: topic('Review and verdicts', 'Records your verdict on an applied run, with a path to your evidence.', { term: 'accepted', text: 'binds the project files as they are now.' }, { term: 'revision', text: 'the run needs another pass.' }, { term: 'blocked', text: 'the task cannot go on as it is.' }),
+  review: topic('Review', 'Records your verdict on an applied run, with a path to your evidence.', { term: 'accepted', text: 'binds the project files as they are now.' }, { term: 'revision', text: 'the run needs another pass.' }, { term: 'blocked', text: 'the task cannot go on as it is.' }),
   'accept-feature': topic('Accept feature', 'Records that the whole feature is accepted. When a feature integration check is enabled, TinySDD runs it first.'),
   run: topic('Run', 'One attempt of a worker at a task: its events, tool calls and check results, kept in the project. A task can have several runs.'),
   worker: topic('Worker', 'A named model setup from the project config. It does one bounded task in a copy of the project. It never applies or accepts anything.'),

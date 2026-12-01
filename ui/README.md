@@ -192,7 +192,13 @@ when the cause is fixed.
 
 ## Adding a project from the page
 
-On the project list, **Add project** (`/add`) walks through four steps. Nothing
+On the project list, **Add project** (`/add`) walks through four steps. The
+worker's provider and model are chosen from the names in Pi's `models.json`
+(in `$PI_CODING_AGENT_DIR`, else `~/.config/pi/agent`); the daemon reads only
+provider names and model ids from it, never keys or other fields. The page then
+lists the profiles from `tinysdd models` whose route equals the model, or the
+`tinysdd profiles new --route <model id>` command when none matches. When the
+file cannot be read, provider and model are free text. Nothing
 changes until you press the button of a step.
 
 1. **Path.** The absolute path of a folder on the daemon's machine. Checking it
@@ -263,12 +269,33 @@ keyboard and fits a phone.
   task waits for, and how long a running worker has been going. Usage shows,
   per feature, what the strong model and the workers used; a number TinySDD did
   not get from every source shows as unknown, not as zero.
-- **Task view** (`/p/ID/t/TASK`, beside the table). The task's brief, allowed
-  and protected paths, dependencies and dependents, the checks manifest,
-  approval, the runs that were started for it, the review and, for a closed or
-  superseded task, why. File text is cut at 256 KiB. A section **Actions** at the
-  top offers what fits the task's state, and Stop for a working launch. A launch
-  that failed shows the code and message its launcher wrote.
+- **Task panel** (`/p/ID/t/TASK`). A dialog that slides in from the right over
+  the overview (full screen on a phone; no slide under reduced motion). Focus
+  moves in and stays in; Escape, **Close** and a click on the backdrop close it
+  and return focus to the task's row. A link to a task opens the overview with
+  the panel open, and browser Back closes it. It shows the brief rendered as
+  Markdown (a **Source** button shows the raw text), allowed and protected
+  paths, dependencies and dependents, the checks manifest, approval, the runs
+  started for it, the review and, for a closed or superseded task, why. File
+  text is cut at 256 KiB. **Actions** at the top offers what fits the task's
+  state, and Stop for a working launch.
+- **Markdown** is rendered by the page's own renderer, because brief text is
+  untrusted. It supports headings, paragraphs, lists, tables, code, quotes,
+  emphasis and links. Only `http`, `https` and relative links become links;
+  raw HTML is shown as text; an image is shown as its alt text and path and is
+  never loaded.
+- **Help.** A **?** next to a status, **Your turn**, an action, **Run**,
+  **Worker**, **Checks** or the path lists explains it in place. It is a button
+  (keyboard and screen reader), not a tooltip; Escape closes it. A first visit
+  shows one hint at the top of the overview; **Got it** hides it for good (kept
+  in this browser's localStorage).
+- **Copy** uses the clipboard API where the page is a secure context, and falls
+  back to selecting the text and `execCommand('copy')` on plain HTTP. It says
+  **Copied** only when it worked; otherwise the text is selected and the button
+  says to press Ctrl+C.
+- **Breadcrumb and Back.** Every view below the project list has a breadcrumb
+  (projects, project, task, run), each a link. Navigation uses the history, so
+  Back and Forward work everywhere. The product name links to the project list.
 - **Run view** (`/p/ID/r/RUN`). Opened from a run in the task view or from
   "follow" in the task table. It shows the worker, model, runner and start time,
   tool calls and check runs against their limits, tokens, and the run's events

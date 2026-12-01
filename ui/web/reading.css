@@ -156,9 +156,17 @@ html.dialog-open {
 /* Rendered Markdown: prose is limited to a reading width; tables and code scroll in their own box */
 
 .md {
-  max-width: 72ch;
   font-size: 14px;
   line-height: 1.65;
+}
+
+/* Prose keeps a reading width; tables and code use the whole panel and scroll in their own box. */
+.md > p,
+.md > ul,
+.md > ol,
+.md > blockquote,
+.md > .md-h {
+  max-width: 72ch;
 }
 
 .md > :first-child {
@@ -393,4 +401,19 @@ html.dialog-open {
 
 .action-row .help-wrap {
   margin-left: 4px;
+}
+
+.setup select[size] {
+  min-height: 11em;
+  padding: 4px;
+}
+
+.setup input[type="search"] {
+  font: inherit;
+  width: 100%;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 8px;
 }

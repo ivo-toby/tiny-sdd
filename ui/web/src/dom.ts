@@ -74,15 +74,18 @@ function commandWords(command: string): Node[] {
 export function commandBlock(command: string, description: string): HTMLDivElement {
   const code = el('code', { class: 'mono' }, ...commandWords(command));
   const button = el('button', { type: 'button', class: 'button small', 'aria-label': `Copy command: ${description}` }, 'Copy');
+  const status = el('span', { class: 'visually-hidden', role: 'status' });
   button.addEventListener('click', () => {
     void copyText(command, code).then((outcome) => {
       button.textContent = copyLabel(outcome);
+      status.textContent = copyLabel(outcome);
       window.setTimeout(() => {
         button.textContent = 'Copy';
+        status.textContent = '';
       }, COPY_RESET_MS);
     });
   });
-  return el('div', { class: 'command' }, el('pre', { class: 'scroll' }, code), button);
+  return el('div', { class: 'command' }, el('pre', { class: 'scroll' }, code), button, status);
 }
 
 /** A time that keeps counting from `since`; the page's one-second tick rewrites it. */

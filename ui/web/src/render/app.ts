@@ -75,9 +75,10 @@ export function mountApp(root: HTMLElement, actions: AppActions): App {
       topbar.update(state);
       const trail = state.authed === true && state.route.name !== 'task' ? crumbsOf(state) : [];
       crumbs.set(trail, () => (trail.length === 0 ? [] : [breadcrumbNav(trail)]));
-      notice.root.hidden = state.route.name === 'task';
-      banner.replaceChildren(...bannerNodes(state));
-      notice.set([actionState.version, state.authed], noticeNodes);
+banner.replaceChildren(...bannerNodes(state));
+      // While the task panel is open it shows the notices itself, above the backdrop.
+      const inPanel = state.route.name === 'task';
+      notice.set([actionState.version, state.authed, inPanel], () => (inPanel ? [] : noticeNodes()));
       projects.update(state);
       add.update(state);
       project.update(state);

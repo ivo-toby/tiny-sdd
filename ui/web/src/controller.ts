@@ -205,9 +205,13 @@ export async function signOut(): Promise<void> {
 }
 
 /** Moves to a path of the page without a reload; the entry remembers where it came from, so the panel's close can step back. */
-export function navigate(path: string): void {
+export function navigate(path: string, replace = false): void {
   if (path !== window.location.pathname) {
-    window.history.pushState({ from: window.location.pathname }, '', path);
+    if (replace) {
+      window.history.replaceState(window.history.state, '', path);
+    } else {
+      window.history.pushState({ from: window.location.pathname }, '', path);
+    }
   }
   applyRoute(parseRoute(path));
 }
@@ -217,7 +221,10 @@ function cameFrom(): string | null {
   return isRecord(entry) && typeof entry['from'] === 'string' ? entry['from'] : null;
 }
 
-/** Closes the task panel: one step back when the overview is the previous entry, else to the overview. */
+/**
+ * Closes the task panel. When the overview is the previous entry it steps back, so Back and Close agree;
+ * otherwise (a deep link) the address is replaced, so Back still leaves the page the way it came.
+ */
 export function closeTask(): void {
   const { route } = state;
   if (route.name !== 'task') {
@@ -227,6 +234,6 @@ export function closeTask(): void {
   if (cameFrom() === overview) {
     window.history.back();
   } else {
-    navigate(overview);
+    navigate(overview, true);
   }
 }

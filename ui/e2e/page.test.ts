@@ -70,11 +70,44 @@ const AFTER = envelope(
   null,
 );
 
+const BRIEF = (id: string): string => `# Task ${id}: validate reservations
+
+The worker must keep the public API **stable** and add a test for it. See [the spec](docs/spec.md) and [the issue](https://example.test/issues/1).
+
+## Requirements
+
+1. Reject a reservation whose \`end\` is before its \`start\`.
+2. Keep \`reserve()\` backwards compatible:
+   - same argument order
+   - same error codes
+3. Add a test in \`tests/a.test.mjs\`.
+
+## Fields
+
+| Field | Type | Rule |
+|---|---|---|
+| start | ISO date | required |
+| end | ISO date | required, after start |
+| note | text | optional, at most 200 characters, shown on the reservation list and in the confirmation mail |
+
+> Do not touch \`src/core.ts\`; it is protected.
+
+\`\`\`ts
+export function reserve(start: Date, end: Date): Reservation {
+  if (end <= start) throw new RangeError('end must be after start');
+  return { start, end };
+}
+\`\`\`
+
+[not a link](javascript:alert(1)) and <script>window.pwned = 1</script>
+
+![flow diagram](img/flow.png)
+`;
+
 function writeBriefs(project: string): void {
   mkdirSync(join(project, 'briefs'), { recursive: true });
   for (const id of ['T-001', 'T-002', 'T-003', 'T-004']) {
-    const lines = [`# Task ${id}: validate reservations`, '', ...Array.from({ length: 60 }, (_, index) => `Line ${String(index + 1)}: the worker must keep the public API stable and add a test for it.`)];
-    writeFileSync(join(project, 'briefs', `${id}.md`), `${lines.join('\n')}\n`);
+    writeFileSync(join(project, 'briefs', `${id}.md`), BRIEF(id));
     const checks = { schemaVersion: 1, dependencyMounts: [], checks: [{ id: 'unit', argv: ['node', '--test', 'tests/a.test.mjs'], timeoutMs: 60000 }, { id: 'typecheck', argv: ['node', 'scripts/typecheck.mjs'] }] };
     writeFileSync(join(project, 'briefs', `${id}.checks.json`), JSON.stringify(checks));
   }
@@ -90,6 +123,14 @@ function startLaunch(project: string): string {
 }
 
 const RUN_ID = `worker-${new Date().toISOString().replace(/[:.]/gu, '-')}-abcd1234`;
+
+const PI_FILLER = 150;
+const PI_MODELS = {
+  providers: {
+    titan: { baseUrl: 'http://fake-host.invalid/v1', apiKey: 'sk-fake-not-a-real-key', models: [{ id: 'titan/llamacpp/flint-ud-q3-256k' }, { id: 'titan/llamacpp/gemma4-26b-a4b-2x64k' }, { id: 'titan/llamacpp/other-model' }, ...Array.from({ length: PI_FILLER }, (_, index) => ({ id: `titan/llamacpp/filler-${String(index)}` }))] },
+    local: { models: [{ id: 'qwen-local' }] },
+  },
+};
 
 const T0 = Date.now() - 60_000;
 
@@ -146,7 +187,10 @@ describe('the page in a browser', () => {
     fixtureDirectory = makeTempDir();
     writeFileSync(join(fixtureDirectory, 'before.json'), BEFORE);
     writeFileSync(join(fixtureDirectory, 'after.json'), AFTER);
-    harness = await startHarness({ projects: [{ name: 'alpha' }, { name: 'bare', initialised: false }], next: join(fixtureDirectory, 'before.json'), server: { staticRoot: WEB_ROOT, runPoll: { pollMs: 100, maxPollMs: 300 } } });
+    const piDirectory = join(fixtureDirectory, 'pi');
+    mkdirSync(piDirectory);
+    writeFileSync(join(piDirectory, 'models.json'), JSON.stringify(PI_MODELS));
+    harness = await startHarness({ projects: [{ name: 'alpha' }, { name: 'bare', initialised: false }], next: join(fixtureDirectory, 'before.json'), server: { staticRoot: WEB_ROOT, piAgentDir: piDirectory, runPoll: { pollMs: 100, maxPollMs: 300 } } });
     harness.stub.set({ passthrough: { 'worker events': REAL_CLI, init: REAL_CLI } });
     const project = harness.projectPath('alpha');
     writeBriefs(project);
@@ -223,17 +267,12 @@ describe('the page in a browser', () => {
     assert.ok(existsSync(join(folder, '.git')), 'the folder and its git repository exist now');
     assert.equal(existsSync(join(folder, '.tinysdd')), false, 'nothing is initialised yet');
 
-    const profile = page.getByLabel('Model profile');
-    await profile.waitFor();
-    assert.deepEqual(await profile.locator('option').allInnerTexts(), [
-      'titan-flint-ud-q3-256k-v1 (baseline, pass@1 70%)',
-      'titan-gemma4-26b-a4b-2x64k-lim-v1 (baseline, pass@1 78%)',
-      'titan-gemma4-26b-a4b-2x64k-v1 (baseline, pass@1 76%)',
-    ]);
-    await profile.selectOption('titan-gemma4-26b-a4b-2x64k-v1');
-    assert.equal(await page.getByLabel('Provider').inputValue(), 'titan', 'the provider follows the model route');
+    await chooseModel(page);
     await page.getByLabel('Worker name').fill('coder');
     await shoot(page, 'add-init', 'light', 'desktop');
+    await page.getByRole('button', { name: 'Initialise project' }).click();
+    await page.getByText('Choose a profile.').waitFor();
+    await page.getByLabel('Model profile (several match this model)').selectOption('titan-gemma4-26b-a4b-2x64k-v1');
     await page.getByRole('button', { name: 'Initialise project' }).click();
     await page.getByText(/is a git project initialised for TinySDD/).waitFor();
     const config: unknown = JSON.parse(readFileSync(join(folder, '.tinysdd', 'config.json'), 'utf8'));
@@ -246,6 +285,30 @@ describe('the page in a browser', () => {
     await page.getByRole('button', { name: 'Register project' }).click();
     await page.waitForURL('**/p/app');
     await page.getByRole('heading', { level: 1, name: 'app' }).waitFor();
+  }
+
+  /** Provider, then a model of that provider from a filterable list, then the profiles whose route is that model. */
+  async function chooseModel(page: Page): Promise<void> {
+    const provider = page.getByLabel('Provider');
+    await provider.waitFor();
+    assert.deepEqual(await provider.locator('option').allTextContents(), ['Choose a provider…', `titan (${String(PI_FILLER + 3)})`, 'local (1)']);
+    await page.getByText('Choose a provider first.').waitFor();
+    await provider.selectOption('titan');
+    const models = page.getByLabel('Model', { exact: true });
+    assert.equal(await models.locator('option').count(), PI_FILLER + 3);
+    await page.getByLabel('Filter models').fill('OTHER');
+    await page.getByText('1 of 153 models').waitFor();
+    await models.selectOption('titan/llamacpp/other-model');
+    await page.getByText('No model profile names this model.').waitFor();
+    assert.match(await page.locator('.setup .command').innerText(), /tinysdd profiles new --route titan\/llamacpp\/other-model/);
+    await page.getByLabel('Filter models').fill('flint');
+    await models.selectOption('titan/llamacpp/flint-ud-q3-256k');
+    await page.getByText('titan-flint-ud-q3-256k-v1 (baseline, pass@1 70%)').waitFor();
+    await page.getByLabel('Filter models').fill('gemma');
+    assert.equal(await models.locator('option').count(), 1);
+    await models.selectOption('titan/llamacpp/gemma4-26b-a4b-2x64k');
+    const profile = page.getByLabel('Model profile (several match this model)');
+    assert.deepEqual(await profile.locator('option').allInnerTexts(), ['Choose…', 'titan-gemma4-26b-a4b-2x64k-lim-v1 (baseline, pass@1 78%)', 'titan-gemma4-26b-a4b-2x64k-v1 (baseline, pass@1 76%)']);
   }
 
   async function repairBare(page: Page): Promise<void> {
@@ -328,16 +391,13 @@ describe('the page in a browser', () => {
 
     await page.locator('a.task-link', { hasText: 'T-002' }).click();
     await page.waitForURL('**/p/alpha/t/T-002');
-    const detail = page.locator('aside.detail');
-    await detail.getByText('Line 1: the worker must keep').waitFor();
-    await detail.getByRole('button', { name: /Show all/ }).waitFor();
-    await detail.getByText('src/core.ts').waitFor();
+    const detail = page.locator('aside.task-dialog');
+    await detail.getByText('The worker must keep the public API').waitFor();
+    await detail.locator('.path-list').getByText('src/core.ts').waitFor();
     await detail.getByText('typecheck', { exact: true }).waitFor();
     await detail.getByText('brief matches the spec').waitFor();
     await detail.getByText('worker-2026-12-01T10-00-05-000Z-abcd1234').first().waitFor();
     await shoot(page, 'task', 'light', 'desktop');
-    await detail.getByRole('button', { name: /Show all/ }).click();
-    await detail.getByText('Line 60: the worker must keep').waitFor();
 
     assert.deepEqual(problems, [], 'no console error, page error or CSP violation');
     await context.close();
@@ -384,7 +444,7 @@ describe('the page in a browser', () => {
     await run.locator('li.ev', { hasText: 'I will change the slice bound.' }).waitFor();
     await run.locator('li.ev-check', { hasText: 'unit #1' }).getByText('failed').waitFor();
     await run.locator('.fact', { hasText: 'Check runs' }).getByText('1 / 5').waitFor();
-    await run.locator('.fact', { hasText: 'Tokens' }).getByText('1,500', { exact: true }).waitFor();
+    await run.locator('.fact', { hasText: 'Tokens' }).getByText(/^total 1,500 · in \d[\d,]* · out \d[\d,]*$/u).waitFor();
     assert.match(await run.locator('li.ev-quiet', { hasText: 'queue_update' }).innerText(), /event/i);
     await run.locator('li.ev', { hasText: 'path is not allowed' }).getByText('failed').waitFor();
 
@@ -462,7 +522,7 @@ describe('the page in a browser', () => {
       await checkCommandWrap(page);
       await page.locator('a.task-link', { hasText: 'T-002' }).click();
       await page.waitForURL('**/p/alpha/t/T-002');
-      await page.locator('aside.detail').getByText('Line 1: the worker must keep').waitFor();
+      await page.locator('aside.task-dialog').getByText('The worker must keep the public API').waitFor();
       await shoot(page, 'task', scheme, 'phone');
       assert.ok((await sidewaysScroll(page)) <= 0, 'the task view does not scroll sideways');
       assert.deepEqual(problems, []);
@@ -476,7 +536,7 @@ describe('the page in a browser', () => {
     await logIn(page, harness.key);
     await shoot(page, 'projects', 'dark', 'desktop');
     await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/t/T-002`);
-    await page.locator('aside.detail').getByText('Line 1: the worker must keep').waitFor();
+    await page.locator('aside.task-dialog').getByText('The worker must keep the public API').waitFor();
     await shoot(page, 'task', 'dark', 'desktop');
     await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha`);
     await page.locator('.turn').getByText('Review the applied run of T-002').waitFor();

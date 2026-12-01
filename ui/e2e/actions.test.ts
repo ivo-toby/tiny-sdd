@@ -166,7 +166,7 @@ describe('task actions in a browser', () => {
     touchTasks(project(), (counter += 1));
     await turn.getByText('Nothing waits for you.').waitFor();
     await page.locator('a.task-link', { hasText: 'T-001' }).click();
-    const detail = page.locator('aside.detail');
+    const detail = page.locator('aside.task-dialog');
     const stop = detail.getByRole('button', { name: 'Stop worker…' });
     await stop.click();
     await detail.getByText('The run ends with the outcome stopped; its evidence and candidate are kept.').waitFor();
@@ -217,7 +217,7 @@ describe('task actions in a browser', () => {
     const featureForm = feature.getByRole('form', { name: 'Accept feature' });
     await featureForm.getByText('Accepted tasks: T-001').waitFor();
     await featureForm.getByLabel('Reason').fill('all slices accepted');
-    await featureForm.getByRole('button', { name: 'Accept feature' }).click();
+    await featureForm.getByRole('button', { name: 'Accept feature', exact: true }).click();
     await page.locator('.action-notice', { hasText: 'Accepted the feature as ivo.' }).waitFor();
     assert.deepEqual(commands('feature accept'), ['feature accept --feature=feat-one --by=ivo --reason=all slices accepted']);
     projectBecomes('accepted', 'handmade-usage-report-accepted.json');
