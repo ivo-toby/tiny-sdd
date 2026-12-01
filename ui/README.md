@@ -134,6 +134,7 @@ names the key.
 | `allowedHosts` | no | not set | List of extra `Host` header values the daemon answers to. Required when `host` is `0.0.0.0` or `::`. |
 | `projectRoots` | no | the home directory of the user running the daemon | Non-empty list of absolute folders. The page may only register, create or initialise projects inside one of them. `tiny-sdd-ui project add` on the command line is not limited by it. See [Adding a project from the page](#adding-a-project-from-the-page). |
 | `trustProxy` | no | `false` | `true` when a reverse proxy in front of the daemon terminates TLS. |
+| `controller` | no | not set | The controlling agent of the page's conversations: an object with `provider`, `model` and more. Without a provider and a model no conversation can start. See [Conversations with the controlling agent](#conversations-with-the-controlling-agent). |
 
 ## Access key
 
@@ -383,6 +384,96 @@ run's events or run the shown command in a terminal.
 | `TINYSDD_ERROR` | 422 | The CLI refused. `error.cli` has its own `code` and `message`; the page shows them unchanged. |
 | `TINYSDD_TIMEOUT`, `TINYSDD_SPAWN_FAILED`, `TINYSDD_INVALID_OUTPUT` | 500 | The CLI did not answer in 30 seconds, could not be started, or printed something that is not its envelope. The command may or may not have run: read the project again before repeating it. |
 
+## Conversations with the controlling agent
+
+From the project overview, **New conversation** opens a chat with a controlling
+agent: [Pi](https://github.com/earendil-works/pi) in RPC mode, one process per
+open conversation, started in the project folder with the `tinysdd` skill and
+nothing else (`--no-extensions --no-mcp --no-prompt-templates --no-skills
+--skill <skill> --no-approve`, tools `read,bash,edit,write,grep,find,ls`). You
+describe an idea, the agent answers, and the page shows its text as it streams,
+its reasoning (collapsed) and every tool call as a compact row. A `bash` call that
+runs `tinysdd` is marked, so you see what the agent registered; the tasks it
+registers then appear in the overview like any other. While the agent works the
+send button reads **Steer** (your message joins the running turn) and **Stop**
+ends the turn. Text is shown as plain text, never as Markdown or HTML.
+
+The agent is told to show its proposed split of the work and wait for your
+go-ahead before it registers tasks, and never to approve, review or accept for
+you. That is a prompt, not a guarantee: you approve and accept in the overview or
+on the command line, as before.
+
+**The controlling agent is not sandboxed.** It runs as the user of the daemon, in
+the project folder, with that user's permissions, and it has `bash`. It can read
+and change any file that user can, run any program and use the network. Workers
+are sandboxed; the controlling agent is not. Do not put the daemon on a machine or
+account whose files you would not hand to a coding agent, and read the tool rows.
+
+### Settings
+
+Add a `controller` object to the daemon config and restart:
+
+```json
+{
+  "controller": {
+    "provider": "anthropic",
+    "model": "claude-sonnet-4-5",
+    "thinking": "medium",
+    "envPassthrough": ["ANTHROPIC_API_KEY"]
+  }
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `provider`, `model` | none | Pi's `--provider` and `--model`. There is no default: without both (here or in a project override) the page refuses to start a conversation with `CONTROLLER_NOT_CONFIGURED`, naming the missing key. |
+| `thinking` | Pi's own | `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. |
+| `piBin` | `pi` | The Pi executable: a name found on the daemon's `PATH`, or an absolute path. |
+| `skillPath` | `~/.agents/tinysdd/skills/tinysdd` | The `tinysdd` skill folder that `tinysdd setup` installs. A folder without `SKILL.md` is refused with `CONTROLLER_SKILL_MISSING`. |
+| `envPassthrough` | `[]` | Names of daemon environment variables handed to the agent process. |
+| `idleMinutes` | 15 | An agent process with no activity is stopped after this long and started again, with the same session, on the next message. |
+| `maxProcesses` | 4 | Most agent processes at once. A message that would start one more is refused with `CONVERSATION_LIMIT`; delete a conversation or wait for one to go idle. |
+
+A project can override `provider`, `model` and `thinking`. Edit its entry in
+`projects.json` in the data directory (the daemon follows the file):
+
+```json
+{ "id": "alpha", "path": "/home/you/alpha", "name": "alpha", "addedAt": "...", "controller": { "model": "claude-opus-4-5" } }
+```
+
+**Environment.** The agent process gets exactly `PATH`, `HOME` and
+`PI_CODING_AGENT_DIR` (when the daemon has it set) plus the variables named in
+`envPassthrough` that exist in the daemon's environment. Nothing else is passed,
+and the daemon never logs a value. Pi finds credentials it stored itself
+(`pi auth`) through `HOME` and `PI_CODING_AGENT_DIR`. To give it a provider key
+from the environment, name the variable and start the daemon from a shell that
+has it:
+
+```sh
+export ANTHROPIC_API_KEY=...   # not stored in the config file
+tiny-sdd-ui start
+```
+
+### What is stored
+
+Per project the daemon keeps `conversations/<project id>/index.json` (id, title,
+session file, created and last activity; written atomically, mode 0600) and the
+Pi session files in `conversations/<project id>/sessions/` under its data
+directory. The session file is the conversation: after a restart the page lists
+the conversations from the index and loads the history from Pi when you open one.
+Deleting a conversation stops its process and removes its index entry and its
+session file. Several tabs can open the same conversation; they share one process
+and one event stream, and a tab that joins late sees the running turn.
+
+### Not verified
+
+Everything above was verified against a fake Pi that speaks the RPC protocol
+(`src/conversations/fake-pi.ts`), in unit tests and in the browser test. It was
+not run against a live Pi, a live provider or a real `tinysdd` skill. What the
+real Pi does that the fake cannot show, for example how it behaves at its context
+limit, how long an orderly shutdown takes with a tool running, and whether
+`--no-skills --skill` keeps out every other skill, needs a live run.
+
 ## Reaching it over a VPN
 
 The default is `127.0.0.1`: only the machine itself can connect. To reach the
@@ -472,9 +563,10 @@ front:
 
 Every route returns JSON, `{ "ok": true, "data": ... }` or
 `{ "ok": false, "error": { "code", "message" } }`, except the event streams and
-the static files of the page. Only the POST routes change anything: the
+the static files of the page. Only the POST and DELETE routes change anything: the
 `/api/setup/` routes (folders and git repositories under `projectRoots`,
-`tinysdd init`, and the registry) and the action routes (the table below). A failure of the CLI carries its own `cli: { code, message }` in
+`tinysdd init`, and the registry), the action routes (the table below) and the
+conversation routes (the conversation files and the controlling agent). A failure of the CLI carries its own `cli: { code, message }` in
 `error`. An action answers `{ action, taskId, launchId, warnings }`, not what the
 CLI printed. Bodies take only the fields shown; another field is `INVALID_BODY`.
 After an action the daemon reads the project again, so the event stream reports
@@ -502,6 +594,10 @@ the change at once.
 | `POST /api/projects/:id/launches/:launchId/stop` | yes | `worker stop`, waiting up to 15 seconds for the result. |
 | `POST /api/projects/:id/features/:feature/accept` `{ "by", "reason" }` | yes | `feature accept`. |
 | `GET /api/projects/:id/runs/:runId/stream` | yes | Server-sent events of a run: `run-event`, `problem`, `complete` and `gone`; heartbeat every 15 seconds; resumes from `Last-Event-ID`. |
+| `GET /api/projects/:id/conversations`, `POST` (`{ "title"? }`) | yes | The project's conversations; start one. `POST` refuses with `CONTROLLER_NOT_CONFIGURED` or `CONTROLLER_SKILL_MISSING` before anything is created. |
+| `GET /api/projects/:id/conversations/:cid`, `DELETE` | yes | The conversation with its items, `working` and the stream position `seq`; delete it (stops the process, removes the index entry and the session file). |
+| `POST /api/projects/:id/conversations/:cid/messages` `{ "text" }`, `POST .../abort` | yes | Send a message (a prompt, or a steer while a turn runs; at most 16,000 characters); stop the turn. |
+| `GET /api/projects/:id/conversations/:cid/stream?after=N` | yes | Server-sent events `conversation` (a numbered frame), `resync` (read the conversation again) and `closed`; replays what follows `after` or `Last-Event-ID`, or the running turn without either. |
 
 The daemon keeps each project's snapshot current by watching the project's
 `.tinysdd/` files (150 ms after a change, plus a full read every 30 seconds)
@@ -568,5 +664,5 @@ Only what was not verified is listed here.
 These are planned for later steps and do not exist yet: scheduling
 several tasks at once with slots per worker, settings pages, writing the review
 notes file from the page, closing or superseding a task, documents with inline
-feedback, the chat with the controlling agent, and the product stage (interview
-and brief).
+feedback, brief and plan as separate approved artefacts, other agents than Pi, a
+sandbox for the controlling agent, and the product stage (interview and brief).

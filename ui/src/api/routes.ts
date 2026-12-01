@@ -2,6 +2,8 @@ import type { AuthService } from '../auth/service.js';
 import type { ProjectHub } from '../projects/hub.js';
 import { actionRoutes } from './action-routes.js';
 import { loginHandler, logoutHandler, sessionHandler } from './auth-routes.js';
+import type { ConversationManager } from '../conversations/manager.js';
+import { conversationRoutes } from './conversation-routes.js';
 import { eventsHandler } from './events-route.js';
 import { createTinysddClient } from '../tinysdd/client.js';
 import { listHandler, snapshotHandler, taskHandler } from './project-routes.js';
@@ -20,10 +22,12 @@ export interface ApiServices {
   readonly dataDir: string;
   /** The folders the setup routes may create, initialise or register projects in. */
   readonly projectRoots: readonly string[];
-  /** Polling of a followed run; the defaults are 1500 ms, growing to 8000 ms while nothing is new. */
   /** Pi's agent directory, where `models.json` is read; default `$PI_CODING_AGENT_DIR`, else `~/.config/pi/agent`. */
   readonly piAgentDir?: string;
+  /** Polling of a followed run; the defaults are 1500 ms, growing to 8000 ms while nothing is new. */
   readonly runPoll?: { readonly pollMs: number; readonly maxPollMs: number };
+  /** The conversations with the controlling agent. */
+  readonly conversations: ConversationManager;
 }
 
 const RUN_CLIENT_TIMEOUT_MS = 30_000;
@@ -51,5 +55,6 @@ export function createRoutes(services: ApiServices): Route[] {
     { method: 'POST', pattern: '/api/setup/init', access: 'session', handler: initHandler(setup, hub) },
     { method: 'POST', pattern: '/api/setup/register', access: 'session', handler: registerHandler(setup, hub) },
     ...actionRoutes(hub, client),
+    ...conversationRoutes(hub, services.conversations, services.heartbeatMs),
   ];
 }

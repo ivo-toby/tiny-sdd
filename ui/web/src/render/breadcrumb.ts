@@ -35,6 +35,8 @@ export function crumbsOf(state: State): Crumb[] {
       return [PROJECTS, { text: 'Add project', href: null }];
     case 'repair':
       return [PROJECTS, { text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: 'Repair', href: null }];
+    case 'conversation':
+      return [PROJECTS, { text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: 'Conversation', href: null }];
     case 'projects':
     case 'project':
     case 'not-found':

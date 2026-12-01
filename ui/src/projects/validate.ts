@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { statSync, type Stats } from 'node:fs';
 import { errnoCode, fail, ok, type Failure, type Result } from '../result.js';
+import type { ControllerOverride } from '../conversations/settings.js';
 import { createTinysddClient } from '../tinysdd/client.js';
 
 export interface ProjectRef {
@@ -9,6 +10,8 @@ export interface ProjectRef {
   readonly path: string;
   readonly name: string;
   readonly addedAt: string;
+  /** Overrides the daemon's `controller` provider, model and thinking level for this project's conversations. */
+  readonly controller?: ControllerOverride;
 }
 
 export type ProjectStatus =

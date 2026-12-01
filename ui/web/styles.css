@@ -1372,6 +1372,16 @@ a.button {
   display: grid;
   gap: 8px;
   padding: 12px;
+/* Conversations with the controlling agent. Amber stays reserved for "you must act", so none is used here. */
+
+.conv-intro {
+  margin: 0 0 8px;
+}
+
+.conv-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -1459,4 +1469,223 @@ a.button {
   color: var(--bad);
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+.conv-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.conv-row:last-child {
+  border-bottom: 0;
+}
+
+.conv-link {
+  min-width: 0;
+  font-weight: 600;
+}
+
+.conv-meta {
+  display: inline-flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+}
+
+.conv {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.conv-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
+}
+
+.conv-title {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+}
+
+.conv-states {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.conv-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conv-log:empty {
+  display: none;
+}
+
+.msg {
+  min-width: 0;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.msg-user {
+  background: var(--selected);
+}
+
+.msg-who {
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.msg-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.msg-text.is-streaming::after {
+  content: "▌";
+  color: var(--accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.msg-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.msg-reasoning {
+  padding: 4px 12px;
+  background: transparent;
+  border-style: dashed;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.msg-reasoning summary,
+.tool-summary {
+  cursor: pointer;
+}
+
+.msg-notice {
+  background: transparent;
+  border-style: dashed;
+  font-size: 13px;
+}
+
+.msg-error {
+  color: var(--bad);
+  background: var(--bad-bg);
+  border-color: var(--bad);
+  white-space: pre-wrap;
+}
+
+.msg-tool {
+  padding: 4px 12px;
+}
+
+.msg-tool.is-tinysdd {
+  border-left: 4px solid var(--accent);
+}
+
+.tool-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+.tool-name {
+  color: var(--muted);
+}
+
+.tool-badge {
+  padding: 0 6px;
+  color: var(--surface);
+  background: var(--accent);
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.tool-label {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-block {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  max-height: 320px;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-block.is-error {
+  color: var(--bad);
+}
+
+.conv-compose {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+  background: var(--bg);
+}
+
+.conv-input {
+  width: 100%;
+  min-height: 72px;
+  padding: 8px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
+  resize: vertical;
+}
+
+.conv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.conv-hint {
+  font-size: 12px;
+}
+
+.conv-action-error {
+  margin: 0;
 }

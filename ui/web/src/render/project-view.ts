@@ -6,6 +6,7 @@ import { isRepairable, unavailableFix } from '../hints.js';
 import { repairPath } from '../routes.js';
 import { Region } from '../region.js';
 import type { State } from '../store.js';
+import { createConversationsSection } from './conversations-section.js';
 import { createTaskPanel } from './task-panel.js';
 import { updateOverview, type OverviewRegions } from './overview.js';
 
@@ -57,6 +58,8 @@ export function createProjectView(actions: ProjectViewActions): ProjectView {
   const content = el('div', { class: 'content' }, createFirstVisitHint(), el('div', { class: 'stage-wrap' }, regions.stage.root), titled('turn-title', 'Your turn', regions.turn, 'your-turn'), titled('tasks-title', 'Tasks', regions.tasks), titled('usage-title', 'Usage', regions.usage));
   const main = el('div', { class: 'main' }, el('header', { class: 'project-head' }, heading, path), notice.root, content);
   const panel = createTaskPanel({ close: actions.closeTask }, main);
+  const conversations = createConversationsSection();
+  regions.tasks.root.closest('section')?.before(conversations.root);
   const root = el('div', { class: 'project' }, main, panel.root);
   return {
     root,
@@ -73,6 +76,7 @@ export function createProjectView(actions: ProjectViewActions): ProjectView {
       if (snapshot !== null) {
         updateOverview(regions, snapshot, route.name === 'task' ? route.taskId : null);
       }
+      conversations.update(state);
       panel.update(state);
     },
   };

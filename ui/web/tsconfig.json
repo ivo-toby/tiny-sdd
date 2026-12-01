@@ -23,5 +23,5 @@
     "isolatedModules": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/**/*.ts", "../src/api/contract.d.ts"]
+  "include": ["src/**/*.ts", "../src/api/contract.d.ts", "../src/api/conversation-contract.d.ts"]
 }

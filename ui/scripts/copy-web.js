@@ -15,3 +15,10 @@ for (const file of FILES) {
   copyFileSync(join(source, file), join(target, file));
 }
 copyFileSync(contract, contractTarget);
+copyFileSync(fileURLToPath(new URL('../src/api/conversation-contract.d.ts', import.meta.url)), fileURLToPath(new URL('../dist/api/conversation-contract.d.ts', import.meta.url)));
+
+// The controlling agent's system prompt addition ships next to the compiled conversation code.
+const promptSource = fileURLToPath(new URL('../src/conversations/controller-prompt.md', import.meta.url));
+const promptTarget = fileURLToPath(new URL('../dist/conversations/controller-prompt.md', import.meta.url));
+mkdirSync(fileURLToPath(new URL('../dist/conversations/', import.meta.url)), { recursive: true });
+copyFileSync(promptSource, promptTarget);

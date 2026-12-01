@@ -1,0 +1,219 @@
+import { chmodSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const EXECUTABLE_MODE = 0o755;
+
+/**
+ * A stand-in for `pi --mode rpc`: speaks the JSONL protocol and answers from a script chosen by the
+ * words of the prompt (`slow`, `tool`, `dialog`, `error`, `exit`, `stubborn`, `unicode`; anything else
+ * is echoed). It keeps the session file like Pi does: nothing is written before the first message,
+ * and a later start with the same `--session` path resumes it. It records how it was started in
+ * `<session>.invocation.json`. Used by the unit tests and the browser test; no model is involved.
+ */
+const FAKE_PI_SOURCE = String.raw`#!/usr/bin/env node
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+
+const argv = process.argv.slice(2);
+const flag = (name) => { const at = argv.indexOf(name); return at === -1 ? undefined : argv[at + 1]; };
+const sessionFile = flag('--session');
+const messages = [];
+let streaming = false;
+let aborting = false;
+let stubborn = false;
+const steers = [];
+const dialogs = new Map();
+let idleWaiters = [];
+
+if (existsSync(sessionFile)) {
+  for (const line of readFileSync(sessionFile, 'utf8').split('\n')) {
+    if (line === '') continue;
+    const entry = JSON.parse(line);
+    if (entry.type === 'message') messages.push(entry.message);
+  }
+}
+writeFileSync(sessionFile + '.invocation.json', JSON.stringify({ argv, envKeys: Object.keys(process.env).sort(), cwd: process.cwd(), resumed: messages.length > 0 }));
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const out = (record) => process.stdout.write(JSON.stringify(record) + '\n');
+const persist = () => {
+  const header = { type: 'session', version: 3, id: 'fake', timestamp: new Date().toISOString(), cwd: process.cwd() };
+  const lines = [header, ...messages.map((message) => ({ type: 'message', message }))].map((entry) => JSON.stringify(entry));
+  writeFileSync(sessionFile, lines.join('\n') + '\n');
+};
+const respond = (id, command, success, extra) => out({ id, type: 'response', command, success, ...extra });
+
+function userMessage(text) {
+  const message = { role: 'user', content: text, timestamp: Date.now() };
+  messages.push(message);
+  persist();
+  out({ type: 'message_start', message });
+  out({ type: 'message_end', message });
+}
+
+async function say(text, parts, blocks) {
+  const message = { role: 'assistant', content: [], stopReason: 'pending', timestamp: Date.now() };
+  out({ type: 'message_start', message });
+  let index = 0;
+  const content = [];
+  for (const block of blocks ?? []) {
+    if (block.type === 'thinking') {
+      out({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: index, delta: block.thinking } });
+      out({ type: 'message_update', assistantMessageEvent: { type: 'thinking_end', contentIndex: index, content: block.thinking } });
+    }
+    content.push(block);
+    index += 1;
+  }
+  for (const part of parts) {
+    out({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: index, delta: part } });
+    await sleep(15);
+  }
+  out({ type: 'message_update', assistantMessageEvent: { type: 'text_end', contentIndex: index, content: text } });
+  content.push({ type: 'text', text });
+  const final = { role: 'assistant', content, stopReason: 'stop', timestamp: Date.now() };
+  messages.push(final);
+  persist();
+  out({ type: 'message_end', message: final });
+}
+
+async function runTool(id, command) {
+  const call = { type: 'toolCall', id, name: 'bash', arguments: { command } };
+  const message = { role: 'assistant', content: [{ type: 'thinking', thinking: 'Planning the call.' }, { type: 'text', text: 'Let me look.' }, call], stopReason: 'toolUse', timestamp: Date.now() };
+  out({ type: 'message_start', message: { ...message, content: [] } });
+  out({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Planning the call.' } });
+  out({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 1, delta: 'Let me look.' } });
+  messages.push(message);
+  out({ type: 'message_end', message });
+  out({ type: 'tool_execution_start', toolCallId: id, toolName: 'bash', args: { command } });
+  await sleep(100);
+  const result = { content: [{ type: 'text', text: 'ok: 3 tasks registered' }], details: {} };
+  out({ type: 'tool_execution_end', toolCallId: id, toolName: 'bash', result, isError: false, durationMs: 100 });
+  const resultMessage = { role: 'toolResult', toolCallId: id, toolName: 'bash', content: result.content, isError: false, timestamp: Date.now() };
+  messages.push(resultMessage);
+  persist();
+  out({ type: 'message_end', message: resultMessage });
+}
+
+async function slow() {
+  let text = '';
+  out({ type: 'message_start', message: { role: 'assistant', content: [], stopReason: 'pending' } });
+  for (let step = 0; step < 400 && !aborting; step += 1) {
+    if (steers.length > 0) {
+      const steer = steers.shift();
+      userMessage(steer);
+      const reply = 'steered: ' + steer;
+      out({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: reply } });
+      text += reply;
+      break;
+    }
+    const part = 'tick' + String(step) + ' ';
+    out({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: part } });
+    text += part;
+    await sleep(50);
+  }
+  const final = { role: 'assistant', content: [{ type: 'text', text }], stopReason: aborting ? 'aborted' : 'stop', timestamp: Date.now() };
+  messages.push(final);
+  persist();
+  out({ type: 'message_end', message: final });
+}
+
+async function script(text) {
+  if (text.includes('exit')) process.exit(3);
+  if (text.includes('stubborn')) { stubborn = true; process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); await say('Ignoring stop signals.', ['Ignoring stop signals.']); return; }
+  if (text.includes('slow')) { await slow(); return; }
+  if (text.includes('tool')) {
+    await runTool('call-1', 'tinysdd task add --json');
+    await say('Done: registered 3 tasks.', ['Done: ', 'registered 3 tasks.']);
+    return;
+  }
+  if (text.includes('dialog')) {
+    out({ type: 'extension_ui_request', id: 'ui-1', method: 'confirm', title: 'Proceed?', message: 'x' });
+    const answer = await new Promise((resolve) => { dialogs.set('ui-1', resolve); setTimeout(() => resolve({ timeout: true }), 3000); });
+    const line = 'dialog cancelled=' + String(answer.cancelled === true);
+    await say(line, [line]);
+    return;
+  }
+  if (text.includes('error')) {
+    const final = { role: 'assistant', content: [], stopReason: 'error', errorMessage: 'Provider exploded', timestamp: Date.now() };
+    messages.push(final);
+    persist();
+    out({ type: 'message_start', message: { role: 'assistant', content: [], stopReason: 'pending' } });
+    out({ type: 'message_end', message: final });
+    return;
+  }
+  if (text.includes('unicode')) { await say('a\u2028b\u2029c', ['a\u2028b', '\u2029c']); return; }
+  await say('Hello, you said: ' + text, ['Hello, ', 'you said: ', text]);
+}
+
+async function turn(text) {
+  streaming = true;
+  out({ type: 'agent_start' });
+  out({ type: 'turn_start' });
+  userMessage(text);
+  await script(text);
+  out({ type: 'turn_end' });
+  out({ type: 'agent_end', messages: [], willRetry: false });
+  streaming = false;
+  const wasAborting = aborting;
+  aborting = false;
+  out({ type: 'agent_settled', aborted: wasAborting });
+  for (const waiter of idleWaiters) waiter();
+  idleWaiters = [];
+}
+
+function onCommand(command) {
+  const { id, type } = command;
+  if (type === 'get_state') return respond(id, type, true, { data: { sessionFile, isStreaming: streaming } });
+  if (type === 'get_messages') return respond(id, type, true, { data: { messages } });
+  if (type === 'clear_queue') { const dropped = steers.splice(0); return respond(id, type, true, { data: { steering: dropped, followUp: [] } }); }
+  if (type === 'abort') {
+    if (!streaming) return respond(id, type, true);
+    aborting = true;
+    idleWaiters.push(() => respond(id, type, true));
+    return undefined;
+  }
+  if (type === 'steer') {
+    if (!streaming) return respond(id, type, false, { error: 'Agent is not streaming' });
+    steers.push(command.message);
+    return respond(id, type, true, { data: { disposition: 'queued' } });
+  }
+  if (type === 'prompt') {
+    if (streaming) return respond(id, type, false, { error: 'Agent is already streaming. Use streamingBehavior to queue the message.' });
+    respond(id, type, true, { data: { disposition: 'started' } });
+    void turn(command.message);
+    return undefined;
+  }
+  return respond(id, type, false, { error: 'Unknown command: ' + String(type) });
+}
+
+let buffer = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buffer += chunk;
+  const parts = buffer.split('\n');
+  buffer = parts.pop();
+  for (const line of parts) {
+    if (line === '') continue;
+    const command = JSON.parse(line);
+    if (command.type === 'extension_ui_response') { const resolve = dialogs.get(command.id); if (resolve) resolve(command); continue; }
+    onCommand(command);
+  }
+});
+process.stdin.on('end', () => {
+  if (stubborn) return;
+  const finish = () => process.exit(0);
+  if (streaming) idleWaiters.push(finish); else finish();
+});
+`;
+
+/** Writes the fake into `directory` and returns its path, ready to be used as `controller.piBin`. */
+export function createFakePi(directory: string): string {
+  const path = join(directory, 'fake-pi.mjs');
+  writeFileSync(path, FAKE_PI_SOURCE);
+  chmodSync(path, EXECUTABLE_MODE);
+  return path;
+}
+
+/** What the fake recorded about its start, next to the session file. */
+export function invocationFile(sessionFile: string): string {
+  return `${sessionFile}.invocation.json`;
+}
