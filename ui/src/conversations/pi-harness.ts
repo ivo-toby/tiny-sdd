@@ -2,10 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { describeError, errnoCode, fail, isRecord, ok, type Result } from '../result.js';
 import type { ConversationEvent, ConversationItem } from '../api/conversation-contract.js';
-import type { ControllerHarness, Disposition, ExitInfo, HarnessFactory, HarnessHandlers, HarnessStartOptions } from './harness.js';
+import { CONTROLLER_NAMES, type AgentAnswer, type AgentNames, type ControllerHarness, type Disposition, type ExitInfo, type HarnessFactory, type HarnessHandlers, type HarnessStartOptions } from './harness.js';
 import { LineSplitter } from './jsonl.js';
 import { piArguments } from './pi-args.js';
-import { PiEventNormalizer } from './pi-events.js';
+import { PiEventNormalizer, textOfContent } from './pi-events.js';
 import { itemsFromMessages } from './pi-history.js';
 
 const MAX_LINE_CHARS = 16_777_216;
@@ -16,6 +16,8 @@ const COMMAND_TIMEOUT_MS = 30_000;
 const ABORT_TIMEOUT_MS = 60_000;
 const HISTORY_TIMEOUT_MS = 30_000;
 const DEFAULT_GRACE_MS = 5000;
+/** The reviewer's answer is parsed whole, so it is read in full, up to this size. */
+const MAX_ANSWER_CHARS = 1_048_576;
 const ID_PREFIX_BYTES = 3;
 const MS_PER_SECOND = 1000;
 const DIALOG_METHODS = ['select', 'confirm', 'input', 'editor'];
@@ -40,12 +42,15 @@ class PiHarness implements ControllerHarness {
   private readonly splitter = new LineSplitter(MAX_LINE_CHARS);
   private readonly events = new PiEventNormalizer(randomBytes(ID_PREFIX_BYTES).toString('hex'));
   private closed: Promise<void> = Promise.resolve();
+  private readonly agent: AgentNames;
 
   constructor(
     private readonly options: HarnessStartOptions,
     private readonly handlers: HarnessHandlers,
     private readonly graceMs: number,
-  ) {}
+  ) {
+    this.agent = options.agent ?? CONTROLLER_NAMES;
+  }
 
   get alive(): boolean {
     return !this.exited;
@@ -61,7 +66,7 @@ class PiHarness implements ControllerHarness {
       return ok(undefined);
     }
     await this.stop();
-    return fail('CONTROLLER_START_FAILED', `The controlling agent did not start: ${hello.error.message}${this.stderrNote()}`);
+    return fail('CONTROLLER_START_FAILED', `The ${this.agent.name} did not start: ${hello.error.message}${this.stderrNote()}`);
   }
 
   async send(text: string, mode: 'prompt' | 'steer'): Promise<Result<Disposition>> {
@@ -86,6 +91,21 @@ class PiHarness implements ControllerHarness {
     }
     const messages = isRecord(reply.value) ? reply.value['messages'] : undefined;
     return ok(Array.isArray(messages) ? itemsFromMessages(messages) : []);
+  }
+
+  async lastAnswer(): Promise<Result<AgentAnswer>> {
+    const reply = await this.request({ type: 'get_messages' }, HISTORY_TIMEOUT_MS);
+    if (!reply.ok) {
+      return reply;
+    }
+    const messages = isRecord(reply.value) ? reply.value['messages'] : undefined;
+    const list: unknown[] = Array.isArray(messages) ? messages : [];
+    const last = list.findLast((message) => isRecord(message) && message['role'] === 'assistant');
+    if (!isRecord(last)) {
+      return fail('CONTROLLER_COMMAND_FAILED', `The ${this.agent.name} has said nothing.`);
+    }
+    const stop = last['stopReason'];
+    return ok({ text: textOfContent(last['content']).slice(0, MAX_ANSWER_CHARS), stopReason: typeof stop === 'string' ? stop : null });
   }
 
   stop(): Promise<void> {
@@ -148,7 +168,7 @@ class PiHarness implements ControllerHarness {
 
   private spawnFailure(error: Error, bin: string): Result<void> {
     if (errnoCode(error) === 'ENOENT') {
-      return fail('CONTROLLER_BINARY_NOT_FOUND', `The Pi binary "${bin}" was not found. Set "controller.piBin" in the daemon config to its absolute path, or put it on the PATH of the daemon.`);
+      return fail('CONTROLLER_BINARY_NOT_FOUND', `The Pi binary "${bin}" was not found. Set "${this.agent.configKey}.piBin" in the daemon config to its absolute path, or put it on the PATH of the daemon.`);
     }
     return fail('CONTROLLER_START_FAILED', `The Pi binary "${bin}" could not be started: ${describeError(error)}`);
   }
@@ -242,7 +262,7 @@ class PiHarness implements ControllerHarness {
       if (!this.write({ ...command, id })) {
         this.pending.delete(id);
         clearTimeout(timer);
-        resolve(fail('CONTROLLER_EXITED', 'The controlling agent is not running.'));
+        resolve(fail('CONTROLLER_EXITED', `The ${this.agent.name} is not running.`));
       }
     });
   }
@@ -257,7 +277,7 @@ class PiHarness implements ControllerHarness {
     for (const [id, entry] of this.pending) {
       clearTimeout(entry.timer);
       this.pending.delete(id);
-      entry.resolve(fail('CONTROLLER_EXITED', `The controlling agent stopped (${how})${this.stderrNote()}.`));
+      entry.resolve(fail('CONTROLLER_EXITED', `The ${this.agent.name} stopped (${how})${this.stderrNote()}.`));
     }
     const info: ExitInfo = { unexpected: !this.stopping, detail: `${how}${this.stderrNote()}` };
     this.handlers.onExit(info);

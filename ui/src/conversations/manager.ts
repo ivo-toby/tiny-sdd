@@ -8,7 +8,7 @@ import { CONVERSATION_ID, isSafeName, loadIndex, removeSessionFile, saveIndex, s
 import { cap, MAX_MESSAGE_CHARS, MAX_TITLE_CHARS } from './limits.js';
 import { LiveConversation, type Listener } from './live-conversation.js';
 import { createPiHarnessFactory } from './pi-harness.js';
-import { checkSkillPath, controllerEnv, DEFAULT_IDLE_MINUTES, DEFAULT_MAX_PROCESSES, resolveController, type ControllerConfig, type ControllerOverride } from './settings.js';
+import { checkSkillPath, controllerEnv, DEFAULT_IDLE_MINUTES, DEFAULT_MAX_PROCESSES, resolveController, type ControllerConfig, type ControllerOverride, type EffectiveController } from './settings.js';
 import type { Transcript } from './transcript.js';
 
 /** What the manager needs to know about a project; the hub's `ref` fits. */
@@ -215,7 +215,7 @@ class Manager implements ConversationManager {
   }
 
   /** The settings must be complete and the skill present; checked before anything is created or started. */
-  private check(project: ProjectInfo): Result<HarnessStartOptions['settings']> {
+  private check(project: ProjectInfo): Result<EffectiveController> {
     const settings = resolveController(this.options.controller, project.controller, this.options.home);
     if (!settings.ok) {
       return settings;

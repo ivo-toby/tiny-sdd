@@ -75,19 +75,19 @@ async function say(text, parts, blocks) {
   out({ type: 'message_end', message: final });
 }
 
-async function runTool(id, command) {
-  const call = { type: 'toolCall', id, name: 'bash', arguments: { command } };
+async function runTool(id, command, name = 'bash', args = { command }) {
+  const call = { type: 'toolCall', id, name, arguments: args };
   const message = { role: 'assistant', content: [{ type: 'thinking', thinking: 'Planning the call.' }, { type: 'text', text: 'Let me look.' }, call], stopReason: 'toolUse', timestamp: Date.now() };
   out({ type: 'message_start', message: { ...message, content: [] } });
   out({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Planning the call.' } });
   out({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 1, delta: 'Let me look.' } });
   messages.push(message);
   out({ type: 'message_end', message });
-  out({ type: 'tool_execution_start', toolCallId: id, toolName: 'bash', args: { command } });
+  out({ type: 'tool_execution_start', toolCallId: id, toolName: name, args });
   await sleep(100);
   const result = { content: [{ type: 'text', text: 'ok: 3 tasks registered' }], details: {} };
-  out({ type: 'tool_execution_end', toolCallId: id, toolName: 'bash', result, isError: false, durationMs: 100 });
-  const resultMessage = { role: 'toolResult', toolCallId: id, toolName: 'bash', content: result.content, isError: false, timestamp: Date.now() };
+  out({ type: 'tool_execution_end', toolCallId: id, toolName: name, result, isError: false, durationMs: 100 });
+  const resultMessage = { role: 'toolResult', toolCallId: id, toolName: name, content: result.content, isError: false, timestamp: Date.now() };
   messages.push(resultMessage);
   persist();
   out({ type: 'message_end', message: resultMessage });
@@ -116,7 +116,38 @@ async function slow() {
   out({ type: 'message_end', message: final });
 }
 
+const FENCE = String.fromCharCode(96).repeat(3);
+
+const FINDING = { id: 'F1', class: 'P1', file: 'src/a.ts', line: 3, title: 'Off by one in add()', wrong: 'add() returns a - b', expected: 'add() returns a + b', why: 'The brief says add() sums its arguments.' };
+const NOTE = { id: 'F2', class: 'P4', file: 'src/a.ts', line: 1, title: 'Name', wrong: 'the parameter names say nothing', expected: 'name them a and b', why: 'Readability only.' };
+
+function reviewAnswer(findings) {
+  const block = { tinysddReview: 1, verdict: findings.length === 0 ? 'clean' : 'findings', summary: findings.length === 0 ? 'Nothing found.' : 'add() is wrong.', findings };
+  return 'I read src/a.ts and the context.\n\n' + FENCE + 'json\n' + JSON.stringify(block) + '\n' + FENCE + '\n';
+}
+
+/** The reviewer: the marker words in the brief pick the script, the round comes from the prompt. */
+async function review(text) {
+  const round = Number((/Round: (\d+)/.exec(text) ?? [])[1] ?? '1');
+  await runTool('read-' + String(round), 'read src/a.ts', 'read', { path: 'src/a.ts' });
+  if (text.includes('@@hang')) {
+    while (!aborting) await sleep(50);
+    const stopped = { role: 'assistant', content: [{ type: 'text', text: '' }], stopReason: 'aborted', timestamp: Date.now() };
+    messages.push(stopped);
+    persist();
+    out({ type: 'message_end', message: stopped });
+    return;
+  }
+  let answer;
+  if (text.includes('@@malformed')) answer = 'I looked at everything and it is fine.';
+  else if (text.includes('@@findings-always')) answer = reviewAnswer([FINDING, NOTE]);
+  else if (text.includes('@@findings-then-clean')) answer = round === 1 ? reviewAnswer([FINDING, NOTE]) : reviewAnswer([]);
+  else answer = reviewAnswer([]);
+  await say(answer, [answer.slice(0, 40), answer.slice(40)]);
+}
+
 async function script(text) {
+  if (text.startsWith('Review one run of task')) { await review(text); return; }
   if (text.includes('exit')) process.exit(3);
   if (text.includes('stubborn')) { stubborn = true; process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); await say('Ignoring stop signals.', ['Ignoring stop signals.']); return; }
   if (text.includes('slow')) { await slow(); return; }

@@ -10,6 +10,8 @@ import { listHandler, snapshotHandler, taskHandler } from './project-routes.js';
 import type { Route } from './router.js';
 import { runEventsHandler, runInfoHandler, runStreamHandler } from './run-routes.js';
 import { createHandler, initHandler, inspectHandler, optionsHandler, piModelsHandler, registerHandler } from './setup-routes.js';
+import type { ReviewEngine } from '../review/engine.js';
+import { reviewRoutes } from './review-routes.js';
 import { createRunStreams, RUN_EVENTS_PAGE } from './run-stream.js';
 
 export interface ApiServices {
@@ -28,6 +30,8 @@ export interface ApiServices {
   readonly runPoll?: { readonly pollMs: number; readonly maxPollMs: number };
   /** The conversations with the controlling agent. */
   readonly conversations: ConversationManager;
+  /** The review loop. */
+  readonly review: ReviewEngine;
 }
 
 const RUN_CLIENT_TIMEOUT_MS = 30_000;
@@ -42,7 +46,7 @@ export function createRoutes(services: ApiServices): Route[] {
     { method: 'POST', pattern: '/api/logout', access: 'public', handler: logoutHandler(auth) },
     { method: 'GET', pattern: '/api/session', access: 'public', handler: sessionHandler(auth) },
     { method: 'GET', pattern: '/api/projects', access: 'session', handler: listHandler(hub) },
-    { method: 'GET', pattern: '/api/projects/:id', access: 'session', handler: snapshotHandler(hub) },
+    { method: 'GET', pattern: '/api/projects/:id', access: 'session', handler: snapshotHandler(hub, services.review) },
     { method: 'GET', pattern: '/api/projects/:id/tasks/:taskId', access: 'session', handler: taskHandler(hub) },
     { method: 'GET', pattern: '/api/projects/:id/events', access: 'session', handler: eventsHandler(hub, services.heartbeatMs) },
     { method: 'GET', pattern: '/api/projects/:id/runs/:runId', access: 'session', handler: runInfoHandler(hub) },
@@ -56,5 +60,6 @@ export function createRoutes(services: ApiServices): Route[] {
     { method: 'POST', pattern: '/api/setup/register', access: 'session', handler: registerHandler(setup, hub) },
     ...actionRoutes(hub, client),
     ...conversationRoutes(hub, services.conversations, services.heartbeatMs),
+    ...reviewRoutes(hub, services.review, services.heartbeatMs),
   ];
 }

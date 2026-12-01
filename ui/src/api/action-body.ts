@@ -40,7 +40,7 @@ function identifier(value: string | undefined): string | undefined {
 }
 
 /** The JSON object of a request, with no key outside `allowed`; a missing body counts as `{}` when `optional`. */
-function objectOf(raw: unknown, allowed: readonly string[], optional = false): Result<Record<string, unknown>> {
+export function objectOf(raw: unknown, allowed: readonly string[], optional = false): Result<Record<string, unknown>> {
   if (raw === undefined && optional) {
     return ok({});
   }

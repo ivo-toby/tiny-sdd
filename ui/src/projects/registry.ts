@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { parseControllerOverride } from '../conversations/settings.js';
+import { parseReviewConfig, parseReviewerOverride } from '../review/settings.js';
 import { describeError, errnoCode, fail, isRecord, ok, type Result } from '../result.js';
 import { validateProjectPath, validateProjects, type ProjectRef, type ProjectStatus } from './validate.js';
 
@@ -27,6 +28,24 @@ function invalid(file: string, problem: string): Result<never> {
   return fail('REGISTRY_INVALID', `Invalid project registry ${file}: ${problem}`);
 }
 
+type Overrides = Pick<ProjectRef, 'controller' | 'reviewer' | 'review'>;
+
+/** The optional per-project overrides; the first one that does not parse is the error. */
+function parseOverrides(raw: Record<string, unknown>): Overrides | Error {
+  const controller = parseControllerOverride(raw['controller']);
+  const reviewer = parseReviewerOverride(raw['reviewer']);
+  const review = parseReviewConfig(raw['review']);
+  const problem = [controller, reviewer, review].find((part): part is Error => part instanceof Error);
+  if (problem !== undefined) {
+    return problem;
+  }
+  return {
+    ...(controller instanceof Error || controller === undefined ? {} : { controller }),
+    ...(reviewer instanceof Error || reviewer === undefined ? {} : { reviewer }),
+    ...(review instanceof Error || review === undefined ? {} : { review }),
+  };
+}
+
 function parseProject(raw: unknown, file: string, index: number): Result<ProjectRef> {
   const where = `projects[${String(index)}]`;
   if (!isRecord(raw)) {
@@ -39,11 +58,8 @@ function parseProject(raw: unknown, file: string, index: number): Result<Project
   if (typeof path !== 'string' || !isAbsolute(path)) {
     return invalid(file, `${where}.path must be an absolute path`);
   }
-  const controller = parseControllerOverride(raw['controller']);
-  if (controller instanceof Error) {
-    return invalid(file, `${where}: ${controller.message}`);
-  }
-  return ok(controller === undefined ? { id, path, name, addedAt } : { id, path, name, addedAt, controller });
+  const overrides = parseOverrides(raw);
+  return overrides instanceof Error ? invalid(file, `${where}: ${overrides.message}`) : ok({ id, path, name, addedAt, ...overrides });
 }
 
 export function parseRegistry(raw: unknown, file: string): Result<Registry> {
