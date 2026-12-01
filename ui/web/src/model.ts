@@ -1,3 +1,4 @@
+import type { ReviewSnapshotData } from '../../src/api/review-contract.js';
 import type { FeatureAcceptance, Launch, NextAction, Task, UsageTotals, WorkerInfo } from '../../src/api/contract.js';
 
 /** What the derivations read from a project snapshot. */
@@ -10,6 +11,8 @@ export interface ProjectView {
   readonly workers: Readonly<Record<string, WorkerInfo>>;
   readonly features: Readonly<Record<string, FeatureAcceptance>>;
   readonly usage: Readonly<Record<string, UsageTotals>>;
+  /** The review loop's settings and state; absent or null when the daemon sent none. */
+  readonly review?: ReviewSnapshotData | null;
 }
 
 const ACTIVE_STATES: readonly string[] = ['starting', 'running', 'stopping'];

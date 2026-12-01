@@ -1,9 +1,11 @@
 // The wire shapes of the HTTP API, shared by the daemon and the page.
 //
-// This file has no imports and is a declaration file on purpose: the page is
+// This file has no value imports (one type import, of the review loop's wire shapes) and is a declaration file on purpose: the page is
 // compiled by its own project into dist/web/, and a declaration file is not an
 // emitted source, so neither project grows a stray output file or a Node import.
 // Import it with `import type` only.
+
+import type { ReviewSnapshotData } from './review-contract.js';
 
 export type Json = Record<string, unknown>;
 
@@ -205,6 +207,8 @@ export interface ProjectSnapshotData {
   readonly lastError: SnapshotError | null;
   /** The id of the newest event at the time of the read. */
   readonly eventId: number;
+  /** The review loop's settings and state (#246); null when the daemon has none for this project. */
+  readonly review?: ReviewSnapshotData | null;
 }
 
 export interface TaskFileText {

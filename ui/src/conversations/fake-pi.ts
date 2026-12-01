@@ -130,6 +130,7 @@ function reviewAnswer(findings) {
 async function review(text) {
   const round = Number((/Round: (\d+)/.exec(text) ?? [])[1] ?? '1');
   await runTool('read-' + String(round), 'read src/a.ts', 'read', { path: 'src/a.ts' });
+  if (text.includes('@@slow')) await sleep(1500);
   if (text.includes('@@hang')) {
     while (!aborting) await sleep(50);
     const stopped = { role: 'assistant', content: [{ type: 'text', text: '' }], stopReason: 'aborted', timestamp: Date.now() };

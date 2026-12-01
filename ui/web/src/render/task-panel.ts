@@ -12,6 +12,9 @@ import { detailKey, type State } from '../store.js';
 import { turnItems } from '../turn.js';
 import { actionControl, noticeNodes } from './action-control.js';
 import { breadcrumbNav, crumbsOf } from './breadcrumb.js';
+import { reviewLoopSection } from './review-section.js';
+import { reviewUi } from '../review-state.js';
+import { keepLive } from './review-live.js';
 import { briefNodes } from './task-files.js';
 import { approvalSection, checksSection, closureSection, dependenciesSection, pathsSection, reviewSection, runsSection } from './task-sections.js';
 
@@ -57,6 +60,18 @@ function actionsSection(projectId: string, task: Task, view: ProjectView): Node 
     return null;
   }
   return el('section', { class: 'detail-section', 'aria-label': 'Actions' }, helpHeading('Actions', 'your-turn'), ...plans.map(({ title, plan }) => el('div', { class: 'task-action' }, el('p', { class: 'task-action-title' }, title), actionControl(projectId, plan))));
+}
+
+/** The review loop section of the open task; the data counts only while it belongs to this task. */
+function loopSection(state: State, task: Task, view: ProjectView): Node | null {
+  const { route } = state;
+  const mine = route.name === 'task' && state.reviewFor === detailKey(route.projectId, task.id);
+  return reviewLoopSection({ projectId: route.name === 'task' ? route.projectId : '', task, view, data: mine ? state.review : null, error: mine ? state.reviewError : null });
+}
+
+/** What redraws the panel when the review data changes. */
+function reviewKey(state: State): unknown[] {
+  return [reviewUi.version, state.review, state.reviewError?.code, state.snapshot?.review];
 }
 
 function problem(state: State): Node[] {
@@ -164,6 +179,7 @@ class Panel implements TaskPanel {
     this.background.inert = false;
     document.documentElement.classList.remove('dialog-open');
     this.body.reset();
+    keepLive(new Set());
     const target = (taskId === null ? null : rowOf(taskId)) ?? (this.opener?.isConnected === true ? this.opener : null);
     this.opener = null;
     target?.focus();
@@ -194,6 +210,7 @@ class Panel implements TaskPanel {
       checksSection(files?.checks ?? null),
       approvalSection(task),
       runsSection(route.projectId, task, launchesOf(snapshot, task.id), snapshot),
+      loopSection(state, task, snapshot),
       reviewSection(task),
       closureSection(route.projectId, task),
     ].filter((node) => node !== null);
@@ -210,7 +227,7 @@ class Panel implements TaskPanel {
 
   private bodyKey(state: State, task: Task | undefined, plans: readonly { readonly plan: ActionPlan }[]): unknown[] {
     const { route, snapshot } = state;
-    return [route, task, snapshot?.launches.filter((launch) => launch.task === task?.id), snapshot?.next, snapshot?.features, snapshot?.workers, task?.title, plans.map(({ plan }) => plan.key), actionState.version, state.detailFor, state.detail, state.detailError?.code, state.snapshotError?.code, Boolean(snapshot), route.name === 'task' && this.sourceShown.has(detailKey(route.projectId, route.taskId))];
+    return [route, task, snapshot?.launches.filter((launch) => launch.task === task?.id), snapshot?.next, snapshot?.features, snapshot?.workers, task?.title, plans.map(({ plan }) => plan.key), actionState.version, reviewKey(state), state.detailFor, state.detail, state.detailError?.code, state.snapshotError?.code, Boolean(snapshot), route.name === 'task' && this.sourceShown.has(detailKey(route.projectId, route.taskId))];
   }
 
   update(state: State): void {

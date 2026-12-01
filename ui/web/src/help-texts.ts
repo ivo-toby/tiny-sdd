@@ -50,6 +50,22 @@ export const HELP = {
   protected: topic('Protected paths', 'Files that must stay unchanged, for example tests or contracts. They are bound into the approval.'),
   dependencies: topic('Dependencies', 'Tasks that must be accepted before this one can start.'),
   brief: topic('Brief', 'The text that tells the worker what to do. It is a Markdown file in the project. Source shows it as written.'),
+  'review-loop': topic(
+    'Review loop',
+    'A stronger model reviews the candidate of a finished run, round by round. Findings at or above the threshold go back to the worker as a revision; the worker runs again on the same task, and the reviewer looks again.',
+    'The loop ends clean, at the round limit, or when something fails. It always ends with you: it never accepts on its own unless auto-accept is on and the checks pass.',
+    'Every round writes a report under docs/reviews/ in the project. That is the only place the daemon writes in your project.',
+    'Any action you take on the task yourself takes it out of the loop. You can stop the loop here at any time.',
+  ),
+  'review-classes': topic(
+    'Finding classes',
+    { term: 'P0', text: 'breaks the task or the project: wrong result, data loss, security.' },
+    { term: 'P1', text: 'a clear defect against the brief.' },
+    { term: 'P2', text: 'a real weakness that should be fixed: missing case, fragile code.' },
+    { term: 'P3', text: 'a minor issue.' },
+    { term: 'P4', text: 'a note or a matter of taste.' },
+  ),
+  'review-threshold': topic('Threshold', 'The loop sends findings back to the worker when their class is at or above the threshold. With P2, findings of class P0, P1 and P2 count; P3 and P4 are only listed in the report.', 'A review is clean when nothing reaches the threshold.'),
 } as const satisfies Record<string, HelpTopic>;
 
 export type HelpKey = keyof typeof HELP;

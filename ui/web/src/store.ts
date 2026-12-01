@@ -1,3 +1,4 @@
+import type { TaskReviewData } from '../../src/api/review-contract.js';
 import type { ProjectSnapshotData, ProjectSummary, RunCompleteData, RunInfoData, RunProblemData, TaskDetailData } from '../../src/api/contract.js';
 import type { Failure } from './api.js';
 import type { EventRow, RunCounts } from './run-rows.js';
@@ -57,6 +58,10 @@ export interface State {
   detail: TaskDetailData | null;
   detailFor: string | null;
   detailError: Failure | null;
+  /** The review loop of the open task (#246); `reviewFor` says which. */
+  review: TaskReviewData | null;
+  reviewFor: string | null;
+  reviewError: Failure | null;
   connection: Connection;
   run: RunState;
 }
@@ -72,6 +77,9 @@ export const state: State = {
   detail: null,
   detailFor: null,
   detailError: null,
+  review: null,
+  reviewFor: null,
+  reviewError: null,
   connection: 'idle',
   run: emptyRun(null),
 };

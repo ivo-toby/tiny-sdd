@@ -190,7 +190,19 @@ function withTask(build: (task: Task, view: ProjectView, item: TurnItem) => Acti
   return (view, item, task) => (task === undefined ? null : build(task, view, item));
 }
 
+/** What an ended loop leaves to do: apply the final run, or review the applied one. */
+const AFTER_LOOP: Builder = withTask((task, view) => {
+  const launch = appliableLaunchOf(view, task.id);
+  if (launch !== undefined && task.applied?.runId !== launch.runId) {
+    return applyPlan(task, launch);
+  }
+  return task.applied !== null && task.review === null ? reviewPlan(task, false) : null;
+});
+
 const BUILDERS: Readonly<Record<TurnKind, Builder>> = {
+  'review-clean': AFTER_LOOP,
+  'review-limit': AFTER_LOOP,
+  'review-failed': AFTER_LOOP,
   approve: withTask((task) => approvePlan(task, false)),
   reapprove: withTask((task) => approvePlan(task, true)),
   apply: withTask((task, view) => {

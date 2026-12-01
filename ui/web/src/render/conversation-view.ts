@@ -105,14 +105,14 @@ function nearBottom(): boolean {
   return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - NEAR_BOTTOM_PX;
 }
 
-interface Log {
+export interface Log {
   readonly root: HTMLOListElement;
   sync(items: readonly ConversationItem[]): void;
 }
 
 /** The message list; only the items that changed are rebuilt, and a new tail is appended. */
-function createLog(): Log {
-  const root = el('ol', { class: 'conv-log', role: 'log', 'aria-label': 'Conversation with the controlling agent' });
+export function createLog(label = 'Conversation with the controlling agent'): Log {
+  const root = el('ol', { class: 'conv-log', role: 'log', 'aria-label': label });
   const records = new Map<string, Known>();
   return {
     root,

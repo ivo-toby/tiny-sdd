@@ -1,4 +1,5 @@
 import * as api from './api.js';
+import { getTaskReview } from './review-api.js';
 import type { Failure } from './api.js';
 import { actionState } from './action-state.js';
 import { coalesced } from './coalesce.js';
@@ -84,7 +85,7 @@ async function loadProject(): Promise<void> {
     state.snapshotError = reply.error;
   }
   if (route.name === 'task') {
-    await loadDetail(route.projectId, route.taskId);
+    await Promise.all([loadDetail(route.projectId, route.taskId), loadReview(route.projectId, route.taskId)]);
   }
   notify();
 }
@@ -107,7 +108,21 @@ async function loadDetail(projectId: string, taskId: string): Promise<void> {
   }
 }
 
-const refreshProject = coalesced(loadProject);
+async function loadReview(projectId: string, taskId: string): Promise<void> {
+  const reply = await getTaskReview(projectId, taskId);
+  if (state.reviewFor !== detailKey(projectId, taskId)) {
+    return;
+  }
+  if (reply.ok) {
+    state.review = reply.data;
+    state.reviewError = null;
+  } else if (!lost(reply.error)) {
+    state.review = null;
+    state.reviewError = reply.error;
+  }
+}
+
+export const refreshProject = coalesced(loadProject);
 
 function followProject(projectId: string): void {
   if (streamProject === projectId) {
@@ -152,6 +167,11 @@ function enterProject(route: Extract<Route, { name: 'project' | 'task' | 'run' }
     state.detail = null;
     state.detailError = null;
     state.detailFor = key;
+  }
+  if (state.reviewFor !== key) {
+    state.review = null;
+    state.reviewError = null;
+    state.reviewFor = key;
   }
   followProject(route.projectId);
   void loadProject();
