@@ -95,11 +95,14 @@ function startItem(view: ProjectView, task: Task): TurnItem {
 
 function blockedItem(view: ProjectView, task: Task): TurnItem {
   const waiting = task.blockedBy;
-  const dependencies = waiting.length === 1 ? 'dependency' : 'dependencies';
-  const verb = waiting.length === 1 ? 'is' : 'are';
+  const single = waiting.length === 1;
+  const dependencies = single ? 'dependency' : 'dependencies';
+  const verb = single ? 'is' : 'are';
+  const subject = single ? 'Dependency' : 'Dependencies';
+  const those = single ? 'that' : 'those';
   const detail =
     waiting.length > 0
-      ? `Dependency ${waiting.join(', ')} is not accepted yet. Work on that first.`
+      ? `${subject} ${waiting.join(', ')} ${verb} not accepted yet. Work on ${those} first.`
       : 'Its review said blocked and its approval is no longer current.';
   return {
     key: `blocked:${task.id}`,
