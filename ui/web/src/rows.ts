@@ -1,5 +1,6 @@
 import type { Launch, Task } from '../../src/api/contract.js';
 import { activeLaunchOf, firstDifference, isRetired, modelOf, type ProjectView } from './model.js';
+import { isLoopActive, loopLabel, loopOf } from './review-model.js';
 import { isWaitingKind, turnItems, type TurnItem } from './turn.js';
 
 export type Tone = 'turn' | 'running' | 'ready' | 'blocked' | 'ok' | 'stale' | 'muted';
@@ -35,12 +36,17 @@ export function statusPill(status: string): Pill {
  * for an apply or a review, which its status does not say.
  */
 export function taskPill(task: Task, view: ProjectView, items: readonly TurnItem[]): Pill {
+  const loop = loopOf(view, task.id);
+  const label = loop === undefined ? null : loopLabel(loop);
+  if (loop !== undefined && label !== null && isLoopActive(loop)) {
+    return { tone: 'running', label };
+  }
   if (activeLaunchOf(view, task.id) !== undefined) {
     return RUNNING_PILL;
   }
   const waiting = items.find((item) => item.taskId === task.id && isWaitingKind(item.kind));
   if (waiting !== undefined && waiting.kind !== 'stale') {
-    return WAITS_FOR_YOU;
+    return label !== null && waiting.kind.startsWith('review-') ? { tone: 'turn', label } : WAITS_FOR_YOU;
   }
   return statusPill(task.status);
 }

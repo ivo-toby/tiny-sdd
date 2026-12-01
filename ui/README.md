@@ -134,6 +134,7 @@ names the key.
 | `allowedHosts` | no | not set | List of extra `Host` header values the daemon answers to. Required when `host` is `0.0.0.0` or `::`. |
 | `projectRoots` | no | the home directory of the user running the daemon | Non-empty list of absolute folders. The page may only register, create or initialise projects inside one of them. `tiny-sdd-ui project add` on the command line is not limited by it. See [Adding a project from the page](#adding-a-project-from-the-page). |
 | `trustProxy` | no | `false` | `true` when a reverse proxy in front of the daemon terminates TLS. |
+| `reviewer`, `review` | no | not set | The adversarial review loop: the reviewing model and the loop's rules. Off unless `review.enabled`. See [The adversarial review loop](#the-adversarial-review-loop). |
 | `controller` | no | not set | The controlling agent of the page's conversations: an object with `provider`, `model` and more. Without a provider and a model no conversation can start. See [Conversations with the controlling agent](#conversations-with-the-controlling-agent). |
 
 ## Access key
@@ -529,6 +530,174 @@ cannot know the length of the last unchanged stretch until it is read; no
 intraline highlighting; a carriage return at the end of a CRLF line is not
 shown; the whole-task diff needs the retained workspaces of every run in the
 chain.
+## The adversarial review loop
+
+A stronger model reviews what the small worker model produced, and its findings
+go back to the worker as a revision, until the review is clean, the round limit
+is reached or something fails. It is **off by default** and opt-in per project.
+The loop always ends at you.
+
+> **Do not run it next to an outer agent that does the same job.** If an agent in
+> a terminal also applies and reviews the same tasks, the two fight: both react to
+> the same finished runs, both record verdicts, and the loop lets go of a task as
+> soon as a review or an apply appears that it did not make. Switch the loop on
+> only for projects where you do the apply and accept steps yourself (or through
+> this page).
+
+### What happens
+
+1. A worker run of a task completes (outcome `completed`) in a project where the
+   loop is enabled. Only runs that started after the loop was armed (when the daemon
+   started, or the loop was switched on) are picked up.
+2. The reviewer, a separate Pi process, reads the task and the run and answers
+   with a report and a result block. It is read-only: `--tools read,grep,find,ls`,
+   started in the project folder with `--no-extensions --no-mcp
+   --no-prompt-templates --no-skills`, with the system prompt in
+   `src/review/reviewer-prompt.md`. It reviews the **unapplied candidate**: the
+   files of the run are in `.tinysdd/runs/<run>/workspace-after/`, and it gets the
+   brief, the context and checks files the packet names, the retained `patch.diff`
+   and the worker-observed check results (feedback, not proof).
+3. The daemon parses the result block strictly. Anything malformed, missing,
+   truncated or hostile (wrong version, unknown class, text with control
+   characters, too long) is a **failed review**, never a clean one.
+4. The daemon writes `docs/reviews/<task>/round-<n>.md` in the project.
+5. If any finding is at or above the threshold, the daemon records a `revision`
+   verdict with that report as evidence and starts the next run with
+   `worker start --base-run <reviewed run>`; the CLI hands the evidence to the
+   worker as feedback. Back to step 2 with the new run.
+6. Endings:
+   - **Clean** (nothing at or above the threshold): a "Your turn" item "Review
+     finished clean after N rounds: accept?". You apply the run and record the
+     verdict yourself.
+   - **Round limit**: the loop stops with the open findings of the last round.
+   - **Anything fails** (reviewer, report, CLI, run, a restart that cannot tell what
+     happened): it stops with the reason. Nothing is retried blindly.
+
+You can stop a running loop from the task panel (**Stop review loop**; the
+reviewer process is stopped too). **Any action of yours on the task takes it
+out of the loop**: an apply, a review, a close, or a worker you start yourself,
+also on the command line. The loop notices and lets go with a reason. A loop does
+one step at a time per project.
+
+**Review this run** asks for one review of the newest finished run by hand. It
+needs the reviewer settings but not `review.enabled`. It writes the report and
+records nothing in TinySDD, and it never starts a revision.
+
+### Classes
+
+| Class | Meaning |
+| --- | --- |
+| P0 | Wrong or unsafe; must not ship. |
+| P1 | A serious defect: a requirement is missing or wrong, or a realistic input fails. |
+| P2 | A real problem that must be fixed before acceptance. |
+| P3 | Minor: naming, structure, readability. |
+| P4 | A nit. |
+
+Findings at or above `review.threshold` (default `P2`: P0, P1 and P2) go back to
+the worker; P3 and P4 are listed in the report and do not start a revision. The
+page shows class pills with semantic colours (P0 and P1 red, P2 strong neutral,
+P3 and P4 muted). Amber is used only where you must act.
+
+### Settings
+
+```json
+{
+  "reviewer": { "provider": "anthropic", "model": "claude-opus-4-5", "thinking": "high", "envPassthrough": ["ANTHROPIC_API_KEY"] },
+  "review": { "enabled": true, "threshold": "P2", "maxRounds": 3, "autoAccept": false, "operator": "ivo" }
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `reviewer.provider`, `reviewer.model` | none | Pi's `--provider` and `--model`. There is **no default model**: without both, a review is refused with `REVIEWER_NOT_CONFIGURED`, naming the missing key. Independent of `controller`. |
+| `reviewer.thinking`, `reviewer.piBin`, `reviewer.envPassthrough` | as for `controller` | Same meaning as there. The reviewer process gets only `PATH`, `HOME`, `PI_CODING_AGENT_DIR` and the variables named. |
+| `reviewer.timeoutMinutes` | 30 | One review that takes longer is stopped and fails (1 to 240). Not in the original request; a hanging reviewer must not hold the loop for ever. |
+| `review.enabled` | `false` | The loop runs for this project. |
+| `review.threshold` | `"P2"` | `P0`, `P1`, `P2`, `P3` or `P4`. |
+| `review.maxRounds` | 3 | 1 to 10 reviews per run chain. |
+| `review.autoAccept` | `false` | See below. |
+| `review.operator` | none | Who the loop acts for. Recorded as `--by` in the form `tiny-sdd-ui review loop, delegated by <operator>`. **Without it the loop does not start** (`REVIEW_OPERATOR_MISSING`), and the task panel says which key to set. |
+
+A project can override `reviewer.provider`, `reviewer.model`, `reviewer.thinking`
+and every `review` key in its entry of `projects.json`; the override wins over the
+daemon config for that project only:
+
+```json
+{ "id": "alpha", "path": "/home/you/alpha", "name": "alpha", "addedAt": "...", "review": { "enabled": true, "operator": "ivo" }, "reviewer": { "model": "claude-sonnet-4-5" } }
+```
+
+### What the daemon writes in the project
+
+Only `docs/reviews/<task id>/round-<n>.md`, one file per round, written atomically
+(a temp file in the same folder, then a rename), folders created as needed. A
+report is never replaced once the CLI recorded it as evidence (the CLI refuses a
+revision whose evidence changed: `STALE_REVIEW_EVIDENCE`). The write refuses a path
+that would leave the project (a symlinked folder or file under `docs/reviews`, a task id that
+is not a plain folder name). The loop calls only these CLI commands: `worker start
+--base-run`, `task review` (revision, and accepted only under auto-accept) and
+`task apply` (only under auto-accept). Its own state (rounds, findings, the
+reviewer sessions) is in `reviews/<project id>/` in the data directory, so a restart
+resumes it.
+
+### Delegated label
+
+Everything the loop records carries `--by "tiny-sdd-ui review loop, delegated by
+<operator>"`, so the audit trail tells a loop decision from yours. The loop
+recognises its own records by this label.
+
+### Auto-accept: when it applies and when it never does
+
+`review.autoAccept: true` lets the loop apply the run and record `accepted` after a
+**clean** review, but only when the checks pass when the daemon runs them itself,
+independently of the worker. **This daemon cannot do that today**: the CLI has
+no command that runs a task's checks on their own (the checks a worker runs are
+marked `acceptanceEvidence: false`, and `slice-tests check` needs an assessment
+event from a producer model). So with the real CLI a clean review always ends at
+you, and the page says why. The code that applies and accepts is written against a
+port and tested with injected checkers; it has never run against a real CLI. It never applies without a clean review,
+never with a failed, stopped or manual review, and the reviewer never records
+`accepted` in any other case.
+
+### Verified against the CLI
+
+Tried in a scratch project with the real CLI:
+
+- `task review --verdict revision` is accepted **without** an apply first; the task
+  stays `ready` and its approval stays current. The next `worker start --base-run`
+  gets the evidence file as feedback. The loop therefore does not apply during the loop.
+- `task review --verdict accepted` is also accepted without an apply and then binds
+  the files as they are, unchanged: any accept path must apply first.
+- Changing a report after it was recorded makes the next revision fail with
+  `STALE_REVIEW_EVIDENCE`.
+
+### API errors
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `REVIEWER_NOT_CONFIGURED` | 409 | `reviewer.provider` or `reviewer.model` is not set; the message names the key. |
+| `REVIEW_OPERATOR_MISSING` | 409 | `review.operator` is not set. |
+| `REVIEW_DISABLED` | 409 | The loop is off for the project. |
+| `REVIEW_NOT_FOUND` | 404 | The task has no running loop to stop. |
+| `REVIEW_BUSY` | 409 | The task is already in a loop. |
+| `REVIEW_NOT_POSSIBLE` | 409 | The run is not a finished run of this task. |
+| `REVIEW_OUTPUT_INVALID`, `REVIEW_RUN_FAILED`, `REVIEW_REPORT_PATH`, `REVIEW_IO` | | Shown as the reason a loop failed: the reviewer's block was unusable, the reviewer failed or timed out, the report path was refused, a file could not be written. |
+
+### Not verified
+
+Everything above was verified against the fake Pi (`src/conversations/fake-pi.ts`,
+with reviewer scripts: findings in round 1 and clean in round 2, malformed, truncated,
+hang) and the stub `tinysdd`, in unit tests and in the browser test. Not verified:
+
+- a real strong model: how well it follows the prompt and the result format, how long
+  a review takes, whether `--tools read,grep,find,ls` and `--no-skills` hold in a live Pi;
+- the whole loop against the real `tinysdd` CLI (the commands were tried by hand in
+  a scratch project; the loop itself never drove them);
+- a restart in the middle of `task review` or `worker start`: the loop reconciles
+  from the project state, tested with fakes only;
+- auto-accept against a real CLI (it cannot run today, see above);
+- loops across several projects at once under real load, and a project with a
+  very large diff (the brief given to the reviewer is cut at 64 KiB and the patch at 256 KiB; the bounds were
+  not tuned on real runs).
 
 ## Reaching it over a VPN
 
@@ -592,7 +761,11 @@ front:
   action. Whoever holds the access key can therefore approve, start a worker
   that makes model calls with the daemon's environment, and accept work in every
   registered project. The daemon never writes `.tinysdd/` itself; the CLI does,
-  and it can refuse.
+  and it can refuse. The one file it writes in a project is a review report,
+  `docs/reviews/<task>/round-<n>.md`, and only when the [review
+  loop](#the-adversarial-review-loop) or **Review this run** runs. With the loop
+  enabled it also runs `worker start --base-run` and `task review` (revision) by
+  itself, labelled as delegated by the configured operator.
 - **Session.** A successful login sets the cookie `tsui_session`: `HttpOnly`,
   `SameSite=Strict`, `Path=/`, and `Secure` only behind a trusted proxy that
   reports HTTPS. A session ends after 12 hours without a request or 7 days at
@@ -633,7 +806,7 @@ the change at once.
 | `GET /health` | no | Version, pid, CLI path and version. |
 | `POST /api/login` `{ "key" }`, `POST /api/logout`, `GET /api/session` | no | Session cookie. |
 | `GET /api/projects` | yes | Projects with availability and reason, task counts per status, `refreshedAt`. |
-| `GET /api/projects/:id` | yes | Snapshot: tasks, next action, launches, workers, usage, acceptance per feature, `refreshedAt`, `lastError`, `eventId`. |
+| `GET /api/projects/:id` | yes | Snapshot: tasks, next action, launches, workers, usage, acceptance per feature, the review loop's settings and state (`review`), `refreshedAt`, `lastError`, `eventId`. |
 | `GET /api/projects/:id/tasks/:taskId` | yes | The task plus the text of its brief, context manifest and checks manifest (256 KiB each, with a `truncated` flag). |
 | `GET /api/projects/:id/events` | yes | Server-sent events: `snapshot` with the names of the changed parts, a heartbeat comment every 20 seconds, replay from `Last-Event-ID` (or `?lastEventId=`), one `resync` event when that id is older than the 256-event buffer. |
 | `GET /api/projects/:id/runs/:runId` | yes | What the run folder retains: task, runner, provider, model, worker, limits, outcome, duration. |
@@ -650,6 +823,10 @@ the change at once.
 | `POST /api/projects/:id/launches/:launchId/stop` | yes | `worker stop`, waiting up to 15 seconds for the result. |
 | `POST /api/projects/:id/features/:feature/accept` `{ "by", "reason" }` | yes | `feature accept`. |
 | `GET /api/projects/:id/runs/:runId/stream` | yes | Server-sent events of a run: `run-event`, `problem`, `complete` and `gone`; heartbeat every 15 seconds; resumes from `Last-Event-ID`. |
+| `GET /api/projects/:id/tasks/:taskId/review-loop` | yes | The task's review loop: settings (and what keeps it from starting), the loop with its rounds in full (state, reviewer, counts, findings) and the text of each round's report (256 KiB each). |
+| `POST /api/projects/:id/tasks/:taskId/review-loop/stop` `{}` | yes | Stops the task's running loop and its reviewer; `REVIEW_NOT_FOUND` when none runs. |
+| `POST /api/projects/:id/tasks/:taskId/review-loop/start` `{ "runId" }` | yes | **Review this run**: one review by hand of a finished run; records nothing in TinySDD. |
+| `GET /api/projects/:id/tasks/:taskId/review-loop/rounds/:n/stream` | yes | Server-sent events of a running round's reviewer: `conversation` frames, `resync`, and `closed` when the round is not running or has ended. |
 | `GET /api/projects/:id/conversations`, `POST` (`{ "title"? }`) | yes | The project's conversations; start one. `POST` refuses with `CONTROLLER_NOT_CONFIGURED` or `CONTROLLER_SKILL_MISSING` before anything is created. |
 | `GET /api/projects/:id/conversations/:cid`, `DELETE` | yes | The conversation with its items, `working` and the stream position `seq`; delete it (stops the process, removes the index entry and the session file). |
 | `POST /api/projects/:id/conversations/:cid/messages` `{ "text" }`, `POST .../abort` | yes | Send a message (a prompt, or a steer while a turn runs; at most 16,000 characters); stop the turn. |

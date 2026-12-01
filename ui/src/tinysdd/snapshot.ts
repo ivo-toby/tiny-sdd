@@ -7,7 +7,7 @@ import { createTitleReader, type TitleReader } from './titles.js';
 import type { FeatureAcceptance, FeatureReport, Launch, NextAction, Task, UsageTotals, WorkerInfo } from './types.js';
 import type { ProjectWatcher, WatchEvent } from './watcher.js';
 
-export type SnapshotPart = 'tasks' | 'next' | 'launches' | 'usage' | 'error';
+export type SnapshotPart = 'tasks' | 'next' | 'launches' | 'usage' | 'reviews' | 'error';
 type RefreshGroup = 'tasks' | 'launches' | 'usage';
 
 export interface SnapshotError {

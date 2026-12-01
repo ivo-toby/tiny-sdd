@@ -2,7 +2,7 @@ import type { HarnessStartOptions } from './harness.js';
 
 export const CONTROLLER_TOOLS = 'read,bash,edit,write,grep,find,ls';
 
-/** The Pi command line: only the given skill, no extensions, MCP servers or prompt templates. */
+/** The Pi command line: only the given skill (none for the reviewer), no extensions, MCP servers or prompt templates. */
 export function piArguments(options: HarnessStartOptions): string[] {
   const { settings } = options;
   return [
@@ -19,10 +19,9 @@ export function piArguments(options: HarnessStartOptions): string[] {
     '--no-mcp',
     '--no-prompt-templates',
     '--no-skills',
-    '--skill',
-    settings.skillPath,
+    ...(settings.skillPath === undefined ? [] : ['--skill', settings.skillPath]),
     '--tools',
-    CONTROLLER_TOOLS,
+    options.tools ?? CONTROLLER_TOOLS,
     '--no-approve',
     '--append-system-prompt',
     options.promptFile,

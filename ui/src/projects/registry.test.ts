@@ -169,6 +169,21 @@ describe('registry file handling', () => {
     }
   });
 
+  it('reads a project\'s review and reviewer overrides, and refuses bad ones', () => {
+    const { dataDir } = setup();
+    mkdirSync(dataDir, { recursive: true });
+    const entry = (extra: string): string => `{"schemaVersion":1,"projects":[{"id":"a","path":"/a","name":"a","addedAt":"x"${extra}}]}`;
+    writeFileSync(registryPath(dataDir), entry(',"review":{"enabled":true,"threshold":"P1"},"reviewer":{"model":"m2"}'));
+    const loaded = loadRegistry(dataDir);
+    assert.ok(loaded.ok);
+    assert.deepEqual(loaded.value.projects[0]?.review, { enabled: true, threshold: 'P1', maxRounds: undefined, autoAccept: undefined, operator: undefined });
+    assert.deepEqual(loaded.value.projects[0].reviewer, { provider: undefined, model: 'm2', thinking: undefined });
+    for (const extra of [',"review":{"enabled":"yes"}', ',"review":{"threshold":"P9"}', ',"review":[]', ',"reviewer":{"piBin":"/bin/sh"}', ',"reviewer":{"model":"-x"}', ',"review":{"bogus":1}']) {
+      writeFileSync(registryPath(dataDir), entry(extra));
+      assert.equal(codeOf(loadRegistry(dataDir)), 'REGISTRY_INVALID', extra);
+    }
+  });
+
   it('treats a missing file as an empty registry', () => {
     const { dataDir } = setup();
     const loaded = loadRegistry(dataDir);

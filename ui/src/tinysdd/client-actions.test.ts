@@ -25,6 +25,7 @@ describe('client actions', () => {
     valueOf(await client.approveTask(PROJECT, { taskId: 'alpha', by: 'ivo', reason: REASON }));
     valueOf(await client.startWorker(PROJECT, { taskId: 'alpha' }));
     valueOf(await client.startWorker(PROJECT, { taskId: 'alpha', worker: 'qwen' }));
+    valueOf(await client.startWorker(PROJECT, { taskId: 'alpha', worker: 'qwen', baseRun: 'worker-2026-12-01T10-00-05-000Z-abcd1234' }));
     valueOf(await client.stopLaunch(PROJECT, { launchId: 'launch-11111111-1111-1111-1111-111111111111' }));
     valueOf(await client.applyRun(PROJECT, { taskId: 'alpha', runId: 'worker-2026-12-01T10-00-05-000Z-abcd1234', by: 'ivo' }));
     valueOf(await client.reviewTask(PROJECT, { taskId: 'alpha', verdict: 'accepted', evidence: 'docs/reviews/alpha.md', by: 'ivo' }));
@@ -35,6 +36,7 @@ describe('client actions', () => {
         ['task', 'approve', '--id=alpha', '--by=ivo', `--reason=${REASON}`],
         ['worker', 'start', '--task=alpha'],
         ['worker', 'start', '--task=alpha', '--worker=qwen'],
+        ['worker', 'start', '--task=alpha', '--worker=qwen', '--base-run=worker-2026-12-01T10-00-05-000Z-abcd1234'],
         ['worker', 'stop', '--id=launch-11111111-1111-1111-1111-111111111111', '--wait-ms=15000'],
         ['task', 'apply', '--id=alpha', '--run=worker-2026-12-01T10-00-05-000Z-abcd1234', '--by=ivo'],
         ['task', 'review', '--id=alpha', '--verdict=accepted', '--evidence=docs/reviews/alpha.md', '--by=ivo'],

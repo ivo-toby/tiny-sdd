@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute } from 'node:path';
 import { parseControllerConfig, type ControllerConfig } from './conversations/settings.js';
+import { parseReviewConfig, parseReviewerConfig, type ReviewConfig, type ReviewerConfig } from './review/settings.js';
 import type { Locations } from './paths.js';
 import { describeError, errnoCode, fail, isRecord, ok, type Result } from './result.js';
 
@@ -20,6 +21,10 @@ export interface Config {
   readonly projectRoots?: readonly string[];
   /** The controlling agent of the page's conversations. Without provider and model (here or per project) a conversation cannot start. */
   readonly controller?: ControllerConfig;
+  /** The strong model that reviews runs. There is no default model. */
+  readonly reviewer?: ReviewerConfig;
+  /** The review loop: off unless `enabled`. */
+  readonly review?: ReviewConfig;
 }
 
 export const DEFAULT_HOST = '127.0.0.1';
@@ -30,7 +35,7 @@ const ACCESS_KEY_BYTES = 32;
 const MIN_ACCESS_KEY_LENGTH = 32;
 const PRIVATE_FILE_MODE = 0o600;
 const PRIVATE_DIR_MODE = 0o700;
-const KNOWN_KEYS = new Set(['host', 'port', 'dataDir', 'accessKey', 'tinysddBin', 'trustProxy', 'allowedHosts', 'projectRoots', 'controller']);
+const KNOWN_KEYS = new Set(['host', 'port', 'dataDir', 'accessKey', 'tinysddBin', 'trustProxy', 'allowedHosts', 'projectRoots', 'controller', 'reviewer', 'review']);
 
 type Raw = Record<string, unknown>;
 
@@ -155,7 +160,23 @@ export function validateConfig(raw: unknown, file: string): Result<Config> {
   if (!controller.ok) {
     return controller;
   }
-  return ok({ ...required.value, ...optional.value, ...(controller.value === undefined ? {} : { controller: controller.value }) });
+  const reviewing = readReviewing(raw, file);
+  if (!reviewing.ok) {
+    return reviewing;
+  }
+  return ok({ ...required.value, ...optional.value, ...(controller.value === undefined ? {} : { controller: controller.value }), ...reviewing.value });
+}
+
+function readReviewing(raw: Raw, file: string): Result<Pick<Config, 'reviewer' | 'review'>> {
+  const reviewer = check(parseReviewerConfig(raw['reviewer']), file);
+  const review = check(parseReviewConfig(raw['review']), file);
+  if (!reviewer.ok) {
+    return reviewer;
+  }
+  if (!review.ok) {
+    return review;
+  }
+  return ok({ ...(reviewer.value === undefined ? {} : { reviewer: reviewer.value }), ...(review.value === undefined ? {} : { review: review.value }) });
 }
 
 function applyOverrides(config: Config, locations: Locations): Config {

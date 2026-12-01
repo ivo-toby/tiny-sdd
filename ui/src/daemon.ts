@@ -15,6 +15,8 @@ import {
   type PidState,
 } from './pidfile.js';
 import { describeError, fail, ok, type Result } from './result.js';
+import type { ReviewEngine } from './review/engine.js';
+import { createReviewService } from './review/wiring.js';
 import { createProjectHub, type ProjectHub } from './projects/hub.js';
 import { closeServer, createServer, listen, type ServerOptions } from './server.js';
 import { connectHost, isRecordedDaemon } from './daemon-verify.js';
@@ -91,9 +93,10 @@ function waitForSignal(): Promise<void> {
 
 const STATIC_ROOT = fileURLToPath(new URL('./web/', import.meta.url));
 const PROMPT_FILE = fileURLToPath(new URL('./conversations/controller-prompt.md', import.meta.url));
+const REVIEW_PROMPT_FILE = fileURLToPath(new URL('./review/reviewer-prompt.md', import.meta.url));
 const ENTRY_FILE = fileURLToPath(new URL('./bin.js', import.meta.url));
 
-function serverOptions(prepared: Prepared, version: string, services: { readonly hub: ProjectHub; readonly conversations: ConversationManager }, announce: (line: string) => void): ServerOptions {
+function serverOptions(prepared: Prepared, version: string, services: { readonly hub: ProjectHub; readonly conversations: ConversationManager; readonly review: ReviewEngine }, announce: (line: string) => void): ServerOptions {
   const { config, tinysdd } = prepared;
   return {
     version,
@@ -107,6 +110,7 @@ function serverOptions(prepared: Prepared, version: string, services: { readonly
     projectRoots: effectiveProjectRoots(config),
     staticRoot: STATIC_ROOT,
     conversations: services.conversations,
+    review: services.review,
     onError: announce,
   };
 }
@@ -120,9 +124,11 @@ export async function runForeground(
   const { config, tinysdd, pidFile } = prepared;
   const hub = await createProjectHub({ dataDir: config.dataDir, binaryPath: tinysdd.path, announce });
   const conversations = createConversationManager({ dataDir: config.dataDir, controller: config.controller, promptFile: PROMPT_FILE });
-  const server = createServer(serverOptions(prepared, version, { hub, conversations }, announce));
+  const review = createReviewService({ hub, dataDir: config.dataDir, binaryPath: tinysdd.path, reviewer: config.reviewer, review: config.review, promptFile: REVIEW_PROMPT_FILE, announce });
+  const server = createServer(serverOptions(prepared, version, { hub, conversations, review }, announce));
   const listening = await listen(server, config.host, config.port);
   if (!listening.ok) {
+    await review.close();
     await conversations.close();
     await hub.close();
     return listening;
@@ -138,6 +144,7 @@ export async function runForeground(
   const acquired = acquirePidFile(pidFile, info);
   if (!acquired.ok) {
     await closeServer(server);
+    await review.close();
     await conversations.close();
     await hub.close();
     return acquired;
@@ -147,10 +154,12 @@ export async function runForeground(
   };
   process.once('exit', releaseOnExit);
   // Registered before announcing, so a signal sent right after the line is read is handled.
+  review.start();
   const signalled = waitForSignal();
   announce(`tiny-sdd-ui ${version} listening on http://${config.host}:${String(info.port)} (pid ${String(process.pid)})`);
   await signalled;
   // Streams end first, so closing the server does not wait for them; then every agent process is stopped.
+  await review.close();
   await conversations.close();
   await closeServer(server);
   await hub.close();

@@ -1,8 +1,10 @@
 import type { Launch, Task } from '../../src/api/contract.js';
 import { shellQuote } from './format.js';
+import { isLoopActive, loopOf } from './review-model.js';
+import { loopItem } from './review-turn.js';
 import { activeLaunchOf, appliableLaunchOf, firstDifference, isRetired, launchesOf, type ProjectView } from './model.js';
 
-export type TurnKind = 'approve' | 'reapprove' | 'apply' | 'review' | 'stale' | 'start' | 'accept-feature' | 'blocked';
+export type TurnKind = 'approve' | 'reapprove' | 'review-clean' | 'review-limit' | 'review-failed' | 'apply' | 'review' | 'stale' | 'start' | 'accept-feature' | 'blocked';
 
 export interface TurnItem {
   /** Stable across refreshes while the item stays the same. */
@@ -19,10 +21,10 @@ export interface TurnItem {
 }
 
 /** Shown first to last. */
-const KIND_ORDER: readonly TurnKind[] = ['approve', 'reapprove', 'apply', 'review', 'stale', 'start', 'accept-feature', 'blocked'];
+const KIND_ORDER: readonly TurnKind[] = ['approve', 'reapprove', 'review-clean', 'review-limit', 'review-failed', 'apply', 'review', 'stale', 'start', 'accept-feature', 'blocked'];
 
 /** Kinds where the task itself waits for the operator, as opposed to a hint about what to do next. */
-const WAITING_KINDS: readonly TurnKind[] = ['approve', 'reapprove', 'apply', 'review', 'stale'];
+const WAITING_KINDS: readonly TurnKind[] = ['approve', 'reapprove', 'review-clean', 'review-limit', 'review-failed', 'apply', 'review', 'stale'];
 
 export function isWaitingKind(kind: TurnKind): boolean {
   return WAITING_KINDS.includes(kind);
@@ -138,6 +140,16 @@ function readyTaskItem(view: ProjectView, task: Task): TurnItem | undefined {
   return view.next?.action === 'ready' && view.next.taskId === task.id ? startItem(view, task) : undefined;
 }
 
+/** A working loop owns the task: it asks nothing of the operator until it ends. */
+function readyOrLoopItem(view: ProjectView, task: Task): TurnItem | undefined {
+  const loop = loopOf(view, task.id);
+  if (loop !== undefined && isLoopActive(loop)) {
+    return undefined;
+  }
+  const base = readyTaskItem(view, task);
+  return loopItem(view, task, base, tinysdd(view, 'status')) ?? base;
+}
+
 function taskItem(view: ProjectView, task: Task): TurnItem | undefined {
   if (isRetired(task) || activeLaunchOf(view, task.id) !== undefined) {
     return undefined;
@@ -152,7 +164,7 @@ function taskItem(view: ProjectView, task: Task): TurnItem | undefined {
     case 'blocked':
       return blockedItem(view, task);
     case 'ready':
-      return readyTaskItem(view, task);
+      return readyOrLoopItem(view, task);
     default:
       return undefined;
   }

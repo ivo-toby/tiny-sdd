@@ -3,6 +3,7 @@ import { request, type IncomingHttpHeaders, type Server } from 'node:http';
 import { join } from 'node:path';
 import { isRecord } from '../result.js';
 import { makeProjectDir } from '../projects/fixtures.js';
+import type { ReviewEngine } from '../review/engine.js';
 import { createProjectHub, type HubOptions, type ProjectHub } from '../projects/hub.js';
 import { registryPath, writeFileAtomic } from '../projects/registry.js';
 import { closeServer, createServer, listen, type ServerOptions } from '../server.js';
@@ -21,6 +22,8 @@ export interface HarnessOptions {
   readonly hub?: Partial<HubOptions>;
   /** Absolute path of a `next` fixture; default is the recorded one. */
   readonly next?: string;
+  /** Builds the review loop from the harness's hub, data directory and stub; started with the harness, closed with it. */
+  readonly review?: (context: { readonly hub: ProjectHub; readonly dataDir: string; readonly stub: Stub; readonly root: string }) => ReviewEngine;
 }
 
 export interface Harness {
@@ -93,6 +96,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const announced: string[] = [];
   const errors: string[] = [];
   const { hub, dataDir, paths } = await startHub(root, stub, options, announced);
+  const review = options.review?.({ hub, dataDir, stub, root });
+  review?.start();
   const server: Server = createServer({
     version: '0.0.0-test',
     tinysdd: { version: '0.0.0-test', path: stub.path },
@@ -105,6 +110,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     projectRoots: [root],
     staticRoot: join(root, 'web'),
     onError: (line) => errors.push(line),
+    ...(review === undefined ? {} : { review }),
     ...options.server,
   });
   const listening = await listen(server, '127.0.0.1', 0);
@@ -122,6 +128,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     errors,
     projectPath: (name) => paths[name] ?? '',
     async close() {
+      await review?.close();
       await closeServer(server);
       await hub.close();
     },

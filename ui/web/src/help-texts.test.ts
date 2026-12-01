@@ -6,7 +6,7 @@ import { RUNNING_PILL, statusPill } from './rows.js';
 
 const STATUSES = ['pending_approval', 'stale_approval', 'ready', 'blocked', 'accepted', 'stale', 'closed', 'superseded'];
 const ACTIONS: readonly ActionName[] = ['approve', 'start', 'stop', 'apply', 'review', 'accept-feature'];
-const TERMS = ['your-turn', 'run', 'worker', 'checks', 'allowed', 'protected', 'dependencies', 'brief', 'statuses'] as const;
+const TERMS = ['your-turn', 'run', 'worker', 'checks', 'allowed', 'protected', 'dependencies', 'brief', 'statuses', 'review-loop', 'review-classes', 'review-threshold'] as const;
 
 describe('help texts', () => {
   it('explain every status pill the page can show', () => {

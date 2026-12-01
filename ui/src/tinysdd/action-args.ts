@@ -19,6 +19,8 @@ export interface StartRequest {
   readonly taskId: string;
   /** Without one the CLI picks the task's worker or the default worker. */
   readonly worker?: string;
+  /** The run this one builds on: a revision continues from its retained candidate. */
+  readonly baseRun?: string;
 }
 
 export interface StopRequest {
@@ -50,7 +52,7 @@ export function approveArgs(request: ApproveRequest): string[] {
 }
 
 export function startArgs(request: StartRequest): string[] {
-  return ['worker', 'start', `--task=${request.taskId}`, ...(request.worker === undefined ? [] : [`--worker=${request.worker}`])];
+  return ['worker', 'start', `--task=${request.taskId}`, ...(request.worker === undefined ? [] : [`--worker=${request.worker}`]), ...(request.baseRun === undefined ? [] : [`--base-run=${request.baseRun}`])];
 }
 
 export function stopArgs(request: StopRequest): string[] {

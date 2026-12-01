@@ -1,7 +1,9 @@
 import type { ServerResponse } from 'node:http';
 import type { HubProject, ProjectHub } from '../projects/hub.js';
 import type { Task } from '../tinysdd/types.js';
-import type { ProjectListData, ProjectSnapshotData, ProjectSummary, TaskDetailData, TaskFileView } from './contract.js';
+import type { ReviewEngine } from '../review/engine.js';
+import type { ProjectSnapshotWithReview } from './review-contract.js';
+import type { ProjectListData, ProjectSummary, TaskDetailData, TaskFileView } from './contract.js';
 import { readTaskFile } from './task-files.js';
 import { sendData, sendError, sendFailure } from './respond.js';
 import type { Handler } from './router.js';
@@ -46,12 +48,12 @@ export function listHandler(hub: ProjectHub): Handler {
   };
 }
 
-export function snapshotHandler(hub: ProjectHub): Handler {
+export function snapshotHandler(hub: ProjectHub, review: ReviewEngine): Handler {
   return ({ response, params }) => {
     const project = availableProject(hub, params['id'], response);
     if (project !== undefined) {
       const { id, name, path } = project.ref;
-      const data: ProjectSnapshotData = { id, name, path, ...project.state.snapshot(), eventId: project.events.latestId() };
+      const data: ProjectSnapshotWithReview = { id, name, path, ...project.state.snapshot(), eventId: project.events.latestId(), review: review.snapshotData(id) ?? null };
       sendData(response, data);
     }
   };
