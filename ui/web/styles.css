@@ -1372,6 +1372,8 @@ a.button {
   display: grid;
   gap: 8px;
   padding: 12px;
+}
+
 /* Conversations with the controlling agent. Amber stays reserved for "you must act", so none is used here. */
 
 .conv-intro {
@@ -1688,4 +1690,400 @@ a.button {
 
 .conv-action-error {
   margin: 0;
+}
+
+/* Changes (diff) view */
+
+.main-area:has(> .changes) {
+  max-width: 1680px;
+}
+
+.changes {
+  min-width: 0;
+}
+
+.run-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.run-tab {
+  padding: 2px 14px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+a.run-tab:hover {
+  background: var(--bg);
+}
+
+.run-tab[aria-current="page"] {
+  color: var(--surface);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.diff-facts {
+  margin-bottom: 8px;
+}
+
+.diff-totals {
+  color: var(--ink);
+}
+
+.diff-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.diff-switch {
+  display: inline-flex;
+}
+
+.diff-choice {
+  border-radius: 0;
+}
+
+.diff-choice:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.diff-choice:last-child {
+  border-radius: 0 4px 4px 0;
+  margin-left: -1px;
+}
+
+.button.diff-choice[aria-pressed="true"] {
+  color: var(--surface);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.diff-keys {
+  font-size: 12px;
+}
+
+.diff-layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 300px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.diff-nav {
+  position: sticky;
+  top: calc(var(--topbar-h) + 8px);
+  max-height: calc(100vh - var(--topbar-h) - 24px);
+  padding: 8px;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.diff-nav-title {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.diff-nav-group {
+  margin: 8px 0 2px;
+  font-size: 12px;
+}
+
+.diff-nav-list {
+  padding: 0;
+  list-style: none;
+}
+
+.diff-nav-link {
+  display: block;
+  padding: 3px 6px;
+  color: var(--ink);
+  border-left: 3px solid transparent;
+  border-radius: 3px;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.diff-nav-link:hover {
+  background: var(--selected);
+}
+
+.diff-nav-link[aria-current="location"] {
+  background: var(--selected);
+  border-left-color: var(--accent);
+}
+
+.diff-nav-meta {
+  display: block;
+  color: var(--muted);
+}
+
+.diff-nav-flag {
+  color: var(--bad);
+}
+
+.diff-files {
+  min-width: 0;
+}
+
+.diff-group-head {
+  margin: 16px 0 8px;
+}
+
+.diff-group-head:first-child {
+  margin-top: 0;
+}
+
+.diff-file {
+  min-width: 0;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.diff-file-outside {
+  border-color: var(--bad);
+}
+
+.diff-file-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 400;
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
+}
+
+.diff-file-head:focus-visible {
+  outline-offset: -2px;
+}
+
+.diff-file-name {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.diff-path {
+  font-weight: 600;
+}
+
+.diff-tag {
+  margin-left: 0;
+}
+
+.diff-tag-bad {
+  color: var(--bad);
+  background: var(--bad-bg);
+  border-color: var(--bad);
+}
+
+.diff-plus {
+  color: var(--ok);
+}
+
+.diff-minus {
+  color: var(--bad);
+}
+
+.diff-file-body {
+  border-top: 1px solid var(--line);
+}
+
+.diff-message {
+  padding: 8px 12px;
+  color: var(--muted);
+}
+
+.diff-scroll {
+  overflow-x: auto;
+}
+
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.diff-col-no {
+  width: 3.6em;
+}
+
+.diff-col-mark {
+  width: 1.8em;
+}
+
+.diff-no {
+  padding: 0 6px;
+  color: var(--muted);
+  text-align: right;
+  vertical-align: top;
+  user-select: none;
+}
+
+.diff-mark {
+  text-align: center;
+  vertical-align: top;
+  user-select: none;
+}
+
+.diff-text {
+  padding: 0 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  tab-size: 4;
+  vertical-align: top;
+}
+
+.diff-sign {
+  display: inline-block;
+  width: 1.4em;
+  user-select: none;
+}
+
+.diff-add {
+  background: var(--ok-bg);
+}
+
+.diff-del {
+  background: var(--bad-bg);
+}
+
+.diff-add .diff-mark,
+.diff-add .diff-sign {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.diff-del .diff-mark,
+.diff-del .diff-sign {
+  color: var(--bad);
+  font-weight: 700;
+}
+
+.diff-empty {
+  background: var(--bg);
+}
+
+.diff-split .diff-no + .diff-text,
+.diff-split .diff-text + .diff-no {
+  border-left: 1px solid var(--line);
+}
+
+.diff-eof {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: italic;
+}
+
+.diff-hunk-head {
+  background: var(--selected);
+  color: var(--muted);
+  font-size: 12px;
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
+}
+
+.diff-hunk-text {
+  padding: 2px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-hunk-head:focus-visible {
+  outline-offset: -2px;
+}
+
+.diff-gap td {
+  padding: 3px 8px;
+  background: var(--bg);
+  font-family: var(--font-body);
+  text-align: center;
+}
+
+.diff-gap-error {
+  color: var(--bad);
+}
+
+.diff-note td {
+  padding: 4px 8px 4px 12px;
+  background: var(--surface);
+  font-family: var(--font-body);
+  white-space: normal;
+}
+
+.diff-note-box {
+  padding: 4px 8px;
+  border-left: 3px solid var(--turn);
+  background: var(--turn-bg);
+}
+
+.diff-loose {
+  padding: 8px 12px;
+}
+
+.diff-loose-item {
+  margin-top: 4px;
+}
+
+.feature-changes {
+  margin-bottom: 16px;
+}
+
+.feature-changes-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+a.button.small[href] {
+  text-decoration: none;
+}
+
+@media (max-width: 1099px) {
+  .diff-layout-switch {
+    display: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .diff-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .diff-nav {
+    position: static;
+    max-height: 220px;
+  }
+
+  .diff-keys {
+    display: none;
+  }
+
+  .diff-col-no {
+    width: 2.8em;
+  }
+
+  .diff-no {
+    padding: 0 3px;
+  }
 }

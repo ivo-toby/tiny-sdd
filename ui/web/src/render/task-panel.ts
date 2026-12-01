@@ -12,6 +12,7 @@ import { detailKey, type State } from '../store.js';
 import { turnItems } from '../turn.js';
 import { actionControl, noticeNodes } from './action-control.js';
 import { breadcrumbNav, crumbsOf } from './breadcrumb.js';
+import { changesSection } from './diff-entries.js';
 import { briefNodes } from './task-files.js';
 import { approvalSection, checksSection, closureSection, dependenciesSection, pathsSection, reviewSection, runsSection } from './task-sections.js';
 
@@ -194,6 +195,7 @@ class Panel implements TaskPanel {
       checksSection(files?.checks ?? null),
       approvalSection(task),
       runsSection(route.projectId, task, launchesOf(snapshot, task.id), snapshot),
+      changesSection(route.projectId, task),
       reviewSection(task),
       closureSection(route.projectId, task),
     ].filter((node) => node !== null);

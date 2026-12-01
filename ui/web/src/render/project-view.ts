@@ -7,6 +7,7 @@ import { repairPath } from '../routes.js';
 import { Region } from '../region.js';
 import type { State } from '../store.js';
 import { createConversationsSection } from './conversations-section.js';
+import { featureChangesNodes } from './diff-entries.js';
 import { createTaskPanel } from './task-panel.js';
 import { updateOverview, type OverviewRegions } from './overview.js';
 
@@ -53,9 +54,10 @@ export function createProjectView(actions: ProjectViewActions): ProjectView {
     usage: new Region(el('div', { class: 'usage' })),
   };
   const notice = new Region(el('div', { class: 'notice' }));
+  const featureChanges = new Region(el('div', { class: 'feature-changes-wrap' }));
   const heading = el('h1', { class: 'page-title' });
   const path = el('p', { class: 'project-path' });
-  const content = el('div', { class: 'content' }, createFirstVisitHint(), el('div', { class: 'stage-wrap' }, regions.stage.root), titled('turn-title', 'Your turn', regions.turn, 'your-turn'), titled('tasks-title', 'Tasks', regions.tasks), titled('usage-title', 'Usage', regions.usage));
+  const content = el('div', { class: 'content' }, createFirstVisitHint(), el('div', { class: 'stage-wrap' }, regions.stage.root), featureChanges.root, titled('turn-title', 'Your turn', regions.turn, 'your-turn'), titled('tasks-title', 'Tasks', regions.tasks), titled('usage-title', 'Usage', regions.usage));
   const main = el('div', { class: 'main' }, el('header', { class: 'project-head' }, heading, path), notice.root, content);
   const panel = createTaskPanel({ close: actions.closeTask }, main);
   const conversations = createConversationsSection();
@@ -75,6 +77,7 @@ export function createProjectView(actions: ProjectViewActions): ProjectView {
       notice.set(snapshot === null ? [state.snapshotError, state.projects] : null, () => (snapshot === null ? problemNodes(state, route.projectId) : []));
       if (snapshot !== null) {
         updateOverview(regions, snapshot, route.name === 'task' ? route.taskId : null);
+        featureChanges.set(snapshot.tasks.map((task) => [task.feature, task.applied?.runId, task.review?.appliedFromRun?.runId, task.review?.verdict]), () => featureChangesNodes(snapshot));
       }
       conversations.update(state);
       panel.update(state);

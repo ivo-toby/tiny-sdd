@@ -5,6 +5,7 @@ import { actionControl } from './action-control.js';
 import { el, elapsedEl, mono, muted, pillEl } from '../dom.js';
 import { formatElapsed, formatTimestamp } from '../format.js';
 import { projectPath, taskPath } from '../routes.js';
+import { runTabs } from './diff-head.js';
 import { runStatus, tokenLine, usedOfLimit, type RunStatus } from '../run-rows.js';
 import type { RunState, State } from '../store.js';
 
@@ -90,6 +91,7 @@ export function headerNodes(state: State, run: RunState, projectId: string, runI
   const status = runStatus({ info: run.info, complete: run.complete, launchState: launchOf(state, runId)?.state ?? null });
   return [
     backLink(projectId, facts.taskId),
+    runTabs(projectId, runId, 'events'),
     el('h1', { class: 'run-title' }, mono(runId, 'run-id'), el('span', { class: 'run-status' }, ...statusNodes(status))),
     el('p', { class: 'run-who' }, ...whoNodes(projectId, facts, run.info)),
     ...[launchProblem(launchOf(state, runId)), stopControl(projectId, launchOf(state, runId))].filter((node) => node !== null),

@@ -1,9 +1,13 @@
+import type { DiffSubject } from './diff/paths.js';
+import { parseChangesRoute } from './diff/paths.js';
+
 export type Route =
   | { readonly name: 'projects' }
   | { readonly name: 'project'; readonly projectId: string }
   | { readonly name: 'task'; readonly projectId: string; readonly taskId: string }
   | { readonly name: 'run'; readonly projectId: string; readonly runId: string }
   | { readonly name: 'conversation'; readonly projectId: string; readonly conversationId: string }
+  | { readonly name: 'changes'; readonly projectId: string; readonly subject: DiffSubject }
   | { readonly name: 'add' }
   | { readonly name: 'repair'; readonly projectId: string }
   | { readonly name: 'not-found' };
@@ -21,6 +25,10 @@ const REPAIR_PARTS = 3;
 const NOT_FOUND: Route = { name: 'not-found' };
 
 function parseProjectRoute(projectId: string, rest: readonly (string | undefined)[]): Route {
+  const changes = parseChangesRoute(projectId, rest);
+  if (changes !== undefined) {
+    return changes;
+  }
   const [marker, taskId, ...extra] = rest;
   if (rest.length === 0) {
     return { name: 'project', projectId };
@@ -40,7 +48,7 @@ function parseProjectRoute(projectId: string, rest: readonly (string | undefined
   return marker === 'r' ? { name: 'run', projectId, runId: taskId } : NOT_FOUND;
 }
 
-/** `/`, `/add`, `/p/:projectId`, `/p/:projectId/repair`, `/p/:projectId/t/:taskId`, `/p/:projectId/r/:runId`, `/p/:projectId/c/:conversationId`. */
+/** `/`, `/add`, `/p/:projectId`, `/p/:projectId/repair`, `/p/:projectId/t/:taskId`, `/p/:projectId/r/:runId`, `/p/:projectId/c/:conversationId`, and `/p/:projectId/(r|t|f)/:id/changes`. */
 export function parseRoute(pathname: string): Route {
   const parts = pathname.split('/').filter((part) => part !== '').map(decode);
   const [first, projectId, ...rest] = parts;

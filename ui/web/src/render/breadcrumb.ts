@@ -1,5 +1,6 @@
 import { el, mono } from '../dom.js';
-import { projectPath, taskPath } from '../routes.js';
+import { changes } from '../diff/store.js';
+import { projectPath, runPath, taskPath } from '../routes.js';
 import type { State } from '../store.js';
 import { launchOf } from './run-header.js';
 
@@ -23,6 +24,21 @@ function runCrumbs(state: State, projectId: string, runId: string): Crumb[] {
   return [PROJECTS, { text: projectName(state, projectId), href: projectPath(projectId) }, ...task, { text: runId, href: null, code: true }];
 }
 
+function changesCrumbs(state: State, route: Extract<State['route'], { name: 'changes' }>): Crumb[] {
+  const { projectId, subject } = route;
+  const project: Crumb = { text: projectName(state, projectId), href: projectPath(projectId) };
+  const here: Crumb = { text: 'Changes', href: null };
+  if (subject.kind === 'feature') {
+    return [PROJECTS, project, { text: `Feature ${subject.id}`, href: projectPath(projectId) }, here];
+  }
+  if (subject.kind === 'task') {
+    return [PROJECTS, project, { text: subject.id, href: taskPath(projectId, subject.id), code: true }, here];
+  }
+  const taskId = changes.run?.taskId ?? launchOf(state, subject.id)?.task ?? null;
+  const task: Crumb[] = taskId === null ? [] : [{ text: taskId, href: taskPath(projectId, taskId), code: true }];
+  return [PROJECTS, project, ...task, { text: subject.id, href: runPath(projectId, subject.id), code: true }, here];
+}
+
 /** Where the operator is, from the project list down; every part but the last is a link. */
 export function crumbsOf(state: State): Crumb[] {
   const { route } = state;
@@ -31,6 +47,8 @@ export function crumbsOf(state: State): Crumb[] {
       return [PROJECTS, { text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: route.taskId, href: null, code: true }];
     case 'run':
       return runCrumbs(state, route.projectId, route.runId);
+    case 'changes':
+      return changesCrumbs(state, route);
     case 'add':
       return [PROJECTS, { text: 'Add project', href: null }];
     case 'repair':

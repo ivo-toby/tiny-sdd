@@ -474,6 +474,62 @@ real Pi does that the fake cannot show, for example how it behaves at its contex
 limit, how long an orderly shutdown takes with a tool running, and whether
 `--no-skills --skill` keeps out every other skill, needs a live run.
 
+## Changes (diff view)
+
+Every run, task and feature has a **Changes** page. Entry points: "Changes"
+next to "Events" in the run view, "Changes of the whole task" in the task
+panel, and "Changes by feature" in the overview. The pages are
+`/p/:id/r/:run/changes`, `/p/:id/t/:task/changes` and `/p/:id/f/:feature/changes`;
+the scope (`#scope=run|task`) and the file (`#file=path`, `&task=` for a
+feature) are in the fragment, so a link to a file can be shared.
+
+What each one shows, and where it comes from. The CLI has no command that
+returns a patch or a list of changed files, so the daemon reads the retained
+files of the run directly, under the same containment rules as task files
+(real folder under the project's `.tinysdd/runs/`, no `..`, no symlink out,
+read only). No `git` is run.
+
+- **Run:** the run's `patch.diff`, parsed by the daemon's own linear-time
+  parser. For a revision (`--base-run`) the patch is the change against the
+  candidate of the run it builds on, and the page says which run that is. A
+  run whose patch was dropped (over 32 MiB) falls back to the snapshots.
+- **Task, whole task:** the first run's `workspace-before` against the last
+  run's `workspace-after`, computed from the retained workspaces and checked
+  against `before-snapshot.json` / `after-snapshot.json` (sha256). The chain
+  is found by following `baseRun` in `result.json`. If a workspace of the
+  chain is gone the page says so instead of guessing. For a revision run the
+  switch "This run / Whole task" chooses between the two.
+- **Feature:** the union over the feature's tasks that have an applied or
+  accepted run, grouped by task. Tasks without such a run are named as
+  skipped; paths changed by more than one task are named.
+
+Each file shows added/removed counts, its status, a mark in words when it is
+outside the task's allowed files (from the run's `packet.json`; with no packet
+the page says the paths were not checked), and its hunks. Unified is the
+default, side by side is a toggle on screens of 1100 px and wider. Unchanged
+stretches are collapsed and can be shown (the daemon returns up to 100 lines at
+a time from the retained file). Keys: `]` / `[` next and previous file, `n` / `p`
+next and previous hunk.
+
+Limits (in `src/diff/limits.ts`): 300 files, 4000 changed lines and 256 KiB
+per file, 20000 lines per page. A file over a limit is named with its counts
+and marked "too large to show"; files over the page budget are named the same
+way; further files are counted as "not listed". Binary files are named only.
+
+**Annotations hook.** `setDiffAnnotations(notes)` in
+`web/src/diff/controller.ts` takes `{file, line, label, text}[]`; each note is
+drawn as text under the new-side line `line` of `file`, and notes whose line is
+not shown are listed under the file. Nothing in the page calls it yet.
+
+Not verified: the page was tried in Chromium only; a `patch.diff` from a git
+other than the one the CLI used (the parser follows git's unified format and
+is tested against real `git diff --no-index` output); snapshot-derived diffs
+show a rename as delete plus add, have no counts for files over 256 KiB, and
+cannot know the length of the last unchanged stretch until it is read; no
+intraline highlighting; a carriage return at the end of a CRLF line is not
+shown; the whole-task diff needs the retained workspaces of every run in the
+chain.
+
 ## Reaching it over a VPN
 
 The default is `127.0.0.1`: only the machine itself can connect. To reach the
@@ -597,6 +653,7 @@ the change at once.
 | `GET /api/projects/:id/conversations`, `POST` (`{ "title"? }`) | yes | The project's conversations; start one. `POST` refuses with `CONTROLLER_NOT_CONFIGURED` or `CONTROLLER_SKILL_MISSING` before anything is created. |
 | `GET /api/projects/:id/conversations/:cid`, `DELETE` | yes | The conversation with its items, `working` and the stream position `seq`; delete it (stops the process, removes the index entry and the session file). |
 | `POST /api/projects/:id/conversations/:cid/messages` `{ "text" }`, `POST .../abort` | yes | Send a message (a prompt, or a steer while a turn runs; at most 16,000 characters); stop the turn. |
+| `GET /api/projects/:id/runs/:run/diff?scope=run\|task`, `.../runs/:run/lines?path&from&count`, `.../tasks/:task/diff?scope`, `.../features/:feature/diff` | yes | The diffs described under Changes; session, Host and Origin guarded. |
 | `GET /api/projects/:id/conversations/:cid/stream?after=N` | yes | Server-sent events `conversation` (a numbered frame), `resync` (read the conversation again) and `closed`; replays what follows `after` or `Last-Event-ID`, or the running turn without either. |
 
 The daemon keeps each project's snapshot current by watching the project's

@@ -3,6 +3,7 @@ import type { Failure } from './api.js';
 import { actionState } from './action-state.js';
 import { coalesced } from './coalesce.js';
 import { leaveConversations, syncConversations } from './conversation-controller.js';
+import { syncChanges } from './diff/controller.js';
 import { openStream, type Stream } from './events.js';
 import { enterRun, leaveRun } from './run-controller.js';
 import { parseRoute, projectPath, type Route } from './routes.js';
@@ -177,6 +178,7 @@ export function applyRoute(route: Route): void {
     state.connection = 'idle';
   }
   syncConversations(route, { authLost, navigate });
+  syncChanges(route, { authLost });
   notify();
 }
 

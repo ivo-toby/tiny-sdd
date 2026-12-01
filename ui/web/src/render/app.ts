@@ -7,6 +7,7 @@ import { noticeNodes } from './action-control.js';
 import { breadcrumbNav, crumbsOf } from './breadcrumb.js';
 import { createAddView } from './add-view.js';
 import { createConversationView } from './conversation-view.js';
+import { createChangesView } from './diff-view.js';
 import { loginView, type SignIn } from './login.js';
 import { createProjectsView } from './projects.js';
 import { createProjectView } from './project-view.js';
@@ -23,7 +24,7 @@ export interface App {
   update(state: State): void;
 }
 
-type ViewName = 'loading' | 'login' | 'projects' | 'add' | 'project' | 'run' | 'conversation' | 'not-found';
+type ViewName = 'loading' | 'login' | 'projects' | 'add' | 'project' | 'run' | 'conversation' | 'changes' | 'not-found';
 
 function notFound(): HTMLElement {
   return el('section', { class: 'page-section' }, el('h1', {}, 'Not found'), el('p', { class: 'muted' }, 'This address is not a page of tiny-sdd-ui. ', el('a', { href: '/' }, 'Go to the project list'), '.'));
@@ -63,8 +64,9 @@ export function mountApp(root: HTMLElement, actions: AppActions): App {
   const add = createAddView({ navigate: actions.navigate });
   const run = createRunView({ reconnect: actions.reconnectRun });
   const conversation = createConversationView();
+  const changes = createChangesView();
   const login = loginView(actions.signIn);
-  const views: Readonly<Record<ViewName, HTMLElement>> = { loading: el('p', { class: 'muted pad' }, 'Loading…'), login, projects: projects.root, add: add.root, project: project.root, run: run.root, conversation: conversation.root, 'not-found': notFound() };
+  const views: Readonly<Record<ViewName, HTMLElement>> = { loading: el('p', { class: 'muted pad' }, 'Loading…'), login, projects: projects.root, add: add.root, project: project.root, run: run.root, conversation: conversation.root, changes: changes.root, 'not-found': notFound() };
   let shown: ViewName | undefined;
   root.append(el('a', { class: 'skip-link', href: '#main' }, 'Skip to content'), topbar.root, banner, notice.root, crumbs.root, main);
   return {
@@ -86,6 +88,7 @@ banner.replaceChildren(...bannerNodes(state));
       project.update(state);
       run.update(state);
       conversation.update(state);
+      changes.update(state);
     },
   };
 }
