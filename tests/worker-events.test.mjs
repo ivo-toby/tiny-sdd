@@ -185,6 +185,16 @@ async function invoke(...args) {
   }
 }
 
+test('CLI: worker events of a run that ended with tool_limit still succeeds', () => withProject(async (project) => {
+  await makeRun(project, PI_RUN, { stdout: `${piLines.join('\n')}\n`, adapter: 'pi', result: { outcome: 'tool_limit' } });
+  const result = await invoke('--json', '--project', project, 'worker', 'events', '--run', PI_RUN);
+  assert.equal(result.status, 0);
+  const parsed = JSON.parse(result.stdout);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.data.outcome, 'tool_limit');
+  assert.equal(parsed.data.events.length, 9);
+}));
+
 test('CLI: worker events in JSON and human mode, and its argument errors', () => withProject(async (project) => {
   await makeRun(project, PI_RUN, { stdout: `${piLines.join('\n')}\n`, adapter: 'pi', result: { outcome: 'completed' } });
   const json = await invoke('--json', '--project', project, 'worker', 'events', '--run', PI_RUN, '--after', '5', '--limit', '2');

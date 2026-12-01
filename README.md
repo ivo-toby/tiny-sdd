@@ -322,9 +322,8 @@ does not complete and `workerTiers` lists a stronger worker, the result suggests
 that command; the controller never starts it itself.
 `stop` preserves evidence and finalizes a stopped run; it is Linux-only.
 `events` reads the normalized events of one run, also while it runs, and changes
-nothing. For a run whose outcome is not `completed` it exits 1 with
-`WORKER_FAILED`, and the events are still in `data`; see the
-[quickstart](docs/quickstart.md).
+nothing. It exits 0 whatever the run's outcome; the outcome is in `data.outcome`.
+See the [quickstart](docs/quickstart.md).
 
 ### Benchmarks and qualification
 

@@ -355,10 +355,6 @@ Only what was not verified is listed here.
   requested (and before that task's next launch). It is a heuristic: if the
   match is wrong or the run folder is not there yet, "follow" is missing or
   points at the wrong run.
-- `tinysdd worker events` exits 1 with a `WORKER_FAILED` error for a run whose
-  outcome is not `completed` (for example `tool_limit` or `timeout`). The
-  events are still in the error's `data`, and the daemon reads them from there.
-  The daemon only knows `WORKER_FAILED` and `WORKER_SCOPE_VIOLATION` this way.
 - Linux only. macOS and Windows were not tried.
 - A reverse proxy with TLS, and access from another machine, were not tried
   against a real proxy or VPN.

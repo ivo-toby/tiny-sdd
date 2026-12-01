@@ -1319,11 +1319,10 @@ more remain. `data.outcome` is set as soon as the run has its `result.json`, and
 are parsed from the retained `stdout.jsonl` by the run's own runner (Pi or
 OpenCode); a run without retained output fails with `RUN_OUTPUT_MISSING`, an
 unknown one with `RUN_NOT_FOUND`, a malformed id with `INVALID_RUN_ID`.
-For a run whose outcome is not `completed` (for example `tool_limit` or
-`timeout`), the command exits 1 with `ok: false` and the error `WORKER_FAILED`,
-like `worker run`; the events are still in the envelope's `data`. Read `data`,
-not only the exit code. Worker events are not verification or acceptance
-evidence.
+Reading succeeds whatever the run's outcome: for a run that ended with, say,
+`tool_limit` or `timeout`, the command still exits 0 with `ok: true` and reports
+the outcome in `data.outcome` (unlike `worker run`, which exits 1 with
+`WORKER_FAILED`). Worker events are not verification or acceptance evidence.
 
 Every non-completed worker result includes `candidateState`: the number of
 allowed paths changed and the sorted allowed paths left untouched. A non-completed

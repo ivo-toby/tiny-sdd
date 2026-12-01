@@ -109,13 +109,6 @@ async function runWithRetry(options: TinysddClientOptions, projectPath: string, 
   return result;
 }
 
-/**
- * `worker events` of a run that ended badly (`tool_limit`, `timeout`, ...) exits 1 with
- * WORKER_FAILED because the CLI treats every command that prints such an outcome as a failed
- * worker; the events are still in the envelope's `data` and are what the caller asked for.
- */
-const FAILED_RUN_CODES: readonly string[] = ['WORKER_FAILED', 'WORKER_SCOPE_VIOLATION'];
-
 function eventsOf(result: Result<unknown>): Result<RunEventsPage> {
   if (result.ok) {
     return parseRunEvents(result.value);
@@ -127,7 +120,7 @@ function eventsOf(result: Result<unknown>): Result<RunEventsPage> {
   if (cli.code === 'RUN_NOT_FOUND' || cli.code === 'RUN_OUTPUT_MISSING') {
     return fail(cli.code, cli.message);
   }
-  return FAILED_RUN_CODES.includes(cli.code) && cli.data !== undefined ? parseRunEvents(cli.data) : result;
+  return result;
 }
 
 export function createTinysddClient(options: TinysddClientOptions): TinysddClient {

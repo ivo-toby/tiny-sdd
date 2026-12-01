@@ -239,7 +239,7 @@ describe('worker events', () => {
     assert.deepEqual(stub.calls().at(-1)?.slice(3), ['worker', 'events', '--run', RUN, '--after', '3', '--limit', '1']);
   });
 
-  it('still returns the events of a run that ended with tool_limit, which the CLI prints as WORKER_FAILED', async () => {
+  it('returns the events of a run that ended with tool_limit like any other run', async () => {
     const client = clientFor(passthrough().path);
     const page = valueOf(await client.workerEvents(projectWithRun('tool_limit'), RUN, { after: 0 }));
     assert.deepEqual([page.complete, page.outcome, page.events.at(-1)?.kind], [true, 'tool_limit', 'outcome']);
