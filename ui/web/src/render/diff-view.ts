@@ -1,8 +1,10 @@
 import type { DiffFile, DiffLimits, DiffRunData } from '../../../src/diff/contract.js';
 import { effectiveLayout, expandGap, toggleFile } from '../diff/controller.js';
+import { unplacedAnnotations } from '../diff/annotations.js';
 import { fileKey, type DiffSubject } from '../diff/paths.js';
 import { changes } from '../diff/store.js';
 import { el, mono } from '../dom.js';
+import { noteBox } from './diff-rows.js';
 import { Region } from '../region.js';
 import { projectPath, taskPath } from '../routes.js';
 import type { State } from '../store.js';
@@ -21,6 +23,27 @@ interface Entry {
   readonly group: string | null;
   readonly runId: string;
   readonly limits: DiffLimits;
+}
+
+function shownAnnotations(): typeof changes.annotations {
+  return changes.showAnnotations ? changes.annotations : [];
+}
+
+/** Findings that name no file, or one this diff does not touch, in a list above the files. */
+function unplacedNodes(): Node[] {
+  const paths = (changes.run?.set?.files ?? []).map((file) => file.path);
+  const notes = unplacedAnnotations(paths, shownAnnotations());
+  if (notes.length === 0) {
+    return [];
+  }
+  return [
+    el(
+      'div',
+      { class: 'diff-unplaced', 'data-key': 'diff-unplaced' },
+      el('p', { class: 'muted' }, 'Review findings that name no file shown in this diff:'),
+      ...notes.map((note) => el('div', { class: 'diff-loose-item' }, note.file === null ? null : mono(note.file, 'muted'), ' ', noteBox(note))),
+    ),
+  ];
 }
 
 function isRevision(data: DiffRunData | null): boolean {
@@ -76,6 +99,7 @@ class View implements ChangesView {
   readonly root: HTMLElement;
   private readonly head = new Region(el('header', { class: 'run-head' }));
   private readonly notices = new Region(el('div', { class: 'run-notices', 'aria-live': 'polite' }));
+  private readonly unplaced = new Region(el('div', { class: 'diff-unplaced-region' }));
   private readonly nav = new Region(el('nav', { class: 'diff-nav', 'aria-label': 'Files in this diff' }));
   private readonly files = el('div', { class: 'diff-files' });
   private readonly entries = new Map<string, Entry>();
@@ -84,7 +108,7 @@ class View implements ChangesView {
   private lastKey: string | null = null;
 
   constructor() {
-    this.root = el('section', { class: 'changes' }, this.head.root, this.notices.root, el('div', { class: 'diff-layout' }, this.nav.root, this.files));
+    this.root = el('section', { class: 'changes' }, this.head.root, this.notices.root, this.unplaced.root, el('div', { class: 'diff-layout' }, this.nav.root, this.files));
     installDiffKeys(this.root);
   }
 
@@ -97,7 +121,7 @@ class View implements ChangesView {
       layout: effectiveLayout(),
       open: changes.toggled.has(key) ? !base : base,
       loads: changes.loads.get(key),
-      annotations: changes.annotations,
+      annotations: shownAnnotations(),
       limits: entry.limits,
       onToggle: () => {
         toggleFile(key);
@@ -177,7 +201,8 @@ class View implements ChangesView {
     if (state.route.name !== 'changes' || changes.key === null) {
       return;
     }
-    this.head.set([changes.key, changes.version, changes.layout], headNodes);
+    this.head.set([changes.key, changes.version, changes.layout, changes.showAnnotations], headNodes);
+    this.unplaced.set([changes.key, changes.version, changes.showAnnotations], unplacedNodes);
     this.notices.set([changes.key, changes.version], noticeNodes);
     this.nav.set([changes.key, changes.version, changes.selected], () => sidebarNodes(changes));
     if (this.drawn === changes.version && this.files.childElementCount > 0) {

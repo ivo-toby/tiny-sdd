@@ -82,32 +82,42 @@ function emptyText(file: DiffFile): string {
   return file.status === 'renamed' || file.status === 'copied' ? 'No content change.' : 'No lines to show (an empty file).';
 }
 
-function tableOf(file: DiffFile, view: FileView): { readonly table: HTMLElement; readonly loose: readonly DiffAnnotation[] } {
+function tableOf(file: DiffFile, view: FileView): { readonly table: HTMLElement; readonly loose: readonly DiffAnnotation[]; readonly top: readonly DiffAnnotation[] } {
   const rows = rowsOf(file, view.loads?.loads ?? new Map());
   const placed = placeAnnotations(visibleLines(rows), file.path, view.annotations);
   const handlers = { onExpand: view.onExpand };
   const split = view.layout === 'split';
   const body = split ? splitBody(splitRows(rows), placed, view.loads, handlers) : unifiedBody(rows, placed, view.loads, handlers);
   const table = el('table', { class: `diff-table diff-${view.layout}`, 'aria-label': `Changes in ${file.path}` }, columnGroup(view.layout), body);
-  return { table, loose: placed.loose };
+  return { table, loose: placed.loose, top: placed.top };
 }
 
 function looseNotes(notes: readonly DiffAnnotation[]): Node | null {
   if (notes.length === 0) {
     return null;
   }
-  return el('div', { class: 'diff-loose' }, el('p', { class: 'muted' }, 'Notes on lines that are not shown here:'), ...notes.map((note) => el('div', { class: 'diff-loose-item' }, mono(`line ${String(note.line)}`, 'muted'), ' ', noteBox(note))));
+  return el('div', { class: 'diff-loose' }, el('p', { class: 'muted' }, 'Notes on lines that are not shown here:'), ...notes.map((note) => el('div', { class: 'diff-loose-item' }, mono(`line ${String(note.line ?? 0)}`, 'muted'), ' ', noteBox(note))));
+}
+
+/** Notes on the file as a whole, at the top of its body. */
+function topNotes(notes: readonly DiffAnnotation[]): Node | null {
+  if (notes.length === 0) {
+    return null;
+  }
+  return el('div', { class: 'diff-file-notes' }, ...notes.map(noteBox));
 }
 
 function bodyOf(file: DiffFile, view: FileView): Node[] {
   if (file.hidden !== null) {
-    return [el('p', { class: 'diff-message' }, hiddenText(file, view.limits)), looseNotes(view.annotations.filter((note) => note.file === file.path))].filter((node) => node !== null);
+    const mine = view.annotations.filter((note) => note.file === file.path);
+    return [topNotes(mine.filter((note) => note.line === null)), el('p', { class: 'diff-message' }, hiddenText(file, view.limits)), looseNotes(mine.filter((note) => note.line !== null))].filter((node) => node !== null);
   }
   if (file.hunks.length === 0) {
-    return [el('p', { class: 'diff-message' }, emptyText(file))];
+    const mine = view.annotations.filter((note) => note.file === file.path);
+    return [topNotes(mine.filter((note) => note.line === null)), el('p', { class: 'diff-message' }, emptyText(file)), looseNotes(mine.filter((note) => note.line !== null))].filter((node) => node !== null);
   }
-  const { table, loose } = tableOf(file, view);
-  return [looseNotes(loose), el('div', { class: 'diff-scroll' }, table)].filter((node) => node !== null);
+  const { table, loose, top } = tableOf(file, view);
+  return [topNotes(top), looseNotes(loose), el('div', { class: 'diff-scroll' }, table)].filter((node) => node !== null);
 }
 
 /** One file: its header with the counts and tags, and its diff (or why there is none). */

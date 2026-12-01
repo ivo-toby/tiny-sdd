@@ -518,10 +518,17 @@ per file, 20000 lines per page. A file over a limit is named with its counts
 and marked "too large to show"; files over the page budget are named the same
 way; further files are counted as "not listed". Binary files are named only.
 
-**Annotations hook.** `setDiffAnnotations(notes)` in
-`web/src/diff/controller.ts` takes `{file, line, label, text}[]`; each note is
-drawn as text under the new-side line `line` of `file`, and notes whose line is
-not shown are listed under the file. Nothing in the page calls it yet.
+**Review findings in the diff.** `setDiffAnnotations(notes)` in
+`web/src/diff/controller.ts` takes `{file, line, label, text}[]`; `file` and
+`line` may be null. When the changes of a run or task are open and the task's
+review loop has a finished round for that run, the page feeds it that round's
+findings, labelled with their class (P0 to P4). A finding sits under the new-side
+line it names; one whose line is not shown is listed at the top of its file with
+its line number; one without a line is at the top of its file; one without a
+file, or for a file this diff does not touch, is in a list above the files. The
+"Review findings (N)" button in the toolbar hides and shows them (only offered
+when there are some). All of it is text. A run without a review round shows
+nothing, and feature pages show none.
 
 Not verified: the page was tried in Chromium only; a `patch.diff` from a git
 other than the one the CLI used (the parser follows git's unified format and

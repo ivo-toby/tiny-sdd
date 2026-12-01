@@ -29,6 +29,8 @@ export interface Changes {
   toggled: Set<string>;
   loads: Map<string, FileLoads>;
   annotations: readonly DiffAnnotation[];
+  /** The operator's choice to see or hide the notes; kept across pages like the layout. */
+  showAnnotations: boolean;
   /** The file the address names or the keyboard last moved to. */
   selected: string | null;
   /** Counts changes that need the whole page redrawn. */
@@ -38,15 +40,15 @@ export interface Changes {
 }
 
 export function emptyChanges(): Changes {
-  return { key: null, projectId: null, subject: null, scope: 'run', run: null, feature: null, error: null, layout: 'unified', toggled: new Set(), loads: new Map(), annotations: [], selected: null, version: 0, dirty: new Set() };
+  return { key: null, projectId: null, subject: null, scope: 'run', run: null, feature: null, error: null, layout: 'unified', toggled: new Set(), loads: new Map(), annotations: [], showAnnotations: true, selected: null, version: 0, dirty: new Set() };
 }
 
 export const changes: Changes = emptyChanges();
 
 export function resetChanges(): void {
   const layout = changes.layout;
-  const annotations = changes.annotations;
-  Object.assign(changes, emptyChanges(), { layout, annotations });
+  const { showAnnotations } = changes;
+  Object.assign(changes, emptyChanges(), { layout, showAnnotations });
 }
 
 export function loadsOf(key: string): FileLoads {

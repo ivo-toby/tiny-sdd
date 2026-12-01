@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { DiffFile, DiffHunk, DiffLine } from '../../../src/diff/contract.js';
-import { placeAnnotations, type DiffAnnotation } from './annotations.js';
+import { placeAnnotations, unplacedAnnotations, type DiffAnnotation } from './annotations.js';
+import { findingAnnotations } from './findings.js';
+import type { ReviewFinding, ReviewLoopView } from '../../../src/api/review-contract.js';
 import { fetchSize, gapsOf, rowsOf, splitRows, visibleLines } from './model.js';
 import { changesPath, defaultScope, formatHash, parseChangesRoute, parseHash } from './paths.js';
 import { task } from '../test-fixtures.js';
@@ -115,6 +117,13 @@ describe('placeAnnotations', () => {
     assert.deepEqual(placeAnnotations(visibleLines(rows), 'src/a.ts', notes).loose, []);
   });
 
+  it('puts a note without a line at the top of its file, and lists a note without a file or for another file apart', () => {
+    const more: DiffAnnotation[] = [...notes, { file: 'src/a.ts', line: null, label: 'P2', text: 'whole file' }, { file: null, line: null, label: 'P3', text: 'general' }, { file: 'gone.ts', line: 4, label: 'P1', text: 'not in the diff' }];
+    const placed = placeAnnotations(visibleLines(rowsOf(TWO, new Map())), 'src/a.ts', more);
+    assert.deepEqual(placed.top.map((note) => note.text), ['whole file']);
+    assert.deepEqual(unplacedAnnotations(['src/a.ts', 'other.ts'], more).map((note) => note.text), ['general', 'not in the diff']);
+  });
+
   it('does not place a note on a removed line', () => {
     const placed = placeAnnotations([line('del', 3, null, 'x')], 'f', [{ file: 'f', line: 3, label: 'l', text: 't' }]);
     assert.equal(placed.byLine.size, 0);
@@ -157,5 +166,23 @@ describe('subjects', () => {
   it('lists the features that have a run to show', () => {
     const tasks = [task('1', { feature: 'b', applied }), task('2', { feature: 'a' }), task('3', { feature: 'b', applied }), task('4', { feature: null, applied })];
     assert.deepEqual(featuresWithChanges(tasks), ['b']);
+  });
+});
+
+describe('findingAnnotations', () => {
+  const finding = (id: string, patch: Partial<ReviewFinding> = {}): ReviewFinding => ({ id, class: 'P1', file: 'src/a.ts', line: 3, title: `Problem ${id}`, wrong: 'it adds one too many', expected: 'the sum', why: 'because', ...patch });
+  const round = (n: number, runId: string, findings: ReviewFinding[], state: 'done' | 'failed' = 'done'): ReviewLoopView['rounds'][number] => ({ n, runId, state, counts: null, blocking: 0, reportPath: null, startedAt: 'a', finishedAt: 'b', reviewer: 'p/m', verdict: 'findings', summary: 's', findings, failure: null, live: false });
+  const loop = (rounds: ReviewLoopView['rounds']): ReviewLoopView => ({ taskId: 'T', mode: 'loop', state: 'clean', threshold: 'P2', maxRounds: 3, round: rounds.length, runId: 'r2', rounds, reason: null, autoAccept: { requested: false, applied: false, note: null }, verification: null, updatedAt: 'x' });
+
+  it('labels each finding of the run\'s own round with its class and keeps file and line as they are', () => {
+    const notes = findingAnnotations(loop([round(1, 'r1', [finding('F1')]), round(2, 'r2', [finding('F2', { class: 'P3', line: null }), finding('F3', { file: null, line: null, class: 'P2' })])]), 'r2');
+    assert.deepEqual(notes.map((note) => [note.file, note.line, note.label]), [['src/a.ts', null, 'P3'], [null, null, 'P2']]);
+    assert.match(notes[0]?.text ?? '', /^F2 Problem F2\. it adds one too many Expected: the sum$/u);
+  });
+
+  it('shows nothing for a run without a finished round, or without a loop', () => {
+    assert.deepEqual(findingAnnotations(null, 'r1'), []);
+    assert.deepEqual(findingAnnotations(loop([round(1, 'r1', [finding('F1')], 'failed')]), 'r1'), []);
+    assert.deepEqual(findingAnnotations(loop([round(1, 'r1', [finding('F1')])]), 'other'), []);
   });
 });

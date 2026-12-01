@@ -1,5 +1,7 @@
+import * as reviewApi from '../review-api.js';
 import * as api from './api.js';
 import type { DiffAnnotation } from './annotations.js';
+import { findingAnnotations } from './findings.js';
 import { fetchSize, type Gap } from './model.js';
 import { defaultScope, fileKey, formatHash, parseHash, type ChangesHash, type DiffSubject, type ScopeName } from './paths.js';
 import { changes, loadsOf, resetChanges, type Layout } from './store.js';
@@ -78,6 +80,27 @@ async function load(key: string, projectId: string, subject: DiffSubject): Promi
     changes.error = reply.ok || lostSession(reply.error.code) ? null : reply.error;
   }
   redraw();
+  startFindings(key, projectId);
+}
+
+function startFindings(key: string, projectId: string): void {
+  const taskId = changes.run?.taskId ?? null;
+  if (changes.run !== null && taskId !== null) {
+    void loadFindings(key, projectId, taskId, changes.run.runId);
+  }
+}
+
+/** The findings of the review loop for the run on the page, when it has a review round; a missing review shows nothing. */
+async function loadFindings(key: string, projectId: string, taskId: string, runId: string): Promise<void> {
+  const reply = await reviewApi.getTaskReview(projectId, taskId);
+  if (changes.key !== key) {
+    return;
+  }
+  if (!reply.ok) {
+    lostSession(reply.error.code);
+    return;
+  }
+  setDiffAnnotations(findingAnnotations(reply.data.loop, runId));
 }
 
 function scopeFor(subject: DiffSubject, hash: ChangesHash): ScopeName {
@@ -158,6 +181,11 @@ export function syncChanges(route: Route, next: ChangesHooks): void {
   }
 }
 
+export function toggleAnnotations(): void {
+  changes.showAnnotations = !changes.showAnnotations;
+  redraw();
+}
+
 export function setLayout(layout: Layout): void {
   changes.layout = layout;
   remember(layout);
@@ -212,7 +240,8 @@ export async function expandGap(file: { readonly key: string; readonly runId: st
 /**
  * The hook for notes on lines: replaces the notes shown in the diff. Each note names a file (the path
  * as the diff shows it), a line of the new side, a short label and a text; all of it is drawn as text.
- * A note whose line is not on the page is listed at the top of its file instead.
+ * A note whose line is not on the page, or has none, is listed at the top of its file; a note without a
+ * file (or for a file the diff does not touch) is listed above the files.
  */
 export function setDiffAnnotations(annotations: readonly DiffAnnotation[]): void {
   changes.annotations = annotations;

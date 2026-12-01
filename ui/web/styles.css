@@ -2235,3 +2235,11 @@ a.button.small[href] {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+
+.diff-file-notes,
+.diff-unplaced {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+}

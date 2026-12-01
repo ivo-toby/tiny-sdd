@@ -1,5 +1,5 @@
 import type { DiffFeatureData, DiffRunData, DiffSet } from '../../../src/diff/contract.js';
-import { chooseScope, effectiveLayout, isWide, setLayout } from '../diff/controller.js';
+import { chooseScope, effectiveLayout, isWide, setLayout, toggleAnnotations } from '../diff/controller.js';
 import { changesPath, type DiffSubject } from '../diff/paths.js';
 import type { Changes } from '../diff/store.js';
 import { el, mono } from '../dom.js';
@@ -45,8 +45,17 @@ function layoutSwitch(changes: Changes): HTMLElement {
 
 const KEYS_HINT = 'Keys: ] and [ next and previous file, n and p next and previous hunk.';
 
+/** Shows or hides the review findings; only offered when the run has some. */
+function notesSwitch(changes: Changes): HTMLElement | null {
+  if (changes.annotations.length === 0) {
+    return null;
+  }
+  const count = changes.annotations.length;
+  return el('div', { class: 'diff-switch diff-notes-switch', role: 'group', 'aria-label': 'Review findings' }, choice(`Review findings (${String(count)})`, changes.showAnnotations, toggleAnnotations));
+}
+
 export function toolbar(changes: Changes, revision: boolean): HTMLElement {
-  return el('div', { class: 'diff-toolbar' }, revision ? scopeSwitch(changes) : null, layoutSwitch(changes), el('span', { class: 'muted diff-keys' }, KEYS_HINT));
+  return el('div', { class: 'diff-toolbar' }, revision ? scopeSwitch(changes) : null, layoutSwitch(changes), notesSwitch(changes), el('span', { class: 'muted diff-keys' }, KEYS_HINT));
 }
 
 function runLink(projectId: string, runId: string): Node {

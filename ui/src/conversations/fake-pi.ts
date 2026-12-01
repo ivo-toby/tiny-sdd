@@ -121,6 +121,9 @@ const FENCE = String.fromCharCode(96).repeat(3);
 const FINDING = { id: 'F1', class: 'P1', file: 'src/a.ts', line: 3, title: 'Off by one in add()', wrong: 'add() returns a - b', expected: 'add() returns a + b', why: 'The brief says add() sums its arguments.' };
 const NOTE = { id: 'F2', class: 'P4', file: 'src/a.ts', line: 1, title: 'Name', wrong: 'the parameter names say nothing', expected: 'name them a and b', why: 'Readability only.' };
 
+const NO_LINE = { id: 'F3', class: 'P2', file: 'src/a.ts', line: null, title: 'Missing tests', wrong: 'add() has no test for negative numbers', expected: 'a test for negative numbers', why: 'The brief lists them.' };
+const NO_FILE = { id: 'F4', class: 'P3', file: null, line: null, title: 'Brief not followed', wrong: 'the change ignores the second paragraph of the brief', expected: 'handle both paragraphs', why: 'Both are in scope.' };
+
 function reviewAnswer(findings) {
   const block = { tinysddReview: 1, verdict: findings.length === 0 ? 'clean' : 'findings', summary: findings.length === 0 ? 'Nothing found.' : 'add() is wrong.', findings };
   return 'I read src/a.ts and the context.\n\n' + FENCE + 'json\n' + JSON.stringify(block) + '\n' + FENCE + '\n';
@@ -141,6 +144,7 @@ async function review(text) {
   }
   let answer;
   if (text.includes('@@malformed')) answer = 'I looked at everything and it is fine.';
+  else if (text.includes('@@findings-places')) answer = reviewAnswer([FINDING, NOTE, NO_LINE, NO_FILE]);
   else if (text.includes('@@findings-always')) answer = reviewAnswer([FINDING, NOTE]);
   else if (text.includes('@@findings-then-clean')) answer = round === 1 ? reviewAnswer([FINDING, NOTE]) : reviewAnswer([]);
   else answer = reviewAnswer([]);

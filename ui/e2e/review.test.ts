@@ -275,6 +275,53 @@ describe('the review loop in a browser', () => {
     assert.deepEqual(problems, []);
   });
 
+  it('shows the findings of a review round in the diff of its run, each at its place, and a toggle hides them', async () => {
+    const rig = await startRig('@@findings-places', 1);
+    rigs.push(rig);
+    const { page, problems } = await rig.open(await chromiumOnce());
+    rig.firstRunFinishes();
+    await row(page).getByText('round limit reached').waitFor();
+    await page.goto(`http://127.0.0.1:${String(rig.harness.port)}/p/alpha/r/${RUN_1}/changes`);
+    const file = page.locator('section.diff-file', { hasText: 'src/a.ts' });
+    await file.waitFor();
+    // A finding with a line that is on the page sits under that line, labelled with its class.
+    const underLine = file.locator('tr.diff-note .diff-note-box', { hasText: 'F2 Name' });
+    await underLine.locator('.diff-note-label', { hasText: 'P4' }).waitFor();
+    // One whose line is not shown is listed at the top of its file with its line; one without a line sits at the top too.
+    await file.locator('.diff-loose-item', { hasText: 'line 3' }).getByText('F1 Off by one in add()').waitFor();
+    const top = file.locator('.diff-file-notes .diff-note-box', { hasText: 'F3 Missing tests' });
+    await top.locator('.diff-note-label', { hasText: 'P2' }).waitFor();
+    // One without a file is in a list above the diff.
+    const unplaced = page.locator('[data-key="diff-unplaced"]');
+    await unplaced.locator('.diff-note-box', { hasText: 'F4 Brief not followed' }).waitFor();
+    assert.equal(await unplaced.locator('.diff-note-box').count(), 1);
+    assert.ok((await file.evaluate((node) => node.getBoundingClientRect().top)) > (await unplaced.evaluate((node) => node.getBoundingClientRect().top)), 'the list is above the files');
+    await page.screenshot({ path: join(SHOTS, 'diff-findings.png') });
+    // The toggle hides every finding, and shows them again.
+    const toggle = page.getByRole('button', { name: 'Review findings (4)' });
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+    await toggle.click();
+    await page.locator('.diff-note-box').first().waitFor({ state: 'detached' });
+    assert.equal(await unplaced.count(), 0);
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+    await toggle.click();
+    await unplaced.waitFor();
+    assert.equal(await page.locator('.diff-note-box').count(), 4);
+    assert.deepEqual(problems, []);
+  });
+
+  it('shows no finding toggle for a run that has no review round', async () => {
+    const rig = await startRig('@@clean', 1);
+    rigs.push(rig);
+    const { page, problems } = await rig.open(await chromiumOnce());
+    writeRun(rig.project, RUN_2, 'T-001', {});
+    await page.goto(`http://127.0.0.1:${String(rig.harness.port)}/p/alpha/r/${RUN_2}/changes`);
+    await page.locator('section.diff-file', { hasText: 'src/a.ts' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /Review findings/u }).count(), 0);
+    assert.equal(await page.locator('.diff-note-box').count(), 0);
+    assert.deepEqual(problems, []);
+  });
+
   it('stops at the round limit with the open findings', async () => {
     const rig = await startRig('@@findings-always', 2);
     rigs.push(rig);
