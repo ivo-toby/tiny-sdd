@@ -6,6 +6,7 @@ import { createRoutes, type ApiServices } from './api/routes.js';
 import { matchRoute, type Route } from './api/router.js';
 import { serveStatic } from './api/static.js';
 import { createAuthService, type AuthService } from './auth/service.js';
+import type { ConversationManager } from './conversations/manager.js';
 import type { ProjectHub } from './projects/hub.js';
 import { describeError, errnoCode, fail, ok, type Result } from './result.js';
 
@@ -26,6 +27,8 @@ export interface ServerOptions {
   readonly heartbeatMs?: number;
   readonly runPoll?: ApiServices['runPoll'];
   readonly auth?: AuthService;
+  /** The conversations with the controlling agent. */
+  readonly conversations?: ConversationManager;
   /** Gets the error behind a 500; the message never holds request headers. */
   readonly onError?: (message: string) => void;
 }
@@ -65,6 +68,7 @@ class App {
       projectRoots: options.projectRoots,
       ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
       ...(options.runPoll === undefined ? {} : { runPoll: options.runPoll }),
+      ...(options.conversations === undefined ? {} : { conversations: options.conversations }),
     };
     this.routes = createRoutes(services);
     this.policy = { host: options.host, allowedHosts: options.allowedHosts };

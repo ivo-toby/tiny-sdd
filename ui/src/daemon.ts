@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { createConversationManager, type ConversationManager } from './conversations/manager.js';
 import { checkExposure, effectiveProjectRoots, loadOrCreateConfig, type Config } from './config.js';
 import { logFilePath, pidFilePath, type Env, type Locations } from './paths.js';
 import {
@@ -89,9 +90,10 @@ function waitForSignal(): Promise<void> {
 }
 
 const STATIC_ROOT = fileURLToPath(new URL('./web/', import.meta.url));
+const PROMPT_FILE = fileURLToPath(new URL('./conversations/controller-prompt.md', import.meta.url));
 const ENTRY_FILE = fileURLToPath(new URL('./bin.js', import.meta.url));
 
-function serverOptions(prepared: Prepared, version: string, hub: ProjectHub, announce: (line: string) => void): ServerOptions {
+function serverOptions(prepared: Prepared, version: string, services: { readonly hub: ProjectHub; readonly conversations: ConversationManager }, announce: (line: string) => void): ServerOptions {
   const { config, tinysdd } = prepared;
   return {
     version,
@@ -100,10 +102,11 @@ function serverOptions(prepared: Prepared, version: string, hub: ProjectHub, ann
     allowedHosts: config.allowedHosts ?? [],
     trustProxy: config.trustProxy ?? false,
     accessKey: config.accessKey,
-    hub,
+    hub: services.hub,
     dataDir: config.dataDir,
     projectRoots: effectiveProjectRoots(config),
     staticRoot: STATIC_ROOT,
+    conversations: services.conversations,
     onError: announce,
   };
 }
@@ -116,9 +119,11 @@ export async function runForeground(
 ): Promise<Result<void>> {
   const { config, tinysdd, pidFile } = prepared;
   const hub = await createProjectHub({ dataDir: config.dataDir, binaryPath: tinysdd.path, announce });
-  const server = createServer(serverOptions(prepared, version, hub, announce));
+  const conversations = createConversationManager({ dataDir: config.dataDir, controller: config.controller, promptFile: PROMPT_FILE });
+  const server = createServer(serverOptions(prepared, version, { hub, conversations }, announce));
   const listening = await listen(server, config.host, config.port);
   if (!listening.ok) {
+    await conversations.close();
     await hub.close();
     return listening;
   }
@@ -133,6 +138,7 @@ export async function runForeground(
   const acquired = acquirePidFile(pidFile, info);
   if (!acquired.ok) {
     await closeServer(server);
+    await conversations.close();
     await hub.close();
     return acquired;
   }
@@ -144,6 +150,8 @@ export async function runForeground(
   const signalled = waitForSignal();
   announce(`tiny-sdd-ui ${version} listening on http://${config.host}:${String(info.port)} (pid ${String(process.pid)})`);
   await signalled;
+  // Streams end first, so closing the server does not wait for them; then every agent process is stopped.
+  await conversations.close();
   await closeServer(server);
   await hub.close();
   releaseOnExit();

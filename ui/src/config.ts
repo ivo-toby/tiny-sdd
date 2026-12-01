@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute } from 'node:path';
+import { parseControllerConfig, type ControllerConfig } from './conversations/settings.js';
 import type { Locations } from './paths.js';
 import { describeError, errnoCode, fail, isRecord, ok, type Result } from './result.js';
 
@@ -17,6 +18,8 @@ export interface Config {
   readonly allowedHosts?: readonly string[];
   /** Absolute folders the page may register or create projects in. Default: the user's home directory. */
   readonly projectRoots?: readonly string[];
+  /** The controlling agent of the page's conversations. Without provider and model (here or per project) a conversation cannot start. */
+  readonly controller?: ControllerConfig;
 }
 
 export const DEFAULT_HOST = '127.0.0.1';
@@ -27,7 +30,7 @@ const ACCESS_KEY_BYTES = 32;
 const MIN_ACCESS_KEY_LENGTH = 32;
 const PRIVATE_FILE_MODE = 0o600;
 const PRIVATE_DIR_MODE = 0o700;
-const KNOWN_KEYS = new Set(['host', 'port', 'dataDir', 'accessKey', 'tinysddBin', 'trustProxy', 'allowedHosts', 'projectRoots']);
+const KNOWN_KEYS = new Set(['host', 'port', 'dataDir', 'accessKey', 'tinysddBin', 'trustProxy', 'allowedHosts', 'projectRoots', 'controller']);
 
 type Raw = Record<string, unknown>;
 
@@ -145,7 +148,14 @@ export function validateConfig(raw: unknown, file: string): Result<Config> {
     return required;
   }
   const optional = readOptional(raw, file);
-  return optional.ok ? ok({ ...required.value, ...optional.value }) : optional;
+  if (!optional.ok) {
+    return optional;
+  }
+  const controller = check(parseControllerConfig(raw['controller']), file);
+  if (!controller.ok) {
+    return controller;
+  }
+  return ok({ ...required.value, ...optional.value, ...(controller.value === undefined ? {} : { controller: controller.value }) });
 }
 
 function applyOverrides(config: Config, locations: Locations): Config {

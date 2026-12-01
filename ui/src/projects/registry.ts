@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
+import { parseControllerOverride } from '../conversations/settings.js';
 import { describeError, errnoCode, fail, isRecord, ok, type Result } from '../result.js';
 import { validateProjectPath, validateProjects, type ProjectRef, type ProjectStatus } from './validate.js';
 
@@ -38,7 +39,11 @@ function parseProject(raw: unknown, file: string, index: number): Result<Project
   if (typeof path !== 'string' || !isAbsolute(path)) {
     return invalid(file, `${where}.path must be an absolute path`);
   }
-  return ok({ id, path, name, addedAt });
+  const controller = parseControllerOverride(raw['controller']);
+  if (controller instanceof Error) {
+    return invalid(file, `${where}: ${controller.message}`);
+  }
+  return ok(controller === undefined ? { id, path, name, addedAt } : { id, path, name, addedAt, controller });
 }
 
 export function parseRegistry(raw: unknown, file: string): Result<Registry> {
