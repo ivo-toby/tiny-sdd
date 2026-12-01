@@ -11,6 +11,7 @@ import {
   type StartContext,
 } from './daemon.js';
 import { resolveLocations, type Env } from './paths.js';
+import { executeProjectCommand, parseProjectCommand, type ProjectCommand } from './projects/project-commands.js';
 import { fail, ok, type Failure, type Result } from './result.js';
 import { resolveBinary } from './tinysdd-binary.js';
 import { readOwnVersion } from './version.js';
@@ -26,15 +27,14 @@ Commands:
   start [--detach]   Start the daemon (foreground unless --detach)
   stop [--json]      Stop the running daemon
   status [--json]    Show whether the daemon runs, its address and versions
+  project add PATH [--name NAME] [--json]   Register a project folder
+  project remove ID [--json]                Unregister a project
+  project list [--json]                     List projects and whether each is available
 `;
 
-type Command = 'start' | 'stop' | 'status';
-
-interface Invocation {
-  readonly command: Command;
-  readonly json: boolean;
-  readonly detach: boolean;
-}
+type Invocation =
+  | { readonly command: 'start' | 'stop' | 'status'; readonly json: boolean; readonly detach: boolean }
+  | { readonly command: 'project'; readonly json: boolean; readonly project: ProjectCommand };
 
 function out(text: string): void {
   process.stdout.write(text);
@@ -47,17 +47,33 @@ function err(text: string): void {
 interface Flags {
   readonly json: boolean;
   readonly detach: boolean;
+  readonly name: string | undefined;
+}
+
+function toProjectInvocation(rest: readonly string[], flags: Flags): Result<Invocation> {
+  if (flags.detach) {
+    return fail('USAGE', 'Option not supported by "project".');
+  }
+  const project = parseProjectCommand(rest, flags.name);
+  return project.ok ? ok({ command: 'project', json: flags.json, project: project.value }) : project;
+}
+
+function unsupportedFlag(command: string, flags: Flags): boolean {
+  return (flags.json && command === 'start') || (flags.detach && command !== 'start') || flags.name !== undefined;
 }
 
 function toInvocation(positionals: readonly string[], flags: Flags): Result<Invocation> {
   const [command, ...rest] = positionals;
+  if (command === 'project') {
+    return toProjectInvocation(rest, flags);
+  }
   if (rest.length > 0 || (command !== 'start' && command !== 'stop' && command !== 'status')) {
     return fail('USAGE', `Unknown command or extra arguments: ${positionals.join(' ')}`);
   }
-  if ((flags.json && command === 'start') || (flags.detach && command !== 'start')) {
+  if (unsupportedFlag(command, flags)) {
     return fail('USAGE', `Option not supported by "${command}".`);
   }
-  return ok({ command, ...flags });
+  return ok({ command, json: flags.json, detach: flags.detach });
 }
 
 function parseInvocation(argv: readonly string[]): Result<Invocation | 'help'> {
@@ -68,13 +84,14 @@ function parseInvocation(argv: readonly string[]): Result<Invocation | 'help'> {
       options: {
         json: { type: 'boolean' },
         detach: { type: 'boolean' },
+        name: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
     });
     if (values.help === true || positionals.length === 0) {
       return ok('help');
     }
-    return toInvocation(positionals, { json: values.json === true, detach: values.detach === true });
+    return toInvocation(positionals, { json: values.json === true, detach: values.detach === true, name: values.name });
   } catch (error) {
     return fail('USAGE', error instanceof Error ? error.message : 'Invalid arguments.');
   }
@@ -176,6 +193,32 @@ async function reportNotRunning(context: StartContext, json: boolean): Promise<n
   return EXIT_NOT_RUNNING;
 }
 
+async function runProject(context: StartContext, command: ProjectCommand, json: boolean): Promise<number> {
+  const dataDir = dataDirFor(context);
+  if (!dataDir.ok) {
+    return reportFailure(dataDir.error, json);
+  }
+  const executed = await executeProjectCommand(
+    { dataDir: dataDir.value, resolveBinaryPath: () => resolveBinaryPath(context) },
+    command,
+  );
+  if (!executed.ok) {
+    return reportFailure(executed.error, json);
+  }
+  out(json ? `${JSON.stringify({ ok: true, ...executed.value.json })}\n` : executed.value.text);
+  return EXIT_OK;
+}
+
+async function resolveBinaryPath(context: StartContext): Promise<Result<string>> {
+  const config = loadConfig(context.locations);
+  const found = await resolveBinary({
+    ...(config.ok && config.value?.tinysddBin !== undefined ? { configured: config.value.tinysddBin } : {}),
+    env: context.env,
+    siblingPath: context.siblingBinaryPath,
+  });
+  return found.ok ? ok(found.value.path) : found;
+}
+
 export async function runCli(argv: readonly string[], env: Env): Promise<number> {
   const invocation = parseInvocation(argv);
   if (!invocation.ok) {
@@ -196,13 +239,15 @@ export async function runCli(argv: readonly string[], env: Env): Promise<number>
     siblingBinaryPath: fileURLToPath(new URL('../../bin/tinysdd.mjs', import.meta.url)),
     version: version.value,
   };
-  const { command, json, detach } = invocation.value;
-  switch (command) {
+  const current = invocation.value;
+  switch (current.command) {
     case 'start':
-      return runStart(context, detach);
+      return runStart(context, current.detach);
     case 'stop':
-      return runStop(context, json);
+      return runStop(context, current.json);
     case 'status':
-      return runStatus(context, json);
+      return runStatus(context, current.json);
+    case 'project':
+      return runProject(context, current.project, current.json);
   }
 }

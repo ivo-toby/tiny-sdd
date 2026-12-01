@@ -14,6 +14,7 @@ import {
   type PidState,
 } from './pidfile.js';
 import { describeError, fail, ok, type Result } from './result.js';
+import { validateAllProjects } from './projects/registry.js';
 import { closeServer, createServer, listen } from './server.js';
 import { requireMinimumVersion, resolveBinary, type TinysddBinary } from './tinysdd-binary.js';
 
@@ -83,6 +84,20 @@ function waitForSignal(): Promise<void> {
   });
 }
 
+/** Logs one line per unavailable project; entries are never removed. */
+async function reportUnavailableProjects(dataDir: string, binaryPath: string, announce: (line: string) => void): Promise<void> {
+  const statuses = await validateAllProjects(dataDir, binaryPath);
+  if (!statuses.ok) {
+    announce(`project registry unusable: ${statuses.error.code}: ${statuses.error.message}`);
+    return;
+  }
+  for (const status of statuses.value) {
+    if (!status.available) {
+      announce(`project ${status.id} (${status.path}) unavailable: ${status.reason.code}: ${status.reason.message}`);
+    }
+  }
+}
+
 /** Serves until SIGINT or SIGTERM, then removes the pid file. */
 export async function runForeground(
   prepared: Prepared,
@@ -90,6 +105,7 @@ export async function runForeground(
   announce: (line: string) => void,
 ): Promise<Result<void>> {
   const { config, tinysdd, pidFile } = prepared;
+  await reportUnavailableProjects(config.dataDir, tinysdd.path, announce);
   const server = createServer({ version, tinysdd: { version: tinysdd.version, path: tinysdd.path } });
   const listening = await listen(server, config.host, config.port);
   if (!listening.ok) {
@@ -112,8 +128,10 @@ export async function runForeground(
     releasePidFile(pidFile, process.pid);
   };
   process.once('exit', releaseOnExit);
+  // Registered before announcing, so a signal sent right after the line is read is handled.
+  const signalled = waitForSignal();
   announce(`tiny-sdd-ui ${version} listening on http://${config.host}:${String(info.port)} (pid ${String(process.pid)})`);
-  await waitForSignal();
+  await signalled;
   await closeServer(server);
   releaseOnExit();
   process.off('exit', releaseOnExit);

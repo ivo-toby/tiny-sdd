@@ -9,11 +9,23 @@ export type ErrorCode =
   | 'PIDFILE_IO'
   | 'LISTEN_FAILED'
   | 'START_FAILED'
-  | 'STOP_TIMEOUT';
+  | 'STOP_TIMEOUT'
+  | 'GIT_NOT_FOUND'
+  | 'PROJECT_PATH_MISSING'
+  | 'PROJECT_NOT_A_DIRECTORY'
+  | 'PROJECT_NOT_A_GIT_REPO'
+  | 'PROJECT_NOT_INITIALISED'
+  | 'PROJECT_CONFIG_INVALID'
+  | 'PROJECT_ALREADY_REGISTERED'
+  | 'PROJECT_NOT_FOUND'
+  | 'REGISTRY_IO'
+  | 'REGISTRY_INVALID'
+  | 'REGISTRY_UNSUPPORTED_VERSION';
 
 export interface Failure {
   readonly code: ErrorCode;
   readonly message: string;
+  readonly details?: unknown;
 }
 
 export interface Ok<T> {
@@ -32,8 +44,8 @@ export function ok<T>(value: T): Ok<T> {
   return { ok: true, value };
 }
 
-export function fail(code: ErrorCode, message: string): Err {
-  return { ok: false, error: { code, message } };
+export function fail(code: ErrorCode, message: string, details?: unknown): Err {
+  return { ok: false, error: details === undefined ? { code, message } : { code, message, details } };
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
