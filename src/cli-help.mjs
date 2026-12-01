@@ -300,6 +300,18 @@ const COMMANDS = [
     example: 'tinysdd worker stop --id launch-0123abcd-... --wait-ms 60000',
   },
   {
+    command: 'worker events',
+    group: 'Worker',
+    summary: 'Read the normalized events of one run, also while it is still running. Read-only.',
+    usage: 'tinysdd [--json] [--project PATH] worker events --run RUN_ID [--after N] [--limit N]',
+    flags: [
+      { flag: '--run RUN_ID', description: 'worker run id (worker-...), not the launch id', required: true },
+      { flag: '--after N', description: 'only events with an index greater than N, default 0; pass the last nextCursor' },
+      { flag: '--limit N', description: 'events per call, default 500, at most 2000' },
+    ],
+    example: 'tinysdd --json worker events --run worker-2026-01-01T00-00-00-000Z-0a1b2c3d --after 40',
+  },
+  {
     command: 'worker settings',
     group: 'Worker',
     summary: 'Inspect the effective model settings a worker entry would use.',

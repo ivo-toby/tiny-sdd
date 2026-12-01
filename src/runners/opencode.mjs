@@ -1,6 +1,7 @@
 import { realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { boundText, checkRunEvents, isoTime, toolPath, usageEvent } from "./events.mjs";
 import {
   OPENCODE_CONFIG_CONTENT_ENV,
   OPENCODE_MANAGED_PREFERENCES,
@@ -207,6 +208,30 @@ export function parseEvents(text) {
   };
 }
 
+/** Normalized events for one raw OpenCode `--format json` event (see src/worker-events.mjs). */
+export function normalizeEvent(event) {
+  if (!event || typeof event !== "object") return [];
+  const time = isoTime(event.timestamp);
+  const part = event.part && typeof event.part === "object" ? event.part : {};
+  if (event.type === "tool_use") {
+    const tool = typeof part.tool === "string" ? part.tool : "unknown";
+    const state = part.state ?? {};
+    const events = [{ time, kind: "tool_call", tool, path: toolPath(state.input) }];
+    const output = typeof state.output === "string" ? state.output : "";
+    const checks = tool === "run_checks" && state.status === "completed" ? checkRunEvents([output], time) : null;
+    if (checks) return [...events, ...checks];
+    const failed = state.status === "error";
+    events.push({ time, kind: "tool_result", tool, ok: !failed, ...boundText(failed ? String(state.error ?? "") : output) });
+    return events;
+  }
+  if (event.type === "text" && typeof part.text === "string") return [{ time, kind: "assistant_text", ...boundText(part.text) }];
+  if (event.type === "reasoning" && typeof part.text === "string") return [{ time, kind: "reasoning", ...boundText(part.text) }];
+  if (event.type === "step_finish") return [usageEvent(time, tokenTotals(part.tokens))];
+  if (event.type === "step_start") return [];
+  if (event.type === "error") return [{ time, kind: "other", type: "error", ...boundText(typeof event.error?.message === "string" ? event.error.message : "") }];
+  return [{ time, kind: "other", type: typeof event.type === "string" ? event.type : "unknown" }];
+}
+
 export const openCodeRunner = Object.freeze({
   type: "opencode",
   label: "OpenCode",
@@ -223,6 +248,7 @@ export const openCodeRunner = Object.freeze({
   runnerFacts,
   responseTokenLimit,
   parseEvents,
+  normalizeEvent,
   // run_checks is a local OpenCode plugin (src/run-checks-opencode-plugin.mjs).
   checkTool: "opencode-plugin",
 });
