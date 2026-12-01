@@ -1,5 +1,6 @@
 import type { AuthService } from '../auth/service.js';
 import type { ProjectHub } from '../projects/hub.js';
+import { actionRoutes } from './action-routes.js';
 import { loginHandler, logoutHandler, sessionHandler } from './auth-routes.js';
 import { eventsHandler } from './events-route.js';
 import { createTinysddClient } from '../tinysdd/client.js';
@@ -46,5 +47,6 @@ export function createRoutes(services: ApiServices): Route[] {
     { method: 'POST', pattern: '/api/setup/create', access: 'session', handler: createHandler(setup) },
     { method: 'POST', pattern: '/api/setup/init', access: 'session', handler: initHandler(setup, hub) },
     { method: 'POST', pattern: '/api/setup/register', access: 'session', handler: registerHandler(setup, hub) },
+    ...actionRoutes(hub, client),
   ];
 }

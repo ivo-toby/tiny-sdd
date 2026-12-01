@@ -105,8 +105,8 @@ describe('launch parsing', () => {
   it('takes run and outcome from result.data and the error code from a failed launcher', () => {
     const request = { id: 'launch-1', taskId: 'alpha', worker: 'qwen', requestedAt: '2026-12-01T10:00:00.000Z', pid: 7 };
     const failed = value(parseLaunch({ request, result: { ok: false, error: { code: 'WORKER_FAILED', message: 'm' }, data: { runId: 'worker-1', outcome: 'timeout' } }, state: 'finished', stopRequestedAt: null, finishedAt: null }));
-    assert.deepEqual([failed.runId, failed.outcome, failed.errorCode, failed.pid], ['worker-1', 'timeout', 'WORKER_FAILED', 7]);
+    assert.deepEqual([failed.runId, failed.outcome, failed.errorCode, failed.errorMessage, failed.pid], ['worker-1', 'timeout', 'WORKER_FAILED', 'm', 7]);
     const running = value(parseLaunch({ request, result: undefined, state: 'running', stopRequestedAt: null, finishedAt: null }));
-    assert.deepEqual([running.runId, running.outcome, running.errorCode], [null, null, null]);
+    assert.deepEqual([running.runId, running.outcome, running.errorCode, running.errorMessage], [null, null, null, null]);
   });
 });

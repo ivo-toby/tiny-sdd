@@ -128,6 +128,8 @@ export interface Launch {
   readonly stopRequestedAt: string | null;
   /** The launcher's own error code when result.json is `{ ok: false }`. */
   readonly errorCode: string | null;
+  /** The launcher's own message for that error, as printed. */
+  readonly errorMessage: string | null;
   readonly raw: { readonly request: Json; readonly result: Json | null };
 }
 
@@ -136,6 +138,19 @@ export interface FeatureAcceptance {
   readonly accepted: boolean;
   readonly stale: boolean;
   readonly eligible: boolean;
+}
+
+/** The state-changing actions of the page; each is one `tinysdd` command. */
+export type ActionName = 'approve' | 'start' | 'stop' | 'apply' | 'review' | 'accept-feature';
+
+/** The answer of an action route: what ran, never what the CLI printed beyond its warnings. */
+export interface ActionData {
+  readonly action: ActionName;
+  readonly taskId: string | null;
+  /** The launch `start` created, or the launch `stop` was sent to. */
+  readonly launchId: string | null;
+  /** The CLI's own warnings, for example about the worker's qualification. */
+  readonly warnings: readonly string[];
 }
 
 export interface ErrorBody {

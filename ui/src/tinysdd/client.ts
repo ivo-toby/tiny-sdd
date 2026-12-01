@@ -6,7 +6,23 @@ import { parseWorkerStatus } from './parse-launch.js';
 import { parseFeatureReport, parsePhaseStatus } from './parse-report.js';
 import { parseInit, parseModels, type InitOutcome } from './parse-setup.js';
 import { parseNext, parseStatus } from './parse-task.js';
-import type { SetupOptionsData } from '../api/contract.js';
+import type { ActionData, SetupOptionsData } from '../api/contract.js';
+import {
+  acceptFeatureArgs,
+  applyArgs,
+  approveArgs,
+  reviewArgs,
+  startArgs,
+  stopArgs,
+  type AcceptFeatureRequest,
+  type ActionContext,
+  type ApplyRequest,
+  type ApproveRequest,
+  type ReviewRequest,
+  type StartRequest,
+  type StopRequest,
+} from './action-args.js';
+import { parseDone, parseStart } from './parse-action.js';
 import type { FeatureReport, Launch, NextData, PhaseStatus, RunEventsPage, StatusData, UsageReport, WorkerInfo } from './types.js';
 
 const STDERR_TAIL_CHARS = 500;
@@ -59,6 +75,14 @@ export interface TinysddClient {
   init(projectPath: string, worker?: InitWorker): Promise<Result<InitOutcome>>;
   /** `models`: the profiles that name a model route. */
   models(projectPath: string): Promise<Result<SetupOptionsData>>;
+  /** The commands below change project state: each is the CLI's own command and the CLI may refuse it. */
+  approveTask(projectPath: string, request: ApproveRequest): Promise<Result<ActionData>>;
+  /** Starts a detached launch; the worker inherits this process's environment. */
+  startWorker(projectPath: string, request: StartRequest): Promise<Result<ActionData>>;
+  stopLaunch(projectPath: string, request: StopRequest): Promise<Result<ActionData>>;
+  applyRun(projectPath: string, request: ApplyRequest): Promise<Result<ActionData>>;
+  reviewTask(projectPath: string, request: ReviewRequest): Promise<Result<ActionData>>;
+  acceptFeature(projectPath: string, request: AcceptFeatureRequest): Promise<Result<ActionData>>;
   /** `worker events`; RUN_NOT_FOUND and RUN_OUTPUT_MISSING of the CLI come back as codes of their own. */
   workerEvents(projectPath: string, runId: string, request: RunEventsRequest): Promise<Result<RunEventsPage>>;
 }
@@ -155,8 +179,16 @@ export function createTinysddClient(options: TinysddClientOptions): TinysddClien
     const result = await run(projectPath, args);
     return result.ok ? parse(result.value) : result;
   };
+  const act = (projectPath: string, args: readonly string[], context: ActionContext, parse: typeof parseDone): Promise<Result<ActionData>> =>
+    typed(projectPath, args, (data) => parse(data, context));
   return {
     run,
+    approveTask: (projectPath, request) => act(projectPath, approveArgs(request), { action: 'approve', taskId: request.taskId, launchId: null }, parseDone),
+    startWorker: (projectPath, request) => act(projectPath, startArgs(request), { action: 'start', taskId: request.taskId, launchId: null }, parseStart),
+    stopLaunch: (projectPath, request) => act(projectPath, stopArgs(request), { action: 'stop', taskId: null, launchId: request.launchId }, parseDone),
+    applyRun: (projectPath, request) => act(projectPath, applyArgs(request), { action: 'apply', taskId: request.taskId, launchId: null }, parseDone),
+    reviewTask: (projectPath, request) => act(projectPath, reviewArgs(request), { action: 'review', taskId: request.taskId, launchId: null }, parseDone),
+    acceptFeature: (projectPath, request) => act(projectPath, acceptFeatureArgs(request), { action: 'accept-feature', taskId: null, launchId: null }, parseDone),
     status: (projectPath, feature) =>
       typed(projectPath, feature === undefined ? ['status'] : ['status', '--feature', feature], parseStatus),
     next: (projectPath) => typed(projectPath, ['next'], parseNext),

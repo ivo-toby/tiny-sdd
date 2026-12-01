@@ -22,12 +22,13 @@ interface ResultFields {
   readonly runId: string | null;
   readonly outcome: string | null;
   readonly errorCode: string | null;
+  readonly errorMessage: string | null;
 }
 
 /** result.json is `{ ok, data? }` or `{ ok: false, error, data? }`; the run and outcome live under `data`. */
 function resultFields(reader: Reader, result: Json | null): ResultFields {
   if (result === null) {
-    return { runId: null, outcome: null, errorCode: null };
+    return { runId: null, outcome: null, errorCode: null, errorMessage: null };
   }
   const data = isRecord(result['data']) ? result['data'] : {};
   const error = isRecord(result['error']) ? result['error'] : {};
@@ -35,6 +36,7 @@ function resultFields(reader: Reader, result: Json | null): ResultFields {
     runId: reader.optStr(data, 'result.data', 'runId'),
     outcome: reader.optStr(data, 'result.data', 'outcome'),
     errorCode: reader.optStr(error, 'result.error', 'code'),
+    errorMessage: reader.optStr(error, 'result.error', 'message'),
   };
 }
 

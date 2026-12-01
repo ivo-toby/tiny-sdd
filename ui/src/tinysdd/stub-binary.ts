@@ -24,6 +24,8 @@ export interface StubControl {
   readonly passthrough: Readonly<Record<string, string>>;
 }
 
+const DONE = 'handmade-action-done.json';
+
 const DEFAULT_REPLAY: Readonly<Record<string, string>> = {
   status: 'status.json',
   next: 'next.json',
@@ -33,6 +35,12 @@ const DEFAULT_REPLAY: Readonly<Record<string, string>> = {
   'worker status': 'handmade-worker-status-finished.json',
   'config show': 'config-show.json',
   models: 'handmade-models.json',
+  'task approve': DONE,
+  'task apply': DONE,
+  'task review': DONE,
+  'feature accept': DONE,
+  'worker start': 'handmade-worker-start.json',
+  'worker stop': 'handmade-worker-stop.json',
 };
 
 /** A stand-in for the tinysdd CLI: replays recorded output, or misbehaves as `control.json` says. */

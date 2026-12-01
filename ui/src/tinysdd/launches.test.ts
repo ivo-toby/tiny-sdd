@@ -76,7 +76,7 @@ describe('readLaunches', () => {
     const id = 'launch-33333333-3333-3333-3333-333333333333';
     writeLaunch(project, id, { 'request.json': request(id, { pid: DEAD_PID }), 'result.json': { ok: false, error: { code: 'WORKER_NOT_SELECTED', message: 'no worker selected' } } });
     const [launch] = await launchesOf(project);
-    assert.deepEqual([launch?.state, launch?.runId, launch?.outcome, launch?.errorCode], ['finished', null, null, 'WORKER_NOT_SELECTED']);
+    assert.deepEqual([launch?.state, launch?.runId, launch?.outcome, launch?.errorCode, launch?.errorMessage], ['finished', null, null, 'WORKER_NOT_SELECTED', 'no worker selected']);
   });
 
   describe('the run of a launch that is still working', () => {

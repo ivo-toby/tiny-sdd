@@ -38,6 +38,7 @@ export function launch(taskId: string, overrides: Partial<Launch> = {}): Launch 
     outcome: null,
     stopRequestedAt: null,
     errorCode: null,
+    errorMessage: null,
     raw: { request: {}, result: null },
     ...overrides,
   };
