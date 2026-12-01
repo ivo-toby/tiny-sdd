@@ -57,12 +57,11 @@ function runningCell(projectId: string, row: TaskRow): HTMLTableCellElement {
 function taskRowEl(projectId: string, row: TaskRow, selected: string | null, active: boolean): HTMLTableRowElement {
   const { task } = row;
   const isSelected = task.id === selected;
-  const link = el('a', { class: 'task-link', href: taskPath(projectId, task.id), 'data-key': task.id, tabindex: active ? '0' : '-1', ...(isSelected ? { 'aria-current': 'page' } : {}) }, mono(task.id, 'task-id'), task.title === null ? null : el('span', { class: 'task-title', title: task.title }, task.title));
+  const link = el('a', { class: 'task-link', href: taskPath(projectId, task.id), 'data-key': task.id, tabindex: active ? '0' : '-1', ...(isSelected ? { 'aria-current': 'page' } : {}) }, el('span', { class: 'task-head' }, mono(task.id, 'task-id'), task.feature === null ? null : mono(task.feature, 'task-feature muted')), task.title === null ? null : el('span', { class: 'task-title', title: task.title }, task.title));
   return el(
     'tr',
     { class: isSelected ? 'selected' : '' },
     el('td', { class: 'c-task' }, link),
-    el('td', { class: 'c-feature', 'data-label': 'Feature' }, task.feature === null ? muted('–') : mono(task.feature)),
     el('td', { class: 'c-status' }, pillEl(row.pill)),
     el('td', { class: 'c-worker', 'data-label': 'Worker' }, row.worker === null ? muted('–') : workerEl(row.worker, row.model)),
     el('td', { class: 'c-waits', 'data-label': 'Waits for' }, row.waitsFor.length === 0 ? muted('–') : ids(row.waitsFor, (id) => taskPath(projectId, id))),
@@ -70,7 +69,7 @@ function taskRowEl(projectId: string, row: TaskRow, selected: string | null, act
   );
 }
 
-const HEADERS = ['Task', 'Feature', 'Status', 'Worker', 'Waits for', 'Running'];
+const HEADERS = ['Task', 'Status', 'Worker', 'Waits for', 'Running'];
 
 function moveFocus(table: HTMLTableElement, key: string): boolean {
   const links = [...table.querySelectorAll<HTMLAnchorElement>('a.task-link')];

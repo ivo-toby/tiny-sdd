@@ -711,8 +711,12 @@ code,
 }
 
 .c-task {
-  width: 34%;
-  max-width: 0;
+  width: 100%;
+}
+
+.task-table th:not(.c-task),
+.task-table td:not(.c-task) {
+  white-space: nowrap;
 }
 
 .task-link {
@@ -725,18 +729,29 @@ code,
   text-decoration: underline;
 }
 
+.task-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  align-items: baseline;
+}
+
 .task-id {
-  display: block;
   color: var(--accent);
   font-weight: 600;
 }
 
+.task-feature {
+  font-size: 12px;
+}
+
 .task-title {
-  display: block;
   overflow: hidden;
   color: var(--muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   font-size: 13px;
 }
 
