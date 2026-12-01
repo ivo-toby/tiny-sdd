@@ -10,6 +10,7 @@ export type ErrorCode =
   | 'LISTEN_FAILED'
   | 'START_FAILED'
   | 'STOP_TIMEOUT'
+  | 'STOP_UNVERIFIED'
   | 'GIT_NOT_FOUND'
   | 'PROJECT_PATH_MISSING'
   | 'PROJECT_NOT_A_DIRECTORY'
@@ -26,7 +27,22 @@ export type ErrorCode =
   | 'TINYSDD_INVALID_OUTPUT'
   | 'TINYSDD_ERROR'
   | 'TINYSDD_SCHEMA_UNSUPPORTED'
-  | 'TINYSDD_READ_FAILED';
+  | 'TINYSDD_READ_FAILED'
+  | 'UNAUTHENTICATED'
+  | 'INVALID_KEY'
+  | 'RATE_LIMITED'
+  | 'HOST_NOT_ALLOWED'
+  | 'ORIGIN_NOT_ALLOWED'
+  | 'UNSUPPORTED_MEDIA_TYPE'
+  | 'BODY_TOO_LARGE'
+  | 'INVALID_BODY'
+  | 'NOT_FOUND'
+  | 'METHOD_NOT_ALLOWED'
+  | 'PROJECT_UNAVAILABLE'
+  | 'TASK_NOT_FOUND'
+  | 'FILE_OUTSIDE_PROJECT'
+  | 'FILE_NOT_FOUND'
+  | 'INTERNAL_ERROR';
 
 /** The CLI's own `{ ok: false, error }`, kept as printed. */
 export interface CliError {

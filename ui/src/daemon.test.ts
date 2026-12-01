@@ -100,6 +100,7 @@ describe('tiny-sdd-ui start / health / stop', () => {
     assert.deepEqual(health.body, {
       ok: true,
       version: version.value,
+      pid: child.pid,
       tinysdd: { version: version.value, path: sandbox.env['TINYSDD_BIN'] },
     });
 
@@ -207,6 +208,16 @@ describe('tiny-sdd-ui start / health / stop', () => {
         'tiny-sdd-ui: Cannot listen on 127.0.0.1:4817: the address is already in use\n',
     );
     assert.equal(`${result.stdout}${result.stderr}`.includes(key), false);
+  });
+
+  it('refuses to start on a wildcard address without allowedHosts', async () => {
+    const sandbox = makeSandbox(version.value);
+    writeConfig(sandbox, { host: '0.0.0.0' });
+    const result = await cli(sandbox, ['start']);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /DNS rebinding/);
+    assert.match(result.stderr, /allowedHosts/);
+    assert.equal(existsSync(join(sandbox.dataDir, 'tiny-sdd-ui.pid')), false);
   });
 
   it('rejects a bad command and status/stop --json always print one JSON object', async () => {

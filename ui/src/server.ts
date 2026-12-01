@@ -1,52 +1,150 @@
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { hostAllowed, isStateChanging, originAllowed, type HostPolicy } from './api/guards.js';
+import { readJsonBody, retryAfterHeader, SECURITY_HEADERS, sendError, sendFailure, sendJson } from './api/respond.js';
+import { createRoutes, type ApiServices } from './api/routes.js';
+import { matchRoute, type Route } from './api/router.js';
+import { serveStatic } from './api/static.js';
+import { createAuthService, type AuthService } from './auth/service.js';
+import type { ProjectHub } from './projects/hub.js';
 import { describeError, errnoCode, fail, ok, type Result } from './result.js';
 
-export interface HealthInfo {
+export interface ServerOptions {
   readonly version: string;
   readonly tinysdd: { readonly version: string; readonly path: string };
+  readonly host: string;
+  readonly allowedHosts: readonly string[];
+  readonly trustProxy: boolean;
+  readonly accessKey: string;
+  readonly hub: ProjectHub;
+  /** Folder of the built page, `ui/dist/web`. */
+  readonly staticRoot: string;
+  readonly heartbeatMs?: number;
+  readonly auth?: AuthService;
+  /** Gets the error behind a 500; the message never holds request headers. */
+  readonly onError?: (message: string) => void;
+}
+
+interface Target {
+  readonly path: string;
+  readonly query: URLSearchParams;
 }
 
 const HTTP_OK = 200;
-const HTTP_NOT_FOUND = 404;
-const HTTP_METHOD_NOT_ALLOWED = 405;
-const PLACEHOLDER_ORIGIN = 'http://localhost';
 
-function sendJson(response: ServerResponse, status: number, body: object, headers: Record<string, string> = {}): void {
-  const payload = JSON.stringify(body);
-  response.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': Buffer.byteLength(payload),
-    'cache-control': 'no-store',
-    ...headers,
-  });
-  response.end(payload);
+function parseTarget(request: IncomingMessage): Target | undefined {
+  const raw = request.url ?? '';
+  if (!raw.startsWith('/')) {
+    return undefined;
+  }
+  const [path = '', query = ''] = raw.split('?', 2);
+  return { path, query: new URLSearchParams(query) };
 }
 
-function requestPath(request: IncomingMessage): string {
-  try {
-    return new URL(request.url ?? '/', PLACEHOLDER_ORIGIN).pathname;
-  } catch {
-    return '';
+function isApi(path: string): boolean {
+  return path === '/api' || path.startsWith('/api/');
+}
+
+class App {
+  private readonly auth: AuthService;
+  private readonly routes: Route[];
+  private readonly policy: HostPolicy;
+
+  constructor(private readonly options: ServerOptions) {
+    this.auth = options.auth ?? createAuthService({ accessKey: options.accessKey, trustProxy: options.trustProxy });
+    const services: ApiServices =
+      options.heartbeatMs === undefined
+        ? { auth: this.auth, hub: options.hub }
+        : { auth: this.auth, hub: options.hub, heartbeatMs: options.heartbeatMs };
+    this.routes = createRoutes(services);
+    this.policy = { host: options.host, allowedHosts: options.allowedHosts };
+  }
+
+  async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      response.setHeader(name, value);
+    }
+    const target = parseTarget(request);
+    if (target === undefined) {
+      sendError(response, 'NOT_FOUND', 'Not found');
+    } else if (target.path === '/health') {
+      this.health(request, response);
+    } else if (!hostAllowed(request, this.policy)) {
+      sendError(response, 'HOST_NOT_ALLOWED', 'The Host header does not name this server.');
+    } else if (isStateChanging(request.method ?? 'GET') && !originAllowed(request)) {
+      sendError(response, 'ORIGIN_NOT_ALLOWED', 'The Origin header is missing or foreign.');
+    } else if (isApi(target.path)) {
+      await this.api(request, response, target);
+    } else {
+      await this.page(request, response, target);
+    }
+  }
+
+  private health(request: IncomingMessage, response: ServerResponse): void {
+    if (request.method !== 'GET') {
+      sendError(response, 'METHOD_NOT_ALLOWED', 'Use GET', { allow: 'GET' });
+      return;
+    }
+    const { version, tinysdd } = this.options;
+    sendJson(response, HTTP_OK, { ok: true, version, pid: process.pid, tinysdd });
+  }
+
+  private async page(request: IncomingMessage, response: ServerResponse, target: Target): Promise<void> {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      sendError(response, 'METHOD_NOT_ALLOWED', 'Use GET', { allow: 'GET, HEAD' });
+      return;
+    }
+    await serveStatic(request, response, this.options.staticRoot, target.path);
+  }
+
+  private async api(request: IncomingMessage, response: ServerResponse, target: Target): Promise<void> {
+    const match = matchRoute(this.routes, request.method ?? 'GET', target.path);
+    if (match.kind === 'none') {
+      sendError(response, 'NOT_FOUND', 'Not found');
+      return;
+    }
+    if (match.kind === 'method') {
+      sendError(response, 'METHOD_NOT_ALLOWED', `Use ${match.allow.join(', ')}`, { allow: match.allow.join(', ') });
+      return;
+    }
+    if (match.route.access === 'session' && !this.permit(request, response)) {
+      return;
+    }
+    const body = request.method === 'POST' ? await readJsonBody(request) : ok(undefined);
+    if (!body.ok) {
+      request.resume();
+      sendFailure(response, body.error, { connection: 'close' });
+      return;
+    }
+    await match.route.handler({ request, response, params: match.params, query: target.query, body: body.value });
+  }
+
+  /** True when the caller may proceed; otherwise the refusal is already sent. */
+  private permit(request: IncomingMessage, response: ServerResponse): boolean {
+    const outcome = this.auth.authenticate(request);
+    if (outcome.kind === 'authenticated') {
+      return true;
+    }
+    if (outcome.kind === 'limited') {
+      sendError(response, 'RATE_LIMITED', 'Too many failed attempts. Try again later.', retryAfterHeader(outcome.retryAfterSeconds));
+    } else {
+      sendError(response, 'UNAUTHENTICATED', 'Log in with the access key first.');
+    }
+    return false;
   }
 }
 
-export function createServer(health: HealthInfo): Server {
+export function createServer(options: ServerOptions): Server {
+  const app = new App(options);
   return createHttpServer((request, response) => {
-    if (requestPath(request) !== '/health') {
-      sendJson(response, HTTP_NOT_FOUND, { ok: false, error: { code: 'NOT_FOUND', message: 'Not found' } });
-      return;
-    }
-    if (request.method !== 'GET') {
-      sendJson(
-        response,
-        HTTP_METHOD_NOT_ALLOWED,
-        { ok: false, error: { code: 'METHOD_NOT_ALLOWED', message: 'Use GET' } },
-        { allow: 'GET' },
-      );
-      return;
-    }
-    sendJson(response, HTTP_OK, { ok: true, version: health.version, tinysdd: health.tinysdd });
+    app.handle(request, response).catch((error: unknown) => {
+      options.onError?.(`request failed: ${describeError(error)}`);
+      if (!response.headersSent) {
+        sendError(response, 'INTERNAL_ERROR', 'Internal error');
+      } else {
+        response.destroy();
+      }
+    });
   });
 }
 

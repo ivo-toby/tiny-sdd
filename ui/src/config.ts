@@ -10,6 +10,10 @@ export interface Config {
   readonly dataDir: string;
   readonly accessKey: string;
   readonly tinysddBin?: string;
+  /** Trust `X-Forwarded-Proto` and `X-Forwarded-For` from a reverse proxy in front of the daemon. Default false. */
+  readonly trustProxy?: boolean;
+  /** Extra `Host` header values (`host` or `host:port`) the server answers to. */
+  readonly allowedHosts?: readonly string[];
 }
 
 export const DEFAULT_HOST = '127.0.0.1';
@@ -20,7 +24,7 @@ const ACCESS_KEY_BYTES = 32;
 const MIN_ACCESS_KEY_LENGTH = 32;
 const PRIVATE_FILE_MODE = 0o600;
 const PRIVATE_DIR_MODE = 0o700;
-const KNOWN_KEYS = new Set(['host', 'port', 'dataDir', 'accessKey', 'tinysddBin']);
+const KNOWN_KEYS = new Set(['host', 'port', 'dataDir', 'accessKey', 'tinysddBin', 'trustProxy', 'allowedHosts']);
 
 type Raw = Record<string, unknown>;
 
@@ -52,20 +56,28 @@ function readPort(raw: Raw): number | Error {
   return isPort ? port : new Error(`"port" must be an integer from 0 to ${String(MAX_PORT)} (0 picks a free port)`);
 }
 
-export function validateConfig(raw: unknown, file: string): Result<Config> {
-  if (!isRecord(raw)) {
-    return invalid(file, 'the top level must be a JSON object');
+function readTrustProxy(raw: Raw): boolean | undefined | Error {
+  const value = raw['trustProxy'];
+  return value === undefined || typeof value === 'boolean' ? value : new Error('"trustProxy" must be true or false');
+}
+
+function readAllowedHosts(raw: Raw): readonly string[] | undefined | Error {
+  const value = raw['allowedHosts'];
+  if (value === undefined) {
+    return undefined;
   }
-  const unknownKey = Object.keys(raw).find((key) => !KNOWN_KEYS.has(key));
-  if (unknownKey !== undefined) {
-    return invalid(file, `unknown key "${unknownKey}"`);
-  }
+  const valid = Array.isArray(value) && value.every((item) => typeof item === 'string' && item.trim() !== '');
+  return valid ? value.filter((item): item is string => typeof item === 'string') : new Error('"allowedHosts" must be a list of non-empty strings');
+}
+
+type Required4 = Pick<Config, 'host' | 'port' | 'dataDir' | 'accessKey'>;
+type Optional3 = Pick<Config, 'tinysddBin' | 'trustProxy' | 'allowedHosts'>;
+
+function readRequired(raw: Raw, file: string): Result<Required4> {
   const host = check(readString(raw, 'host', nonBlank), file);
   const port = check(readPort(raw), file);
   const dataDir = check(readString(raw, 'dataDir', absolutePath), file);
   const accessKey = check(readString(raw, 'accessKey', longEnough), file);
-  const binRaw = raw['tinysddBin'];
-  const tinysddBin = binRaw === undefined ? ok(undefined) : check(readString(raw, 'tinysddBin', nonBlank), file);
   if (!host.ok) {
     return host;
   }
@@ -75,14 +87,43 @@ export function validateConfig(raw: unknown, file: string): Result<Config> {
   if (!dataDir.ok) {
     return dataDir;
   }
-  if (!accessKey.ok) {
-    return accessKey;
-  }
+  return accessKey.ok ? ok({ host: host.value, port: port.value, dataDir: dataDir.value, accessKey: accessKey.value }) : accessKey;
+}
+
+function readOptional(raw: Raw, file: string): Result<Optional3> {
+  const tinysddBin = raw['tinysddBin'] === undefined ? ok(undefined) : check(readString(raw, 'tinysddBin', nonBlank), file);
+  const trustProxy = check(readTrustProxy(raw), file);
+  const allowedHosts = check(readAllowedHosts(raw), file);
   if (!tinysddBin.ok) {
     return tinysddBin;
   }
-  const base = { host: host.value, port: port.value, dataDir: dataDir.value, accessKey: accessKey.value };
-  return ok(tinysddBin.value === undefined ? base : { ...base, tinysddBin: tinysddBin.value });
+  if (!trustProxy.ok) {
+    return trustProxy;
+  }
+  if (!allowedHosts.ok) {
+    return allowedHosts;
+  }
+  return ok({
+    ...(tinysddBin.value === undefined ? {} : { tinysddBin: tinysddBin.value }),
+    ...(trustProxy.value === undefined ? {} : { trustProxy: trustProxy.value }),
+    ...(allowedHosts.value === undefined ? {} : { allowedHosts: allowedHosts.value }),
+  });
+}
+
+export function validateConfig(raw: unknown, file: string): Result<Config> {
+  if (!isRecord(raw)) {
+    return invalid(file, 'the top level must be a JSON object');
+  }
+  const unknownKey = Object.keys(raw).find((key) => !KNOWN_KEYS.has(key));
+  if (unknownKey !== undefined) {
+    return invalid(file, `unknown key "${unknownKey}"`);
+  }
+  const required = readRequired(raw, file);
+  if (!required.ok) {
+    return required;
+  }
+  const optional = readOptional(raw, file);
+  return optional.ok ? ok({ ...required.value, ...optional.value }) : optional;
 }
 
 function applyOverrides(config: Config, locations: Locations): Config {
@@ -145,4 +186,19 @@ export function loadOrCreateConfig(locations: Locations): Result<LoadedConfig> {
   }
   const created = createConfig(locations);
   return created.ok ? ok({ config: created.value, created: true }) : created;
+}
+
+const WILDCARD_HOSTS = new Set(['0.0.0.0', '::']);
+
+/** A daemon on every interface needs named hosts, or a page on another site could reach it by DNS rebinding. */
+export function checkExposure(config: Config, configFile: string): Result<void> {
+  if (!WILDCARD_HOSTS.has(config.host) || (config.allowedHosts ?? []).length > 0) {
+    return ok(undefined);
+  }
+  return fail(
+    'CONFIG_INVALID',
+    `"host" is ${config.host}, which listens on every network interface, and "allowedHosts" is empty. ` +
+      'Without it the daemon cannot tell its own name from a hostile page that resolves to this machine (DNS rebinding). ' +
+      `Add the names you reach it by to "allowedHosts" in ${configFile} (for example ["tinysdd.example.net:4817"]), or set "host" to 127.0.0.1.`,
+  );
 }

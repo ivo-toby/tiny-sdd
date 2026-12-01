@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { loadConfig, loadOrCreateConfig, validateConfig } from './config.js';
+import { checkExposure, loadConfig, loadOrCreateConfig, validateConfig } from './config.js';
 import { resolveLocations } from './paths.js';
 import { makeTempDir, TEST_ACCESS_KEY } from './testing.js';
 
@@ -119,5 +119,34 @@ describe('loadOrCreateConfig', () => {
     mkdirSync(locations.configFile);
     const result = loadOrCreateConfig(locations);
     assert.equal(result.ok ? undefined : result.error.code, 'CONFIG_IO');
+  });
+});
+
+describe('trustProxy, allowedHosts and checkExposure', () => {
+  it('accepts both optional keys and keeps them off the defaults', () => {
+    const result = validateConfig({ ...VALID, trustProxy: true, allowedHosts: ['a.test:4817'] }, 'cfg.json');
+    assert.deepEqual(result, { ok: true, value: { ...VALID, trustProxy: true, allowedHosts: ['a.test:4817'] } });
+    assert.deepEqual(validateConfig(VALID, 'cfg.json'), { ok: true, value: VALID });
+  });
+
+  it('rejects a wrong type for either key', () => {
+    assert.match(failureMessage({ ...VALID, trustProxy: 'yes' }), /"trustProxy" must be true or false/);
+    for (const allowedHosts of ['a.test', [1], [''], null]) {
+      assert.match(failureMessage({ ...VALID, allowedHosts }), /"allowedHosts" must be a list of non-empty strings/);
+    }
+  });
+
+  it('refuses a wildcard host without allowedHosts and explains why', () => {
+    for (const host of ['0.0.0.0', '::']) {
+      const refused = checkExposure({ ...VALID, host }, '/etc/cfg.json');
+      assert.ok(!refused.ok);
+      assert.equal(refused.error.code, 'CONFIG_INVALID');
+      assert.match(refused.error.message, /DNS rebinding/);
+      assert.match(refused.error.message, /allowedHosts/);
+      assert.equal(checkExposure({ ...VALID, host, allowedHosts: [] }, 'c').ok, false);
+      assert.equal(checkExposure({ ...VALID, host, allowedHosts: ['x.test'] }, 'c').ok, true);
+    }
+    assert.equal(checkExposure(VALID, 'c').ok, true);
+    assert.equal(checkExposure({ ...VALID, host: '10.0.0.5' }, 'c').ok, true);
   });
 });

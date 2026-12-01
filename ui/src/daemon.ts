@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { loadOrCreateConfig, type Config } from './config.js';
+import { checkExposure, loadOrCreateConfig, type Config } from './config.js';
 import { logFilePath, pidFilePath, type Env, type Locations } from './paths.js';
 import {
   acquirePidFile,
@@ -14,8 +14,9 @@ import {
   type PidState,
 } from './pidfile.js';
 import { describeError, fail, ok, type Result } from './result.js';
-import { validateAllProjects } from './projects/registry.js';
+import { createProjectHub } from './projects/hub.js';
 import { closeServer, createServer, listen } from './server.js';
+import { connectHost, isRecordedDaemon } from './daemon-verify.js';
 import { requireMinimumVersion, resolveBinary, type TinysddBinary } from './tinysdd-binary.js';
 
 export interface StartContext {
@@ -38,7 +39,6 @@ const DETACH_TIMEOUT_MS = 10_000;
 const POLL_INTERVAL_MS = 50;
 const HEALTH_TIMEOUT_MS = 2000;
 const MS_PER_SECOND = 1000;
-const WILDCARD_TO_LOOPBACK: Readonly<Record<string, string>> = { '0.0.0.0': '127.0.0.1', '::': '::1' };
 const PRIVATE_DIR_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
 
@@ -48,6 +48,10 @@ export async function prepareStart(context: StartContext): Promise<Result<Prepar
     return loaded;
   }
   const { config, created } = loaded.value;
+  const exposed = checkExposure(config, context.locations.configFile);
+  if (!exposed.ok) {
+    return exposed;
+  }
   const found = await resolveBinary(
     config.tinysddBin === undefined
       ? { env: context.env, siblingPath: context.siblingBinaryPath }
@@ -84,19 +88,8 @@ function waitForSignal(): Promise<void> {
   });
 }
 
-/** Logs one line per unavailable project; entries are never removed. */
-async function reportUnavailableProjects(dataDir: string, binaryPath: string, announce: (line: string) => void): Promise<void> {
-  const statuses = await validateAllProjects(dataDir, binaryPath);
-  if (!statuses.ok) {
-    announce(`project registry unusable: ${statuses.error.code}: ${statuses.error.message}`);
-    return;
-  }
-  for (const status of statuses.value) {
-    if (!status.available) {
-      announce(`project ${status.id} (${status.path}) unavailable: ${status.reason.code}: ${status.reason.message}`);
-    }
-  }
-}
+const STATIC_ROOT = fileURLToPath(new URL('./web/', import.meta.url));
+const ENTRY_FILE = fileURLToPath(new URL('./bin.js', import.meta.url));
 
 /** Serves until SIGINT or SIGTERM, then removes the pid file. */
 export async function runForeground(
@@ -105,10 +98,21 @@ export async function runForeground(
   announce: (line: string) => void,
 ): Promise<Result<void>> {
   const { config, tinysdd, pidFile } = prepared;
-  await reportUnavailableProjects(config.dataDir, tinysdd.path, announce);
-  const server = createServer({ version, tinysdd: { version: tinysdd.version, path: tinysdd.path } });
+  const hub = await createProjectHub({ dataDir: config.dataDir, binaryPath: tinysdd.path, announce });
+  const server = createServer({
+    version,
+    tinysdd: { version: tinysdd.version, path: tinysdd.path },
+    host: config.host,
+    allowedHosts: config.allowedHosts ?? [],
+    trustProxy: config.trustProxy ?? false,
+    accessKey: config.accessKey,
+    hub,
+    staticRoot: STATIC_ROOT,
+    onError: announce,
+  });
   const listening = await listen(server, config.host, config.port);
   if (!listening.ok) {
+    await hub.close();
     return listening;
   }
   const info: PidInfo = {
@@ -122,6 +126,7 @@ export async function runForeground(
   const acquired = acquirePidFile(pidFile, info);
   if (!acquired.ok) {
     await closeServer(server);
+    await hub.close();
     return acquired;
   }
   const releaseOnExit = (): void => {
@@ -133,14 +138,10 @@ export async function runForeground(
   announce(`tiny-sdd-ui ${version} listening on http://${config.host}:${String(info.port)} (pid ${String(process.pid)})`);
   await signalled;
   await closeServer(server);
+  await hub.close();
   releaseOnExit();
   process.off('exit', releaseOnExit);
   return ok(undefined);
-}
-
-function connectHost(host: string): string {
-  const reachable = WILDCARD_TO_LOOPBACK[host] ?? host;
-  return reachable.includes(':') ? `[${reachable}]` : reachable;
 }
 
 async function answersHealth(info: PidInfo): Promise<boolean> {
@@ -213,6 +214,15 @@ async function waitForExit(pid: number): Promise<boolean> {
   return !isProcessAlive(pid);
 }
 
+function unverifiedMessage(pid: number, pidFile: string): string {
+  return (
+    `Process ${String(pid)} is recorded in ${pidFile} as the daemon, but it did not confirm it (no /health answer with that pid, ` +
+    `and /proc does not show it running ${ENTRY_FILE}), so no signal was sent. ` +
+    `Check by hand: "ps -p ${String(pid)} -o args=". If it is a tiny-sdd-ui daemon, stop it with "kill ${String(pid)}"; ` +
+    `if it is something else, delete ${pidFile}.`
+  );
+}
+
 export async function stopDaemon(dataDir: string): Promise<Result<StopOutcome>> {
   const pidFile = pidFilePath(dataDir);
   const state = inspectPidFile(pidFile);
@@ -226,7 +236,11 @@ export async function stopDaemon(dataDir: string): Promise<Result<StopOutcome>> 
     const removed = removeStalePidFile(pidFile);
     return removed.ok ? ok({ stopped: false }) : removed;
   }
-  const { pid } = state.value.info;
+  const { info } = state.value;
+  const { pid } = info;
+  if (!(await isRecordedDaemon(info, ENTRY_FILE))) {
+    return fail('STOP_UNVERIFIED', unverifiedMessage(pid, pidFile));
+  }
   process.kill(pid, 'SIGTERM');
   if (!(await waitForExit(pid))) {
     return fail('STOP_TIMEOUT', `Process ${String(pid)} did not exit within ${String(STOP_TIMEOUT_MS / MS_PER_SECOND)} seconds after SIGTERM.`);
