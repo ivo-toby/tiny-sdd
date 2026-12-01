@@ -1,7 +1,8 @@
-import type { SetupOptionsData } from '../../../src/api/contract.js';
+import type { PiModelsData, SetupOptionsData, SetupProfile } from '../../../src/api/contract.js';
 import type { InitWorkerChoice } from '../api.js';
-import { el } from '../dom.js';
-import { defaultProvider, profileLabel } from '../setup-model.js';
+import { commandBlock, el } from '../dom.js';
+import { newProfileCommand, profileLabel, profilesForModel } from '../setup-model.js';
+import { createPicker } from './setup-picker.js';
 
 export interface WorkerForm {
   readonly root: HTMLElement;
@@ -10,80 +11,94 @@ export interface WorkerForm {
 }
 
 const DEFAULT_WORKER_NAME = 'worker';
+const PICK = 'Choose a profile.';
 
-function labelled(id: string, text: string, input: HTMLElement, help?: string): HTMLElement {
-  return el('div', { class: 'setup-field' }, el('label', { for: id, class: 'field-label' }, text), input, help === undefined ? null : el('p', { id: `${id}-help`, class: 'muted help' }, help));
-}
+/** The profiles whose route is the chosen model: none (say so), one (used), or several (the operator picks). */
+class ProfileChooser {
+  readonly root = el('div', { class: 'setup-field', 'aria-live': 'polite' });
+  private matches: SetupProfile[] = [];
+  private select: HTMLSelectElement | undefined;
 
-function emptyForm(options: SetupOptionsData | null): WorkerForm {
-  const reason = options === null ? 'The model profiles could not be read.' : 'TinySDD lists no model profile that names a model route.';
-  return { root: el('p', { class: 'muted' }, `${reason} The project is initialised without a worker; you can configure one later.`), choice: () => null };
-}
+  constructor(private readonly profiles: readonly SetupProfile[] | null) {}
 
-type Profile = SetupOptionsData['profiles'][number];
-
-interface Fields {
-  readonly root: HTMLElement;
-  readonly selected: () => Profile | undefined;
-  readonly name: HTMLInputElement;
-  readonly provider: HTMLInputElement;
-}
-
-/** Profile select, worker name and provider; the provider follows the profile until the operator edits it. */
-function createFields(profiles: readonly Profile[]): Fields {
-  const profile = el('select', { id: 'worker-profile' }, ...profiles.map((item) => el('option', { value: item.id }, profileLabel(item))));
-  const route = el('p', { class: 'muted help' });
-  const name = el('input', { id: 'worker-name', type: 'text', value: DEFAULT_WORKER_NAME, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'worker-name-help' });
-  const provider = el('input', { id: 'worker-provider', type: 'text', autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'worker-provider-help' });
-  const edited = { provider: false };
-  const selected = (): Profile | undefined => profiles.find((item) => item.id === profile.value);
-  const showRoute = (): void => {
-    const routeText = selected()?.route ?? '';
-    route.textContent = `Model: ${routeText}`;
-    if (!edited.provider) {
-      provider.value = defaultProvider(routeText);
-    }
-  };
-  provider.addEventListener('input', () => {
-    edited.provider = true;
-  });
-  profile.addEventListener('change', showRoute);
-  showRoute();
-  const root = el(
-    'div',
-    { class: 'setup-fields' },
-    labelled('worker-profile', 'Model profile', profile),
-    route,
-    labelled('worker-name', 'Worker name', name, 'Lowercase letters, digits, - and _.'),
-    labelled('worker-provider', 'Provider', provider, 'The provider id of the worker, usually the first part of the model route.'),
-  );
-  return { root, selected, name, provider };
-}
-
-/** The worker choice for `init`: a profile from `tinysdd models`, a worker name, and the provider id. */
-export function createWorkerForm(options: SetupOptionsData | null): WorkerForm {
-  const profiles = options?.profiles ?? [];
-  if (profiles.length === 0) {
-    return emptyForm(options);
+  update(model: string): void {
+    this.select = undefined;
+    this.matches = this.profiles === null ? [] : profilesForModel(this.profiles, model);
+    this.root.replaceChildren(...this.nodes(model));
   }
+
+  private nodes(model: string): Node[] {
+    if (model === '') {
+      return [];
+    }
+    if (this.profiles === null) {
+      return [el('p', { class: 'muted help' }, 'The model profiles could not be read, so the worker is set up without a profile.')];
+    }
+    if (this.matches.length === 0) {
+      return [
+        el('p', {}, 'No model profile names this model. The worker is set up without a profile. To make one for it, run:'),
+        commandBlock(newProfileCommand(model), 'create a profile for this model'),
+      ];
+    }
+    const [only] = this.matches;
+    if (this.matches.length === 1 && only !== undefined) {
+      return [el('p', {}, 'Model profile: ', el('span', { class: 'mono' }, profileLabel(only)))];
+    }
+    return this.severalNodes();
+  }
+
+  private severalNodes(): Node[] {
+    const select = el('select', { id: 'worker-profile' }, el('option', { value: '' }, 'Choose…'), ...this.matches.map((item) => el('option', { value: item.id }, profileLabel(item))));
+    this.select = select;
+    return [el('label', { for: 'worker-profile', class: 'field-label' }, 'Model profile (several match this model)'), select];
+  }
+
+  /** The profile id to use, undefined for none, or the sentence that says one must be chosen. */
+  profile(): string | undefined | { readonly missing: string } {
+    if (this.select !== undefined) {
+      return this.select.value === '' ? { missing: PICK } : this.select.value;
+    }
+    return this.matches.length === 1 ? this.matches[0]?.id : undefined;
+  }
+}
+
+function nameField(): { readonly node: HTMLElement; readonly input: HTMLInputElement } {
+  const input = el('input', { id: 'worker-name', type: 'text', value: DEFAULT_WORKER_NAME, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'worker-name-help' });
+  const node = el('div', { class: 'setup-field' }, el('label', { for: 'worker-name', class: 'field-label' }, 'Worker name'), input, el('p', { id: 'worker-name-help', class: 'muted help' }, 'Lowercase letters, digits, - and _.'));
+  return { node, input };
+}
+
+/** The worker choice for `init`: a name, a Pi provider and model, and the profile that matches the model. */
+export function createWorkerForm(options: SetupOptionsData | null, pi: PiModelsData | null): WorkerForm {
   const use = el('input', { id: 'use-worker', type: 'checkbox', checked: '' });
-  const fields = createFields(profiles);
-  use.addEventListener('change', () => {
-    fields.root.hidden = !use.checked;
+  const picker = createPicker(pi);
+  const chooser = new ProfileChooser(options === null ? null : options.profiles);
+  const name = nameField();
+  picker.onModel(() => {
+    chooser.update(picker.values().model);
   });
-  const root = el('fieldset', { class: 'setup-worker' }, el('legend', {}, 'Worker'), el('label', { class: 'check', for: 'use-worker' }, use, ' Set up a worker now'), fields.root);
+  const fields = el('div', { class: 'setup-fields' }, name.node, picker.root, chooser.root);
+  use.addEventListener('change', () => {
+    fields.hidden = !use.checked;
+  });
+  const root = el('fieldset', { class: 'setup-worker' }, el('legend', {}, 'Worker'), el('label', { class: 'check', for: 'use-worker' }, use, ' Set up a worker now'), fields);
   return {
     root,
     choice() {
-      const item = fields.selected();
-      if (!use.checked || item === undefined) {
+      if (!use.checked) {
         return null;
       }
-      const values = { name: fields.name.value.trim(), provider: fields.provider.value.trim() };
-      if (values.name === '' || values.provider === '') {
-        return 'Give the worker a name and a provider, or untick "Set up a worker now".';
+      const given = name.input.value.trim();
+      const problem = picker.problem() ?? (given === '' ? 'Give the worker a name.' : null);
+      if (problem !== null) {
+        return problem;
       }
-      return { ...values, model: item.route, profile: item.id };
+      const profile = chooser.profile();
+      if (typeof profile === 'object') {
+        return profile.missing;
+      }
+      const { provider, model } = picker.values();
+      return { name: given, provider, model, ...(profile === undefined ? {} : { profile }) };
     },
   };
 }

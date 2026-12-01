@@ -7,7 +7,7 @@ import { createTinysddClient } from '../tinysdd/client.js';
 import { listHandler, snapshotHandler, taskHandler } from './project-routes.js';
 import type { Route } from './router.js';
 import { runEventsHandler, runInfoHandler, runStreamHandler } from './run-routes.js';
-import { createHandler, initHandler, inspectHandler, optionsHandler, registerHandler } from './setup-routes.js';
+import { createHandler, initHandler, inspectHandler, optionsHandler, piModelsHandler, registerHandler } from './setup-routes.js';
 import { createRunStreams, RUN_EVENTS_PAGE } from './run-stream.js';
 
 export interface ApiServices {
@@ -21,6 +21,8 @@ export interface ApiServices {
   /** The folders the setup routes may create, initialise or register projects in. */
   readonly projectRoots: readonly string[];
   /** Polling of a followed run; the defaults are 1500 ms, growing to 8000 ms while nothing is new. */
+  /** Pi's agent directory, where `models.json` is read; default `$PI_CODING_AGENT_DIR`, else `~/.config/pi/agent`. */
+  readonly piAgentDir?: string;
   readonly runPoll?: { readonly pollMs: number; readonly maxPollMs: number };
 }
 
@@ -44,6 +46,7 @@ export function createRoutes(services: ApiServices): Route[] {
     { method: 'GET', pattern: '/api/projects/:id/runs/:runId/stream', access: 'session', handler: runStreamHandler(hub, streams, services.heartbeatMs) },
     { method: 'POST', pattern: '/api/setup/inspect', access: 'session', handler: inspectHandler(setup, hub) },
     { method: 'POST', pattern: '/api/setup/options', access: 'session', handler: optionsHandler(setup) },
+    { method: 'GET', pattern: '/api/setup/pi-models', access: 'session', handler: piModelsHandler(services.piAgentDir) },
     { method: 'POST', pattern: '/api/setup/create', access: 'session', handler: createHandler(setup) },
     { method: 'POST', pattern: '/api/setup/init', access: 'session', handler: initHandler(setup, hub) },
     { method: 'POST', pattern: '/api/setup/register', access: 'session', handler: registerHandler(setup, hub) },

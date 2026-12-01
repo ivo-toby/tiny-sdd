@@ -365,3 +365,13 @@ export interface SetupInitData {
 export interface SetupRegisterData {
   readonly project: { readonly id: string; readonly name: string; readonly path: string };
 }
+
+/** One provider of Pi's `models.json`: its name and the ids of its models. Nothing else of the file is ever sent. */
+export interface PiProvider {
+  readonly id: string;
+  readonly models: readonly string[];
+}
+
+export interface PiModelsData {
+  readonly providers: readonly PiProvider[];
+}

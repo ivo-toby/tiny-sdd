@@ -3,6 +3,7 @@ import type {
   ActionData,
   Envelope,
   ErrorBody,
+  PiModelsData,
   ProjectListData,
   ProjectSnapshotData,
   SessionData,
@@ -61,6 +62,10 @@ function isInspection(value: unknown): value is SetupInspection {
 
 function isSetupOptions(value: unknown): value is SetupOptionsData {
   return hasKeys(value, ['profiles', 'warnings']) && Array.isArray(value['profiles']) && Array.isArray(value['warnings']);
+}
+
+function isPiModels(value: unknown): value is PiModelsData {
+  return hasKeys(value, ['providers']) && Array.isArray(value['providers']);
 }
 
 function isSetupInit(value: unknown): value is SetupInitData {
@@ -181,7 +186,8 @@ export interface InitWorkerChoice {
   readonly name: string;
   readonly provider: string;
   readonly model: string;
-  readonly profile: string;
+  /** Absent when no profile matches the model. */
+  readonly profile?: string;
 }
 
 /** What the folder is; changes nothing. */
@@ -191,6 +197,11 @@ export async function setupInspect(path: string): Promise<Reply<SetupInspection>
 
 export async function setupOptions(path: string): Promise<Reply<SetupOptionsData>> {
   return narrow(await call('/api/setup/options', post({ path })), isSetupOptions, 'the model profiles');
+}
+
+/** Provider names and model ids of Pi's own list; the daemon sends nothing else of that file. */
+export async function getPiModels(): Promise<Reply<PiModelsData>> {
+  return narrow(await call('/api/setup/pi-models', GET), isPiModels, 'the Pi model list');
 }
 
 /** Makes the folder and/or runs `git init`, each only when asked. */

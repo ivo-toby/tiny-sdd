@@ -1,17 +1,31 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { SetupInspection, SetupState } from '../../src/api/contract.js';
-import { defaultProvider, describeFailure, profileLabel, stepOf, toneOf } from './setup-model.js';
+import type { SetupInspection, SetupProfile, SetupState } from '../../src/api/contract.js';
+import { describeFailure, filterModels, newProfileCommand, profileLabel, profilesForModel, stepOf, toneOf } from './setup-model.js';
 
 function inspection(state: SetupState): SetupInspection {
   return { path: '/w/app', state, message: 'm', code: null, projectId: null, suggestedName: 'app' };
 }
 
 describe('setup model', () => {
-  it('takes the provider from the first part of the route', () => {
-    assert.equal(defaultProvider('titan/llamacpp/flint'), 'titan');
-    assert.equal(defaultProvider('single'), 'single');
-    assert.equal(defaultProvider(''), '');
+  it('offers the profiles whose route is exactly the chosen model', () => {
+    const profile = (id: string, route: string): SetupProfile => ({ id, route, status: null, contextWindow: null, pass1: null });
+    const profiles = [profile('a', 'qwen3'), profile('b', 'qwen3'), profile('c', 'qwen3-coder'), profile('d', 'gemma')];
+    assert.deepEqual(profilesForModel(profiles, 'qwen3').map((item) => item.id), ['a', 'b']);
+    assert.deepEqual(profilesForModel(profiles, 'qwen'), []);
+    assert.deepEqual(profilesForModel(profiles, ''), []);
+  });
+
+  it('filters the model list by a case-insensitive part of the id', () => {
+    const models = ['Qwen3-Coder-30B', 'gemma4-26b', 'qwen3-8b'];
+    assert.deepEqual(filterModels(models, 'QWEN'), ['Qwen3-Coder-30B', 'qwen3-8b']);
+    assert.deepEqual(filterModels(models, '  '), models);
+    assert.deepEqual(filterModels(models, 'zzz'), []);
+  });
+
+  it('names the command that makes a profile for a model', () => {
+    assert.equal(newProfileCommand('qwen3-coder-30b'), 'tinysdd profiles new --route qwen3-coder-30b');
+    assert.equal(newProfileCommand('weird model'), "tinysdd profiles new --route 'weird model'");
   });
 
   it('labels a profile with the facts it has', () => {

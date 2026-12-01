@@ -1,11 +1,23 @@
 import type { Failure } from './api.js';
 import type { SetupInspection, SetupProfile, SetupState } from '../../src/api/contract.js';
+import { shellQuote } from './format.js';
 
 const PERCENT = 100;
 
-/** The Pi provider id usually is the first part of the model route (`titan/llamacpp/x` → `titan`). */
-export function defaultProvider(route: string): string {
-  return route.split('/')[0] ?? '';
+/** The profiles `tinysdd models` lists whose route is exactly this model id. */
+export function profilesForModel(profiles: readonly SetupProfile[], model: string): SetupProfile[] {
+  return model === '' ? [] : profiles.filter((profile) => profile.route === model);
+}
+
+/** The model ids that contain `query`, ignoring case; the order of the list is kept. */
+export function filterModels(models: readonly string[], query: string): string[] {
+  const needle = query.trim().toLowerCase();
+  return needle === '' ? [...models] : models.filter((model) => model.toLowerCase().includes(needle));
+}
+
+/** The command that makes a profile for a model, for the page to show when none matches. */
+export function newProfileCommand(model: string): string {
+  return `tinysdd profiles new --route ${shellQuote(model)}`;
 }
 
 /** One line for the profile list: id, status and the headline pass rate when the profile has one. */

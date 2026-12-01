@@ -1,4 +1,5 @@
 import type { ProjectHub } from '../projects/hub.js';
+import { piAgentDir, readPiModels } from '../projects/pi-models.js';
 import { createProject, initProject, inspectPath, registerProject, setupOptions, type SetupContext } from '../projects/setup.js';
 import type { Result } from '../result.js';
 import { sendData, sendFailure } from './respond.js';
@@ -70,5 +71,12 @@ export function registerHandler(context: SetupContext, hub: ProjectHub): Handler
       await hub.reload();
     }
     reply(response, added);
+  };
+}
+
+/** The provider names and model ids of Pi's `models.json`; reads no other field. */
+export function piModelsHandler(dir: string | undefined): Handler {
+  return async ({ response }) => {
+    reply(response, await readPiModels(dir ?? piAgentDir(process.env)));
   };
 }

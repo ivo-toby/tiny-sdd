@@ -25,6 +25,7 @@ export interface ServerOptions {
   readonly staticRoot: string;
   readonly heartbeatMs?: number;
   readonly runPoll?: ApiServices['runPoll'];
+  readonly piAgentDir?: string;
   readonly auth?: AuthService;
   /** Gets the error behind a 500; the message never holds request headers. */
   readonly onError?: (message: string) => void;
@@ -65,6 +66,7 @@ class App {
       projectRoots: options.projectRoots,
       ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
       ...(options.runPoll === undefined ? {} : { runPoll: options.runPoll }),
+      ...(options.piAgentDir === undefined ? {} : { piAgentDir: options.piAgentDir }),
     };
     this.routes = createRoutes(services);
     this.policy = { host: options.host, allowedHosts: options.allowedHosts };

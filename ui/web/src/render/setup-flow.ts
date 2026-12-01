@@ -1,4 +1,4 @@
-import type { SetupInspection, SetupOptionsData } from '../../../src/api/contract.js';
+import type { PiModelsData, SetupInspection, SetupOptionsData } from '../../../src/api/contract.js';
 import * as api from '../api.js';
 import type { Reply } from '../api.js';
 import { commandBlock, el, mono } from '../dom.js';
@@ -32,6 +32,7 @@ class Flow implements SetupFlow {
   private readonly input = el('input', { id: PATH_ID, name: 'path', type: 'text', autocomplete: 'off', spellcheck: 'false', required: '', 'aria-describedby': `${PATH_ID}-help` });
   private inspection: SetupInspection | null = null;
   private options: SetupOptionsData | null | undefined;
+  private pi: PiModelsData | null = null;
   private worker: WorkerForm | undefined;
   private name = '';
   private error = '';
@@ -52,6 +53,7 @@ class Flow implements SetupFlow {
   start(path: string | null): void {
     this.inspection = null;
     this.options = undefined;
+    this.pi = null;
     this.worker = undefined;
     this.error = '';
     this.touched = false;
@@ -155,9 +157,9 @@ class Flow implements SetupFlow {
 
   private initActions(found: SetupInspection): Node[] {
     if (this.options === undefined) {
-      return [el('p', { class: 'muted' }, 'Loading model profiles…')];
+      return [el('p', { class: 'muted' }, 'Loading model profiles and Pi’s model list…')];
     }
-    this.worker ??= createWorkerForm(this.options);
+    this.worker ??= createWorkerForm(this.options, this.pi);
     const worker = this.worker;
     const submit = this.button('Initialise project', () => this.initialise(found, worker), { primary: true });
     return [worker.root, submit];
@@ -220,7 +222,8 @@ class Flow implements SetupFlow {
   }
 
   private async loadOptions(path: string): Promise<void> {
-    const reply = await api.setupOptions(path);
+    const [reply, models] = await Promise.all([api.setupOptions(path), api.getPiModels()]);
+    this.pi = models.ok ? models.data : null;
     this.options = reply.ok ? reply.data : null;
     this.error = reply.ok ? '' : describeFailure(reply.error);
     this.render();
