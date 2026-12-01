@@ -3,12 +3,13 @@
 // Run it with `npm run test:browser`. It is not part of `gate` because CI has no browser yet.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { eventually, startHarness, touchTasks, type Harness } from '../dist/api/harness.js';
+import { isRecord } from '../dist/result.js';
 import { makeTempDir } from '../dist/testing.js';
 import { appendEvents, checkStep, finishRun, readStep, startRun, thinkingStep, type RawEvent } from '../dist/tinysdd/run-fixtures.js';
 import { REAL_CLI } from '../dist/tinysdd/stub-binary.js';
@@ -146,7 +147,7 @@ describe('the page in a browser', () => {
     writeFileSync(join(fixtureDirectory, 'before.json'), BEFORE);
     writeFileSync(join(fixtureDirectory, 'after.json'), AFTER);
     harness = await startHarness({ projects: [{ name: 'alpha' }, { name: 'bare', initialised: false }], next: join(fixtureDirectory, 'before.json'), server: { staticRoot: WEB_ROOT, runPoll: { pollMs: 100, maxPollMs: 300 } } });
-    harness.stub.set({ passthrough: { 'worker events': REAL_CLI } });
+    harness.stub.set({ passthrough: { 'worker events': REAL_CLI, init: REAL_CLI } });
     const project = harness.projectPath('alpha');
     writeBriefs(project);
     touchTasks(project, 2);
@@ -180,6 +181,91 @@ describe('the page in a browser', () => {
     await darkDesktopShots();
     await runShots();
   });
+
+  it('starts a project from an empty directory, registers it, and repairs an unavailable one', async () => {
+    const { context, page, problems } = await openPage(browser, harness, { ...DESKTOP, scheme: 'light' });
+    await logIn(page, harness.key);
+    const folder = join(harness.root, 'fresh', 'app');
+    await addFromNothing(page, folder);
+    assert.deepEqual(problems, [], 'no console error, page error or CSP violation while adding');
+    await repairBare(page);
+    assert.deepEqual(problems, [], 'no console error, page error or CSP violation while repairing');
+    await context.close();
+    const phone = await openPage(browser, harness, { ...PHONE, scheme: 'dark' });
+    await logIn(phone.page, harness.key);
+    await phone.page.getByRole('link', { name: 'Add project' }).click();
+    await phone.page.getByLabel('Folder on the daemon’s machine').fill(join(harness.root, 'phone', 'app'));
+    await phone.page.getByRole('button', { name: 'Check folder' }).click();
+    await phone.page.getByRole('button', { name: 'Create folder and git repository' }).waitFor();
+    assert.ok((await sidewaysScroll(phone.page)) <= 0, 'the add flow does not scroll sideways on a phone');
+    await shoot(phone.page, 'add', 'dark', 'phone');
+    await phone.context.close();
+  });
+
+  async function addFromNothing(page: Page, folder: string): Promise<void> {
+    await page.getByRole('link', { name: 'Add project' }).click();
+    await page.waitForURL('**/add');
+    await page.getByRole('heading', { name: 'Add project' }).waitFor();
+    // A path outside the roots is a finding, not a change.
+    await page.getByLabel('Folder on the daemon’s machine').fill('/etc/not-here');
+    await page.getByRole('button', { name: 'Check folder' }).click();
+    await page.getByText(/is not inside a project root/).waitFor();
+    await page.getByRole('button', { name: 'Change path' }).click();
+
+    await page.getByLabel('Folder on the daemon’s machine').fill(folder);
+    await shoot(page, 'add-path', 'light', 'desktop');
+    await page.getByLabel('Folder on the daemon’s machine').press('Enter');
+    await page.getByText(/does not exist/).waitFor();
+    assert.equal(existsSync(folder), false, 'checking a path creates nothing');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Create folder and git repository', 'focus moves to the next action');
+    await page.keyboard.press('Enter');
+    await page.getByText(/has no \.tinysdd\/config\.json/).waitFor();
+    assert.ok(existsSync(join(folder, '.git')), 'the folder and its git repository exist now');
+    assert.equal(existsSync(join(folder, '.tinysdd')), false, 'nothing is initialised yet');
+
+    const profile = page.getByLabel('Model profile');
+    await profile.waitFor();
+    assert.deepEqual(await profile.locator('option').allInnerTexts(), [
+      'titan-flint-ud-q3-256k-v1 (baseline, pass@1 70%)',
+      'titan-gemma4-26b-a4b-2x64k-lim-v1 (baseline, pass@1 78%)',
+      'titan-gemma4-26b-a4b-2x64k-v1 (baseline, pass@1 76%)',
+    ]);
+    await profile.selectOption('titan-gemma4-26b-a4b-2x64k-v1');
+    assert.equal(await page.getByLabel('Provider').inputValue(), 'titan', 'the provider follows the model route');
+    await page.getByLabel('Worker name').fill('coder');
+    await shoot(page, 'add-init', 'light', 'desktop');
+    await page.getByRole('button', { name: 'Initialise project' }).click();
+    await page.getByText(/is a git project initialised for TinySDD/).waitFor();
+    const config: unknown = JSON.parse(readFileSync(join(folder, '.tinysdd', 'config.json'), 'utf8'));
+    assert.ok(isRecord(config));
+    assert.equal(config['defaultWorker'], 'coder');
+    assert.deepEqual(config['workers'], { coder: { type: 'pi', provider: 'titan', model: 'titan/llamacpp/gemma4-26b-a4b-2x64k', profile: 'titan-gemma4-26b-a4b-2x64k-v1' } });
+
+    assert.equal(await page.getByLabel('Project name').inputValue(), 'app');
+    await shoot(page, 'add-register', 'light', 'desktop');
+    await page.getByRole('button', { name: 'Register project' }).click();
+    await page.waitForURL('**/p/app');
+    await page.getByRole('heading', { level: 1, name: 'app' }).waitFor();
+  }
+
+  async function repairBare(page: Page): Promise<void> {
+    await page.goto(`http://127.0.0.1:${String(harness.port)}/`);
+    const row = page.locator('tr', { hasText: 'bare' });
+    await row.getByText('unavailable').waitFor();
+    await row.getByRole('link', { name: 'Repair bare' }).click();
+    await page.waitForURL('**/p/bare/repair');
+    await page.getByRole('heading', { name: 'Repair bare' }).waitFor();
+    await page.getByText(/has no \.tinysdd\/config\.json/).waitFor();
+    await page.getByText(/already registered \(id bare\)/).waitFor();
+    await page.getByLabel('Set up a worker now').uncheck();
+    await page.getByRole('button', { name: 'Initialise project' }).click();
+    await page.getByText(/is already registered as "bare"/).waitFor();
+    await shoot(page, 'repair', 'light', 'desktop');
+    await page.getByRole('link', { name: 'Open project' }).click();
+    await page.waitForURL('**/p/bare');
+    await page.getByRole('heading', { level: 1, name: 'bare' }).waitFor();
+    assert.equal(harness.hub.get('bare')?.available, true);
+  }
 
   async function desktopFlow(): Promise<void> {
     const { context, page, problems } = await openPage(browser, harness, { ...DESKTOP, scheme: 'light' });
