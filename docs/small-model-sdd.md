@@ -95,7 +95,9 @@ state transitions catch deviations.
 
 ## Non-goals
 
-- Coordinating a parallel fleet of coding agents.
+- Coordinating a parallel fleet of coding agents. (This holds for the core. The
+  optional `tiny-sdd-ui` daemon is where running several tasks at once is
+  planned to differ; see [current scope](current-scope.md).)
 - Making every task autonomous regardless of ambiguity or risk.
 - Replacing product judgment with a model vote.
 - Treating self-review as independent review.

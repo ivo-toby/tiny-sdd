@@ -754,11 +754,16 @@ stable while the output grows. `kind` is `assistant_text`, `reasoning`, `tool_ca
 `usage` (token counts), `outcome` or `other` (`type`); text is cut at 4000
 characters with `truncated: true`. Pass the returned `data.nextCursor` as the next
 `--after`; `--limit` defaults to 500 and is capped at 2000, and `data.hasMore` says
-more remain. `data.complete` is true once the run has its result and everything
-was read; `data.outcome` is set then. The events are parsed from the retained
-`stdout.jsonl` by the run's own runner (Pi or OpenCode); a run without retained
-output fails with `RUN_OUTPUT_MISSING`, an unknown one with `RUN_NOT_FOUND`.
-Worker events are not verification or acceptance evidence.
+more remain. `data.outcome` is set as soon as the run has its `result.json`, and
+`data.complete` is true once that is so and the last event was read. The events
+are parsed from the retained `stdout.jsonl` by the run's own runner (Pi or
+OpenCode); a run without retained output fails with `RUN_OUTPUT_MISSING`, an
+unknown one with `RUN_NOT_FOUND`, a malformed id with `INVALID_RUN_ID`.
+For a run whose outcome is not `completed` (for example `tool_limit` or
+`timeout`), the command exits 1 with `ok: false` and the error `WORKER_FAILED`,
+like `worker run`; the events are still in the envelope's `data`. Read `data`,
+not only the exit code. Worker events are not verification or acceptance
+evidence.
 Every non-completed worker result includes `candidateState`, which reports the
 allowed paths changed and the sorted allowed paths left untouched. If any
 allowed path changed, review the candidate before discarding it.

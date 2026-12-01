@@ -10,7 +10,8 @@ reviewing PRs) rather than implementing one issue, read `docs/orchestration.md`.
 
 ## Setup and tests
 
-- Node ≥ 22, ESM (`.mjs`), **no dependencies**. There is nothing to install.
+- Node ≥ 22, ESM (`.mjs`), **no dependencies**. There is nothing to install in the
+  repository root. `ui/` is the one exception; see "The `ui/` daemon" below.
 - Run the suite with `TYPESAFE_API_KEY=stub npm test`. All tests must pass.
   Without that variable, 5 semantic-gate tests fail because the missing key
   short-circuits before the stubbed judge is called; that is not your bug.
@@ -43,6 +44,38 @@ reviewing PRs) rather than implementing one issue, read `docs/orchestration.md`.
   `skills/tinysdd/references/cli-workflow.md`. In `docs/worker-runtime-next.md`,
   update only the issue's row in the section 3.7 table unless the issue says
   otherwise.
+
+## The `ui/` daemon
+
+`ui/` is `tiny-sdd-ui`, a separate program with its own `package.json`. Read
+`ui/README.md` first. These rules apply only inside `ui/`; everything above still
+holds for the root.
+
+- **Language and build:** TypeScript in strict mode, with a build step
+  (`npm run build` in `ui/` compiles the daemon to `dist/` and the page to
+  `dist/web/`). The root stays `.mjs`, dependency-free and without a build step.
+- **Dependencies:** allowed only in `ui/` (today dev dependencies only). Never
+  add one to the root `package.json`. `ui/` is `"private": true` and is not in the
+  root package's `files`.
+- **Gate:** run `npm run gate` in `ui/` (build, typecheck, lint, tests). It must
+  pass with zero lint warnings. `npm run test:browser` runs the one Chromium test
+  and is not part of the gate; run it when you change the page.
+- **Tests:** next to the code as `*.test.ts`, run with `node:test` on the built
+  output. Same rules as above: no network, no model, no Pi.
+- **Errors:** return `Result<T>` (`ok`, `fail` and the `ErrorCode` union in
+  `ui/src/result.ts`) for expected failures. Do not throw across module
+  boundaries.
+- **Page and CSP:** the page is served with `default-src 'self'`. No inline
+  script, no inline style, no `style=` attribute strings. Never put data into
+  `innerHTML`, `outerHTML`, `insertAdjacentHTML` or `document.write`; build nodes
+  with the `el()` helper and set data as text. The page runs in a browser and
+  must not use Node globals (lint enforces this).
+- **Boundary:** the daemon goes only through the `tinysdd` CLI (`--json`) and
+  reads files under `.tinysdd/` it needs to show. It never writes `.tinysdd`
+  state itself, so it cannot do anything the CLI refuses. A change that makes it
+  write or run a state-changing command needs an explicit issue.
+- **Version:** `ui/package.json` carries the same version as the root; the release
+  step keeps them equal.
 
 ## Boundaries (non-negotiable)
 

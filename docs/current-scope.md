@@ -63,6 +63,23 @@ plan-level approval (#39). Live Pi, OpenCode, bubblewrap and Seatbelt behavior
 of several recent changes is unverified; see the section 3.7 table in
 [worker-runtime-next.md](worker-runtime-next.md).
 
+## The operator daemon (add-on)
+
+`ui/` holds `tiny-sdd-ui`, a separate program released at the same version as
+the CLI. It is an add-on: TinySDD works without it, it uses the `tinysdd` CLI
+with `--json` and never writes `.tinysdd` state itself, so it cannot do
+anything the CLI refuses. In step 1 it only reads. It shows registered
+projects, what waits for the operator, task status, and the events of a
+running worker, and it shows the CLI command for each action instead of
+running it. The approval, review and acceptance rules above are unchanged.
+See [ui/README.md](../ui/README.md).
+
+Running several tasks at once is planned for the daemon only (a configurable
+number of slots per worker, in a later step). It is not in step 1, and the CLI
+and the core keep one active task at a time. Scheduling, settings pages,
+approving from the page, documents with inline feedback, a chat with the
+controlling agent and a product stage are also later steps and do not exist yet.
+
 ## Visible user workflow
 
 1. The operator and a strong model clarify a bounded feature against
