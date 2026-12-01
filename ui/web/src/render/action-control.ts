@@ -1,6 +1,7 @@
 import { actionState, cancelAction, dismissNotice, entryOf, openAction, setValue, submitAction, type ActionEntry } from '../action-state.js';
 import { fieldLabel, VERDICTS, type ActionPlan, type FieldName } from '../actions.js';
 import { el } from '../dom.js';
+import { helpButton } from '../help.js';
 
 const WORKING = 'Working…';
 
@@ -63,7 +64,7 @@ function confirmForm(projectId: string, plan: ActionPlan, entry: ActionEntry): H
   const form = el(
     'form',
     { class: 'action-form', 'aria-label': plan.confirmLabel },
-    el('p', { class: 'action-binds-title' }, 'This will:'),
+    el('p', { class: 'action-binds-title' }, 'This will: ', helpButton(plan.kind)),
     el('ul', { class: 'action-binds' }, ...plan.binds.map((line) => el('li', {}, line))),
     ...plan.fields.map((field) => input(projectId, plan, entry, field)),
     errorLine(entry),
@@ -80,7 +81,7 @@ function confirmForm(projectId: string, plan: ActionPlan, entry: ActionEntry): H
 export function actionControl(projectId: string, plan: ActionPlan): HTMLElement {
   const entry = entryOf(projectId, plan);
   const open = entry !== undefined && entry.phase !== 'closed';
-  return el('div', { class: 'action', 'data-action': plan.kind }, open ? confirmForm(projectId, plan, entry) : el('div', { class: 'action-row' }, runButton(projectId, plan, entry), errorLine(entry)));
+  return el('div', { class: 'action', 'data-action': plan.kind }, open ? confirmForm(projectId, plan, entry) : el('div', { class: 'action-row' }, runButton(projectId, plan, entry), helpButton(plan.kind), errorLine(entry)));
 }
 
 /** What the last action did, with the CLI's warnings, until the operator dismisses it. */

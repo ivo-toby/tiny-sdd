@@ -8,3 +8,389 @@
   height: 1px;
   opacity: 0;
 }
+
+:root {
+  --scrim: rgb(8 14 19 / 0.5);
+}
+
+html.dialog-open {
+  overflow: hidden;
+}
+
+/* Breadcrumb */
+
+.crumbs:not(:empty) {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 12px 16px 0;
+}
+
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.breadcrumb li + li::before {
+  content: "›";
+  padding: 0 8px;
+  color: var(--muted);
+}
+
+.breadcrumb [aria-current="page"] {
+  color: var(--muted);
+}
+
+/* Task panel: a dialog over the page, from the right */
+
+.task-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.task-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+}
+
+.task-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: clamp(720px, 60vw, 860px);
+  max-width: 100%;
+  height: 100%;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  outline: none;
+  animation: task-slide 0.18s ease-out;
+}
+
+@keyframes task-slide {
+  from {
+    opacity: 0;
+    transform: translateX(40px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-dialog {
+    animation: none;
+  }
+}
+
+.task-dialog-bar {
+  flex: none;
+  padding: 10px 24px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.task-dialog-bar .crumbs:not(:empty) {
+  max-width: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+
+.task-dialog-title {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.task-dialog .detail-body {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 24px 40px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.task-dialog .action-notices {
+  padding: 0 24px;
+}
+
+@media (max-width: 720px) {
+  .task-dialog-bar {
+    padding: 8px 16px 10px;
+  }
+
+  .task-dialog .detail-body {
+    padding: 8px 16px 32px;
+  }
+
+  .task-dialog .action-notices {
+    padding: 0 16px;
+  }
+}
+
+.file-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.file-bar .file-path {
+  margin: 0;
+}
+
+.button[aria-pressed="true"] {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+
+/* Rendered Markdown: prose is limited to a reading width; tables and code scroll in their own box */
+
+.md {
+  max-width: 72ch;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md blockquote {
+  margin: 0 0 12px;
+}
+
+.md .md-h {
+  margin: 22px 0 8px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+.md .md-h1 {
+  font-size: 20px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.md .md-h2 {
+  font-size: 17px;
+}
+
+.md .md-h3 {
+  font-size: 15px;
+}
+
+.md .md-h4,
+.md .md-h5,
+.md .md-h6 {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.md ul,
+.md ol {
+  padding-left: 1.6em;
+}
+
+.md li + li {
+  margin-top: 4px;
+}
+
+.md li > ul,
+.md li > ol {
+  margin: 4px 0 0;
+}
+
+.md blockquote {
+  padding: 2px 0 2px 14px;
+  color: var(--muted);
+  border-left: 3px solid var(--line);
+}
+
+.md blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.md .md-code {
+  padding: 1px 5px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 0.88em;
+}
+
+.md .md-hr {
+  margin: 20px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.md-scroll {
+  max-width: 100%;
+  margin: 0 0 14px;
+  overflow-x: auto;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.md-pre {
+  margin: 0;
+  padding: 10px 14px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.md-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.md-table th,
+.md-table td {
+  min-width: 6em;
+  max-width: 44ch;
+  padding: 6px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: break-word;
+}
+
+.md-table th {
+  font-weight: 600;
+  background: var(--selected);
+  white-space: nowrap;
+}
+
+.md-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.md-table .md-align-center {
+  text-align: center;
+}
+
+.md-table .md-align-right {
+  text-align: right;
+}
+
+.md-image {
+  padding: 0 4px;
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+}
+
+.md-image-label {
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 0.85em;
+  text-transform: uppercase;
+}
+
+/* Help: a small "?" that opens its text in place */
+
+.help-wrap {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.help-button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.help-button:hover,
+.help-button[aria-expanded="true"] {
+  color: var(--surface);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.help-body {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  width: min(340px, calc(100vw - 32px));
+  padding: 10px 12px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(8 14 19 / 0.25);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+}
+
+.help-body.help-right {
+  right: 0;
+  left: auto;
+}
+
+.help-body p {
+  margin: 0;
+}
+
+.help-body p + p {
+  margin-top: 6px;
+}
+
+.help-body .help-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.first-hint {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  background: var(--selected);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.first-hint p {
+  max-width: 80ch;
+}
+
+.action-row .help-wrap {
+  margin-left: 4px;
+}

@@ -1,4 +1,5 @@
-import { applyRoute, navigate, signIn, signOut, start } from './controller.js';
+import { applyRoute, closeTask, navigate, signIn, signOut, start } from './controller.js';
+import { installHelpDismiss } from './help.js';
 import { reconnectRun } from './run-controller.js';
 import { parseRoute } from './routes.js';
 import { mountApp } from './render/app.js';
@@ -19,9 +20,11 @@ function isInternalClick(event: MouseEvent): HTMLAnchorElement | undefined {
 
 function boot(): void {
   initTheme();
+  installHelpDismiss();
   const root = document.body;
   const app = mountApp(root, {
     navigate,
+    closeTask,
     signIn,
     reconnectRun,
     signOut: () => void signOut(),

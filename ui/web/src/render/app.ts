@@ -4,6 +4,7 @@ import { Region } from '../region.js';
 import { formatClock } from '../format.js';
 import type { State } from '../store.js';
 import { noticeNodes } from './action-control.js';
+import { breadcrumbNav, crumbsOf } from './breadcrumb.js';
 import { createAddView } from './add-view.js';
 import { loginView, type SignIn } from './login.js';
 import { createProjectsView } from './projects.js';
@@ -12,6 +13,7 @@ import { createRunView } from './run-view.js';
 import { createTopbar, type TopbarActions } from './topbar.js';
 
 export interface AppActions extends TopbarActions {
+  readonly closeTask: () => void;
   readonly signIn: SignIn;
   readonly reconnectRun: () => void;
 }
@@ -53,15 +55,16 @@ export function mountApp(root: HTMLElement, actions: AppActions): App {
   const topbar = createTopbar(actions);
   const banner = el('div', { class: 'banner' });
   const notice = new Region(el('div', { class: 'action-notices', 'aria-live': 'polite' }));
+  const crumbs = new Region(el('div', { class: 'crumbs' }));
   const main = el('main', { id: 'main', class: 'main-area', tabindex: '-1' });
   const projects = createProjectsView();
-  const project = createProjectView();
+  const project = createProjectView({ closeTask: actions.closeTask });
   const add = createAddView({ navigate: actions.navigate });
   const run = createRunView({ reconnect: actions.reconnectRun });
   const login = loginView(actions.signIn);
   const views: Readonly<Record<ViewName, HTMLElement>> = { loading: el('p', { class: 'muted pad' }, 'Loading…'), login, projects: projects.root, add: add.root, project: project.root, run: run.root, 'not-found': notFound() };
   let shown: ViewName | undefined;
-  root.append(el('a', { class: 'skip-link', href: '#main' }, 'Skip to content'), topbar.root, banner, notice.root, main);
+  root.append(el('a', { class: 'skip-link', href: '#main' }, 'Skip to content'), topbar.root, banner, notice.root, crumbs.root, main);
   return {
     update(state) {
       const name = state.authed === true && state.route.name === 'not-found' ? 'not-found' : viewNameOf(state);
@@ -70,6 +73,9 @@ export function mountApp(root: HTMLElement, actions: AppActions): App {
         main.replaceChildren(views[name]);
       }
       topbar.update(state);
+      const trail = state.authed === true && state.route.name !== 'task' ? crumbsOf(state) : [];
+      crumbs.set(trail, () => (trail.length === 0 ? [] : [breadcrumbNav(trail)]));
+      notice.root.hidden = state.route.name === 'task';
       banner.replaceChildren(...bannerNodes(state));
       notice.set([actionState.version, state.authed], noticeNodes);
       projects.update(state);

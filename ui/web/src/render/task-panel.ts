@@ -1,15 +1,17 @@
 import type { Task } from '../../../src/api/contract.js';
 import { actionState } from '../action-state.js';
 import { planFor, stopPlan, type ActionPlan } from '../actions.js';
-import { el, label, mono, muted, pillEl } from '../dom.js';
+import { el, mono, muted, pillEl } from '../dom.js';
+import { helpButton, helpHeading } from '../help.js';
+import { statusHelpKey } from '../help-texts.js';
 import { workerEl } from './overview.js';
 import { activeLaunchOf, launchesOf, modelOf, type ProjectView } from '../model.js';
 import { Region } from '../region.js';
-import { projectPath } from '../routes.js';
 import { taskPill } from '../rows.js';
 import { detailKey, type State } from '../store.js';
 import { turnItems } from '../turn.js';
-import { actionControl } from './action-control.js';
+import { actionControl, noticeNodes } from './action-control.js';
+import { breadcrumbNav, crumbsOf } from './breadcrumb.js';
 import { briefNodes } from './task-files.js';
 import { approvalSection, checksSection, closureSection, dependenciesSection, pathsSection, reviewSection, runsSection } from './task-sections.js';
 
@@ -20,16 +22,13 @@ export interface TaskPanel {
 
 function workerLine(task: Task, view: ProjectView): Node | null {
   const worker = activeLaunchOf(view, task.id)?.worker ?? task.worker;
-  return worker === null ? null : el('p', { class: 'muted' }, 'Worker ', workerEl(worker, modelOf(view, worker)));
+  return worker === null ? null : el('p', { class: 'muted' }, 'Worker ', workerEl(worker, modelOf(view, worker)), ' ', helpButton('worker'));
 }
 
-function header(projectId: string, task: Task, view: ProjectView): Node {
-  const pill = taskPill(task, view, turnItems(view));
+function header(task: Task, view: ProjectView): Node {
   return el(
     'header',
     { class: 'detail-head' },
-    el('a', { class: 'back-link', href: projectPath(projectId) }, '← All tasks'),
-    el('h2', { class: 'detail-title' }, mono(task.id), ' ', pillEl(pill)),
     task.title === null ? null : el('p', { class: 'detail-subject' }, task.title),
     el('p', { class: 'muted' }, ...(task.feature === null ? ['No feature'] : ['Feature ', mono(task.feature)])),
     workerLine(task, view),
@@ -57,11 +56,7 @@ function actionsSection(projectId: string, task: Task, view: ProjectView): Node 
   if (plans.length === 0) {
     return null;
   }
-  return el('section', { class: 'detail-section', 'aria-label': 'Actions' }, label('Actions'), ...plans.map(({ title, plan }) => el('div', { class: 'task-action' }, el('p', { class: 'task-action-title' }, title), actionControl(projectId, plan))));
-}
-
-function hint(): Node[] {
-  return [el('p', { class: 'quiet' }, 'Select a task to see its brief, checks, approval and runs.')];
+  return el('section', { class: 'detail-section', 'aria-label': 'Actions' }, helpHeading('Actions', 'your-turn'), ...plans.map(({ title, plan }) => el('div', { class: 'task-action' }, el('p', { class: 'task-action-title' }, title), actionControl(projectId, plan))));
 }
 
 function problem(state: State): Node[] {
@@ -70,31 +65,128 @@ function problem(state: State): Node[] {
   return [el('p', { class: 'file-error' }, ...(error === null ? ['Loading task…'] : [`The task cannot be shown: ${error.message} `, mono(error.code, 'muted')]))];
 }
 
-export function createTaskPanel(): TaskPanel {
-  const body = new Region(el('div', { class: 'detail-body' }));
-  const expanded = new Set<string>();
-  const root = el('aside', { class: 'detail', 'aria-label': 'Task' }, body.root);
-  const build = (state: State): Node[] => {
-    const { route, snapshot } = state;
-    if (route.name !== 'task') {
-      return hint();
+export interface TaskPanelActions {
+  /** Closes the panel (the route goes back to the project overview). */
+  readonly close: () => void;
+}
+
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+function focusables(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((node) => !node.matches(':disabled') && node.closest('[hidden]') === null && node.getAttribute('tabindex') !== '-1');
+}
+
+function rowOf(taskId: string): HTMLElement | null {
+  for (const link of document.querySelectorAll<HTMLElement>('a.task-link')) {
+    if (link.getAttribute('data-key') === taskId) {
+      return link;
     }
-    const task = snapshot?.tasks.find((item) => item.id === route.taskId);
-    if (snapshot === null || task === undefined) {
+  }
+  return null;
+}
+
+class Panel implements TaskPanel {
+  readonly root: HTMLElement;
+  private readonly overlay: HTMLElement;
+  private readonly dialog: HTMLElement;
+  private readonly title = el('h2', { id: 'task-panel-title', class: 'detail-title' });
+  private readonly body = new Region(el('div', { class: 'detail-body' }));
+  private readonly notices = new Region(el('div', { class: 'action-notices', 'aria-live': 'polite' }));
+  private readonly trail = new Region(el('div', { class: 'crumbs' }));
+  private readonly sourceShown = new Set<string>();
+  private openFor: string | null = null;
+  private opener: HTMLElement | null = null;
+
+  constructor(
+    private readonly actions: TaskPanelActions,
+    private readonly background: HTMLElement,
+  ) {
+    const close = el('button', { type: 'button', class: 'button task-close', 'aria-label': 'Close task panel', 'data-key': 'task-close' }, 'Close');
+    close.addEventListener('click', actions.close);
+    this.dialog = el('aside', { class: 'task-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'task-panel-title', tabindex: '-1' }, el('div', { class: 'task-dialog-bar' }, this.trail.root, el('div', { class: 'task-dialog-title' }, this.title, close)), this.notices.root, this.body.root);
+    const backdrop = el('div', { class: 'task-backdrop' });
+    backdrop.addEventListener('click', actions.close);
+    this.overlay = el('div', { class: 'task-overlay', hidden: '' }, backdrop, this.dialog);
+    this.root = this.overlay;
+    this.dialog.addEventListener('keydown', (event) => {
+      this.onKey(event);
+    });
+    document.addEventListener('focusin', (event) => {
+      if (this.openFor !== null && event.target instanceof Node && !this.overlay.contains(event.target)) {
+        this.dialog.focus();
+      }
+    });
+  }
+
+  private onKey(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.actions.close();
+      return;
+    }
+    if (event.key !== 'Tab') {
+      return;
+    }
+    const nodes = focusables(this.dialog);
+    const [first] = nodes;
+    const last = nodes.at(-1);
+    const active = document.activeElement;
+    if (first === undefined || last === undefined) {
+      event.preventDefault();
+    } else if (event.shiftKey && (active === first || active === this.dialog)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  private show(taskId: string): void {
+    if (this.openFor === null) {
+      const active = document.activeElement;
+      this.opener = active instanceof HTMLElement && active !== document.body ? active : null;
+      this.overlay.hidden = false;
+      this.background.inert = true;
+      document.documentElement.classList.add('dialog-open');
+      this.dialog.focus();
+    } else if (this.openFor !== taskId) {
+      this.body.root.scrollTop = 0;
+      this.dialog.focus();
+    }
+    this.openFor = taskId;
+  }
+
+  private hide(): void {
+    const taskId = this.openFor;
+    this.openFor = null;
+    this.overlay.hidden = true;
+    this.background.inert = false;
+    document.documentElement.classList.remove('dialog-open');
+    this.body.reset();
+    const target = (taskId === null ? null : rowOf(taskId)) ?? (this.opener?.isConnected === true ? this.opener : null);
+    this.opener = null;
+    target?.focus();
+  }
+
+  private build(state: State, taskId: string): Node[] {
+    const { route, snapshot } = state;
+    const task = snapshot?.tasks.find((item) => item.id === taskId);
+    if (route.name !== 'task' || snapshot === null || task === undefined) {
       return problem(state);
     }
-    const files = state.detailFor === detailKey(route.projectId, route.taskId) ? state.detail?.files : undefined;
+    const files = state.detailFor === detailKey(route.projectId, taskId) ? state.detail?.files : undefined;
     const key = detailKey(route.projectId, task.id);
     const onToggle = (): void => {
-      if (!expanded.delete(key)) {
-        expanded.add(key);
+      if (!this.sourceShown.delete(key)) {
+        this.sourceShown.add(key);
       }
-      body.reset();
-      body.set(null, () => build(state));
+      this.body.reset();
+      this.body.set(null, () => this.build(state, taskId));
     };
-    const brief = el('section', { class: 'detail-section' }, label('Brief'), ...(files === undefined ? [muted('Loading…')] : briefNodes(files.brief, { expanded: expanded.has(key), onToggle })));
+    const brief = el('section', { class: 'detail-section' }, helpHeading('Brief', 'brief'), ...(files === undefined ? [muted('Loading…')] : briefNodes(files.brief, { source: this.sourceShown.has(key), onToggle })));
     return [
-      header(route.projectId, task, snapshot),
+      header(task, snapshot),
       actionsSection(route.projectId, task, snapshot),
       brief,
       ...pathsSection(task),
@@ -105,14 +197,40 @@ export function createTaskPanel(): TaskPanel {
       reviewSection(task),
       closureSection(route.projectId, task),
     ].filter((node) => node !== null);
-  };
-  return {
-    root,
-    update(state) {
-      const { route, snapshot } = state;
-      const task = route.name === 'task' ? snapshot?.tasks.find((item) => item.id === route.taskId) : undefined;
-      const plans = plansOf(task, snapshot);
-      body.set([route, task, snapshot?.launches.filter((launch) => launch.task === task?.id), snapshot?.next, snapshot?.features, snapshot?.workers, task?.title, plans.map(({ plan }) => plan.key), actionState.version, state.detailFor, state.detail, state.detailError?.code, state.snapshotError?.code, Boolean(snapshot)], () => build(state));
-    },
-  };
+  }
+
+  private titleNodes(state: State, taskId: string): Node[] {
+    const task = state.snapshot?.tasks.find((item) => item.id === taskId);
+    if (task === undefined || state.snapshot === null) {
+      return [mono(taskId)];
+    }
+    const pill = taskPill(task, state.snapshot, turnItems(state.snapshot));
+    return [mono(taskId), document.createTextNode(' '), pillEl(pill), document.createTextNode(' '), helpButton(statusHelpKey(pill.label))];
+  }
+
+  private bodyKey(state: State, task: Task | undefined, plans: readonly { readonly plan: ActionPlan }[]): unknown[] {
+    const { route, snapshot } = state;
+    return [route, task, snapshot?.launches.filter((launch) => launch.task === task?.id), snapshot?.next, snapshot?.features, snapshot?.workers, task?.title, plans.map(({ plan }) => plan.key), actionState.version, state.detailFor, state.detail, state.detailError?.code, state.snapshotError?.code, Boolean(snapshot), route.name === 'task' && this.sourceShown.has(detailKey(route.projectId, route.taskId))];
+  }
+
+  update(state: State): void {
+    const { route, snapshot } = state;
+    if (route.name !== 'task') {
+      if (this.openFor !== null) {
+        this.hide();
+      }
+      return;
+    }
+    this.show(route.taskId);
+    const task = snapshot?.tasks.find((item) => item.id === route.taskId);
+    const crumbs = crumbsOf(state);
+    this.title.replaceChildren(...this.titleNodes(state, route.taskId));
+    this.trail.set(crumbs, () => [breadcrumbNav(crumbs)]);
+    this.notices.set([actionState.version], noticeNodes);
+    this.body.set(this.bodyKey(state, task, plansOf(task, snapshot)), () => this.build(state, route.taskId));
+  }
+}
+
+export function createTaskPanel(actions: TaskPanelActions, background: HTMLElement): TaskPanel {
+  return new Panel(actions, background);
 }

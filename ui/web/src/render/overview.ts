@@ -3,6 +3,7 @@ import { actionState } from '../action-state.js';
 import { planFor, type ActionPlan } from '../actions.js';
 import { commandBlock, el, elapsedEl, mono, muted, pillEl, ids } from '../dom.js';
 import { formatElapsed } from '../format.js';
+import { helpButton } from '../help.js';
 import type { Region } from '../region.js';
 import { runPath, taskPath } from '../routes.js';
 import { stageSummary, taskRows, type TaskRow } from '../rows.js';
@@ -75,6 +76,10 @@ function taskRowEl(projectId: string, row: TaskRow, selected: string | null, act
 
 const HEADERS = ['Task', 'Status', 'Worker', 'Waits for', 'Running'];
 
+function headerCell(name: string): HTMLElement {
+  return el('th', { scope: 'col' }, name, name === 'Status' ? ' ' : null, name === 'Status' ? helpButton('statuses') : null, name === 'Worker' ? ' ' : null, name === 'Worker' ? helpButton('worker') : null);
+}
+
 function moveFocus(table: HTMLTableElement, key: string): boolean {
   const links = [...table.querySelectorAll<HTMLAnchorElement>('a.task-link')];
   const at = links.findIndex((link) => link === document.activeElement);
@@ -100,7 +105,7 @@ export function taskTable(projectId: string, rows: readonly TaskRow[], selected:
   const table = el(
     'table',
     { class: 'grid task-table', 'aria-label': 'Tasks' },
-    el('thead', {}, el('tr', {}, ...HEADERS.map((name) => el('th', { scope: 'col' }, name)))),
+    el('thead', {}, el('tr', {}, ...HEADERS.map(headerCell))),
     el('tbody', {}, ...rows.map((row) => taskRowEl(projectId, row, selected, row.task.id === first))),
   );
   table.addEventListener('keydown', (event) => {

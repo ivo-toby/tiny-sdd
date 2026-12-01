@@ -387,55 +387,14 @@ code,
   padding: 8px 0;
 }
 
-/* Project layout */
+/* Project layout: the overview is one column; a task opens in a panel over it (see reading.css). */
 
 .project {
   display: block;
 }
 
-.main,
-.detail {
+.main {
   min-width: 0;
-}
-
-.detail {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 16px;
-}
-
-.back-link {
-  display: inline-block;
-  margin-bottom: 8px;
-  font-size: 13px;
-}
-
-@media (min-width: 900px) {
-  .project {
-    display: grid;
-    grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
-    gap: 24px;
-    align-items: start;
-  }
-
-  .detail {
-    position: sticky;
-    top: calc(var(--topbar-h) + 16px);
-    max-height: calc(100vh - var(--topbar-h) - 32px);
-    overflow-y: auto;
-  }
-
-  .back-link {
-    display: none;
-  }
-}
-
-@media (max-width: 899px) {
-  .project[data-view="overview"] .detail,
-  .project[data-view="task"] .main {
-    display: none;
-  }
 }
 
 /* Stage strip */

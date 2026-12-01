@@ -4,8 +4,12 @@ import { actionState } from './action-state.js';
 import { coalesced } from './coalesce.js';
 import { openStream, type Stream } from './events.js';
 import { enterRun, leaveRun } from './run-controller.js';
-import { parseRoute, type Route } from './routes.js';
+import { parseRoute, projectPath, type Route } from './routes.js';
 import { detailKey, notify, state } from './store.js';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
 
 const LIST_REFRESH_MS = 15_000;
 const UNAUTHENTICATED = 'UNAUTHENTICATED';
@@ -200,10 +204,29 @@ export async function signOut(): Promise<void> {
   applyRoute(state.route);
 }
 
-/** Moves to a path of the page without a reload. */
+/** Moves to a path of the page without a reload; the entry remembers where it came from, so the panel's close can step back. */
 export function navigate(path: string): void {
   if (path !== window.location.pathname) {
-    window.history.pushState(null, '', path);
+    window.history.pushState({ from: window.location.pathname }, '', path);
   }
   applyRoute(parseRoute(path));
+}
+
+function cameFrom(): string | null {
+  const entry: unknown = window.history.state;
+  return isRecord(entry) && typeof entry['from'] === 'string' ? entry['from'] : null;
+}
+
+/** Closes the task panel: one step back when the overview is the previous entry, else to the overview. */
+export function closeTask(): void {
+  const { route } = state;
+  if (route.name !== 'task') {
+    return;
+  }
+  const overview = projectPath(route.projectId);
+  if (cameFrom() === overview) {
+    window.history.back();
+  } else {
+    navigate(overview);
+  }
 }

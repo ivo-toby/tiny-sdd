@@ -1,5 +1,7 @@
 import type { Launch, Task, TaskFileView } from '../../../src/api/contract.js';
 import { checkLines } from './task-files.js';
+import { helpHeading } from '../help.js';
+import type { HelpKey } from '../help-texts.js';
 import { el, elapsedEl, ids, label, mono, muted, pillEl } from '../dom.js';
 import { formatElapsed, formatSpan, formatTimestamp } from '../format.js';
 import { isActive, modelOf, type ProjectView } from '../model.js';
@@ -9,8 +11,8 @@ import { launchPill, statusPill } from '../rows.js';
 
 export type Section = HTMLElement;
 
-function section(title: string, ...body: (Node | string | null)[]): Section {
-  return el('section', { class: 'detail-section' }, label(title), ...body);
+function section(title: string, help: HelpKey | null, ...body: (Node | string | null)[]): Section {
+  return el('section', { class: 'detail-section' }, help === null ? label(title) : helpHeading(title, help), ...body);
 }
 
 function pathList(paths: readonly string[]): Node {
@@ -21,7 +23,7 @@ function pathList(paths: readonly string[]): Node {
 }
 
 export function pathsSection(task: Task): Section[] {
-  return [section('Allowed paths', pathList(task.allow)), section('Protected paths', pathList(task.protect))];
+  return [section('Allowed paths', 'allowed', pathList(task.allow)), section('Protected paths', 'protected', pathList(task.protect))];
 }
 
 export function dependenciesSection(projectId: string, task: Task): Section {
@@ -30,17 +32,18 @@ export function dependenciesSection(projectId: string, task: Task): Section {
     el('div', { class: 'kv' }, el('dt', {}, 'Depends on'), el('dd', {}, task.dependsOn.length === 0 ? muted('none') : ids(task.dependsOn, link))),
     el('div', { class: 'kv' }, el('dt', {}, 'Dependents'), el('dd', {}, task.dependents.length === 0 ? muted('none') : ids(task.dependents, link))),
   ];
-  return section('Dependencies', el('dl', { class: 'kv-list' }, ...rows));
+  return section('Dependencies', 'dependencies', el('dl', { class: 'kv-list' }, ...rows));
 }
 
 export function approvalSection(task: Task): Section {
   const approval = task.approval;
   if (approval === null) {
-    return section('Approval', muted('Not approved yet.'));
+    return section('Approval', 'approve', muted('Not approved yet.'));
   }
   const state = freshness(approval.current);
   return section(
     'Approval',
+    'approve',
     el('p', {}, state, ' ', mono(approval.by), ' ', muted(formatTimestamp(approval.approvedAt))),
     el('p', { class: 'reason' }, approval.reason),
     approval.current ? null : muted('The inputs changed after this approval. Approve the task again.'),
@@ -65,11 +68,12 @@ function runRow(projectId: string, launch: Launch, task: Task, view: ProjectView
 
 export function runsSection(projectId: string, task: Task, launches: readonly Launch[], view: ProjectView): Section {
   if (launches.length === 0) {
-    return section('Runs', muted('No worker has run this task.'));
+    return section('Runs', 'run', muted('No worker has run this task.'));
   }
   const head = ['Run', 'Worker', 'Outcome', 'Duration'];
   return section(
     'Runs',
+    'run',
     el('table', { class: 'grid runs-table' }, el('thead', {}, el('tr', {}, ...head.map((name) => el('th', { scope: 'col' }, name)))), el('tbody', {}, ...launches.map((launch) => runRow(projectId, launch, task, view)))),
   );
 }
@@ -89,10 +93,10 @@ function freshness(current: boolean | null): Node | null {
 export function reviewSection(task: Task): Section {
   const review = task.review;
   if (review === null) {
-    return section('Review', muted(task.applied === null ? 'No review yet.' : 'The applied run has no review yet.'));
+    return section('Review', 'review', muted(task.applied === null ? 'No review yet.' : 'The applied run has no review yet.'));
   }
   const fresh = freshness(review.current);
-  return section('Review', el('p', {}, verdictPill(review.verdict), ' ', fresh, ' ', mono(review.by), ' ', muted(formatTimestamp(review.reviewedAt))), review.appliedFromRun === null ? null : el('p', { class: 'muted' }, 'Reviewed run ', mono(review.appliedFromRun.runId)));
+  return section('Review', 'review', el('p', {}, verdictPill(review.verdict), ' ', fresh, ' ', mono(review.by), ' ', muted(formatTimestamp(review.reviewedAt))), review.appliedFromRun === null ? null : el('p', { class: 'muted' }, 'Reviewed run ', mono(review.appliedFromRun.runId)));
 }
 
 export function closureSection(projectId: string, task: Task): Section | null {
@@ -102,6 +106,7 @@ export function closureSection(projectId: string, task: Task): Section | null {
   }
   return section(
     closure.kind === 'superseded' ? 'Superseded' : 'Closed',
+    closure.kind === 'superseded' ? 'status:superseded' : 'status:closed',
     el('p', {}, mono(closure.by), ' ', muted(formatTimestamp(closure.closedAt))),
     el('p', { class: 'reason' }, closure.reason),
     closure.supersededBy.length === 0 ? null : el('p', {}, 'Replaced by ', ids(closure.supersededBy, (id) => taskPath(projectId, id))),
@@ -110,7 +115,7 @@ export function closureSection(projectId: string, task: Task): Section | null {
 
 export function checksSection(view: TaskFileView | null): Section {
   if (view === null) {
-    return section('Checks', muted('This task declares no checks manifest.'));
+    return section('Checks', 'checks', muted('This task declares no checks manifest.'));
   }
-  return section('Checks', ...checkLines(view));
+  return section('Checks', 'checks', ...checkLines(view));
 }

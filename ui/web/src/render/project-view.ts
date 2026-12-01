@@ -1,4 +1,7 @@
 import { commandBlock, el, mono } from '../dom.js';
+import { helpButton } from '../help.js';
+import type { HelpKey } from '../help-texts.js';
+import { createFirstVisitHint } from './first-visit.js';
 import { isRepairable, unavailableFix } from '../hints.js';
 import { repairPath } from '../routes.js';
 import { Region } from '../region.js';
@@ -11,8 +14,8 @@ export interface ProjectView {
   update(state: State): void;
 }
 
-function titled(id: string, title: string, region: Region, attrs: Record<string, string> = {}): HTMLElement {
-  return el('section', { class: 'block', 'aria-labelledby': id, ...attrs }, el('h2', { id, class: 'block-title' }, title), region.root);
+function titled(id: string, title: string, region: Region, help: HelpKey | null = null): HTMLElement {
+  return el('section', { class: 'block', 'aria-labelledby': id }, el('h2', { id, class: 'block-title' }, title, help === null ? null : ' ', help === null ? null : helpButton(help)), region.root);
 }
 
 function repairLink(code: string, projectId: string): Node | null {
@@ -37,7 +40,11 @@ function problemNodes(state: State, projectId: string): Node[] {
   ];
 }
 
-export function createProjectView(): ProjectView {
+export interface ProjectViewActions {
+  readonly closeTask: () => void;
+}
+
+export function createProjectView(actions: ProjectViewActions): ProjectView {
   const regions: OverviewRegions = {
     stage: new Region(el('div', { class: 'stage' })),
     turn: new Region(el('div', { class: 'turn', 'aria-live': 'polite' })),
@@ -47,9 +54,10 @@ export function createProjectView(): ProjectView {
   const notice = new Region(el('div', { class: 'notice' }));
   const heading = el('h1', { class: 'page-title' });
   const path = el('p', { class: 'project-path' });
-  const content = el('div', { class: 'content' }, el('div', { class: 'stage-wrap' }, regions.stage.root), titled('turn-title', 'Your turn', regions.turn), titled('tasks-title', 'Tasks', regions.tasks), titled('usage-title', 'Usage', regions.usage));
-  const panel = createTaskPanel();
-  const root = el('div', { class: 'project' }, el('div', { class: 'main' }, el('header', { class: 'project-head' }, heading, path), notice.root, content), panel.root);
+  const content = el('div', { class: 'content' }, createFirstVisitHint(), el('div', { class: 'stage-wrap' }, regions.stage.root), titled('turn-title', 'Your turn', regions.turn, 'your-turn'), titled('tasks-title', 'Tasks', regions.tasks), titled('usage-title', 'Usage', regions.usage));
+  const main = el('div', { class: 'main' }, el('header', { class: 'project-head' }, heading, path), notice.root, content);
+  const panel = createTaskPanel({ close: actions.closeTask }, main);
+  const root = el('div', { class: 'project' }, main, panel.root);
   return {
     root,
     update(state) {
