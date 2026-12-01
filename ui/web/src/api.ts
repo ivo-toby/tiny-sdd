@@ -21,7 +21,7 @@ export interface Failure extends ErrorBody {
 
 export type Reply<T> = { readonly ok: true; readonly data: T } | { readonly ok: false; readonly error: Failure };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -36,7 +36,7 @@ function isEnvelope(value: unknown): value is Envelope<unknown> {
   return value['ok'] === true ? 'data' in value : value['ok'] === false && isErrorBody(value['error']);
 }
 
-function hasKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+export function hasKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
   return isRecord(value) && keys.every((key) => key in value);
 }
 
@@ -92,7 +92,7 @@ async function bodyOf(response: Response): Promise<unknown> {
   }
 }
 
-async function call(path: string, init: RequestInit): Promise<Reply<unknown>> {
+export async function call(path: string, init: RequestInit): Promise<Reply<unknown>> {
   let response: Response;
   try {
     response = await fetch(path, { credentials: 'same-origin', ...init });
@@ -109,7 +109,7 @@ async function call(path: string, init: RequestInit): Promise<Reply<unknown>> {
   return failure(body.error.code, body.error.message, retryAfterOf(response), body.error.cli);
 }
 
-function narrow<T>(reply: Reply<unknown>, accept: (value: unknown) => value is T, what: string): Reply<T> {
+export function narrow<T>(reply: Reply<unknown>, accept: (value: unknown) => value is T, what: string): Reply<T> {
   if (!reply.ok) {
     return reply;
   }
@@ -117,13 +117,13 @@ function narrow<T>(reply: Reply<unknown>, accept: (value: unknown) => value is T
 }
 
 const THE_SESSION = 'the session';
-const GET: RequestInit = { method: 'GET', headers: { accept: 'application/json' } };
+export const GET: RequestInit = { method: 'GET', headers: { accept: 'application/json' } };
 
-function post(body: object | undefined): RequestInit {
+export function post(body: object | undefined): RequestInit {
   return { method: 'POST', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
 }
 
-function projectUrl(projectId: string): string {
+export function projectUrl(projectId: string): string {
   return `/api/projects/${encodeURIComponent(projectId)}`;
 }
 

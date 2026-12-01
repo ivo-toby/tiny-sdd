@@ -23,8 +23,8 @@ export interface ApiServices {
   readonly projectRoots: readonly string[];
   /** Polling of a followed run; the defaults are 1500 ms, growing to 8000 ms while nothing is new. */
   readonly runPoll?: { readonly pollMs: number; readonly maxPollMs: number };
-  /** The conversations with the controlling agent; without it the conversation routes do not exist. */
-  readonly conversations?: ConversationManager;
+  /** The conversations with the controlling agent. */
+  readonly conversations: ConversationManager;
 }
 
 const RUN_CLIENT_TIMEOUT_MS = 30_000;
@@ -50,6 +50,6 @@ export function createRoutes(services: ApiServices): Route[] {
     { method: 'POST', pattern: '/api/setup/create', access: 'session', handler: createHandler(setup) },
     { method: 'POST', pattern: '/api/setup/init', access: 'session', handler: initHandler(setup, hub) },
     { method: 'POST', pattern: '/api/setup/register', access: 'session', handler: registerHandler(setup, hub) },
-    ...(services.conversations === undefined ? [] : conversationRoutes(hub, services.conversations, services.heartbeatMs)),
+    ...conversationRoutes(hub, services.conversations, services.heartbeatMs),
   ];
 }

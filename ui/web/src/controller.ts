@@ -1,6 +1,7 @@
 import * as api from './api.js';
 import type { Failure } from './api.js';
 import { coalesced } from './coalesce.js';
+import { leaveConversations, syncConversations } from './conversation-controller.js';
 import { openStream, type Stream } from './events.js';
 import { enterRun, leaveRun } from './run-controller.js';
 import { parseRoute, type Route } from './routes.js';
@@ -15,6 +16,7 @@ let listTimer: number | undefined;
 
 function authLost(): void {
   leaveRun();
+  leaveConversations();
   stopStream();
   state.authed = false;
   state.connection = 'idle';
@@ -155,6 +157,7 @@ export function applyRoute(route: Route): void {
   window.clearInterval(listTimer);
   listTimer = undefined;
   if (state.authed !== true) {
+    leaveConversations();
     notify();
     return;
   }
@@ -167,6 +170,7 @@ export function applyRoute(route: Route): void {
     stopStream();
     state.connection = 'idle';
   }
+  syncConversations(route, { authLost, navigate });
   notify();
 }
 

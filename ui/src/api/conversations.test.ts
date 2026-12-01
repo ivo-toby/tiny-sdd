@@ -147,9 +147,11 @@ describe('conversation routes', () => {
     assert.equal(existsSync(empty.dataDir), false, 'nothing is written when the controller is not configured');
   });
 
-  it('answers 404 for the conversation routes when no manager is wired', async () => {
+  it('lists nothing and refuses to start one when the server was given no manager', async () => {
     const plain = await startHarness();
-    assert.equal((await send(plain, { path: base, headers: bearer() })).status, 404);
+    const headers = { ...bearer(), ...sameOrigin(plain) };
+    assert.deepEqual(data(await send(plain, { path: base, headers: bearer() })), { conversations: [] });
+    assert.equal(errorCode(await send(plain, { method: 'POST', path: base, headers })), 'CONTROLLER_NOT_CONFIGURED');
     await plain.close();
   });
 

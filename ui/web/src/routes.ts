@@ -3,6 +3,7 @@ export type Route =
   | { readonly name: 'project'; readonly projectId: string }
   | { readonly name: 'task'; readonly projectId: string; readonly taskId: string }
   | { readonly name: 'run'; readonly projectId: string; readonly runId: string }
+  | { readonly name: 'conversation'; readonly projectId: string; readonly conversationId: string }
   | { readonly name: 'add' }
   | { readonly name: 'repair'; readonly projectId: string }
   | { readonly name: 'not-found' };
@@ -33,10 +34,13 @@ function parseProjectRoute(projectId: string, rest: readonly (string | undefined
   if (marker === 't') {
     return { name: 'task', projectId, taskId };
   }
+  if (marker === 'c') {
+    return { name: 'conversation', projectId, conversationId: taskId };
+  }
   return marker === 'r' ? { name: 'run', projectId, runId: taskId } : NOT_FOUND;
 }
 
-/** `/`, `/add`, `/p/:projectId`, `/p/:projectId/repair`, `/p/:projectId/t/:taskId`, `/p/:projectId/r/:runId`. */
+/** `/`, `/add`, `/p/:projectId`, `/p/:projectId/repair`, `/p/:projectId/t/:taskId`, `/p/:projectId/r/:runId`, `/p/:projectId/c/:conversationId`. */
 export function parseRoute(pathname: string): Route {
   const parts = pathname.split('/').filter((part) => part !== '').map(decode);
   const [first, projectId, ...rest] = parts;
@@ -65,4 +69,8 @@ export function taskPath(projectId: string, taskId: string): string {
 
 export function runPath(projectId: string, runId: string): string {
   return `${projectPath(projectId)}/r/${encodeURIComponent(runId)}`;
+}
+
+export function conversationPath(projectId: string, conversationId: string): string {
+  return `${projectPath(projectId)}/c/${encodeURIComponent(conversationId)}`;
 }
