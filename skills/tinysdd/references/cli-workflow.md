@@ -996,7 +996,9 @@ Inspect the finished result envelope, complete actual candidate inventory and
 patch. Process completion is not passing verification, and boundary violations
 are review blockers. Use the outer harness to verify the candidate in an
 appropriate isolated environment, and retain observed test results plus review
-findings in a file. Apply the reviewed run to the project with `task apply` before
+findings in a file. Run the task's approved checks independently of the worker
+with `tinysdd --json task verify --id validation --run WORKER_RUN_ID` (see
+below); do not re-type the check commands in your own shell. Apply the reviewed run to the project with `task apply` before
 recording acceptance, because acceptance binds planned and actual candidate
 content: accepting first makes the task `stale` and blocks its dependents. Then
 record the decision explicitly:
@@ -1019,6 +1021,39 @@ tinysdd task review --id validation --verdict accepted \
 
 Candidate paths are unioned with planned and applied paths, and their content
 identity is retained; editing one later makes the acceptance stale.
+
+`task verify` is the way to run the approved checks independently of the worker.
+It runs the task's checks manifest (its commands and timeouts, the runner's
+resource limits) against the retained candidate (`workspace-after`) of one
+completed run, in the same host check runner sandbox as `run_checks` and
+`feature accept`. The candidate is copied to a disposable directory and the live
+project is never mounted; dependency mounts come from the project, read-only.
+Every check runs, in declaration order, even after a failure. The result is
+written to `.tinysdd/runs/RUN_ID/verifications/verify-*/verification.json` plus one
+bounded output file per check, marked `source: "tinysdd task verify"`,
+`producedBy: "cli"`, `acceptanceEvidence: true`, `workerObserved: false`, and
+bound to the approval digest, the checks manifest digest and the digest of the
+retained candidate snapshot (the dependency mount identity is recorded too). It
+exits 0 when every check passed; a failing, timed out or cancelled check exits 1
+with `VERIFY_CHECKS_FAILED` and the same envelope data. It never applies, reviews
+or accepts, and it does not change controller state. Refusals, each recorded
+nothing: `TASK_NOT_FOUND`, `RUN_NOT_FOUND`, `INVALID_RUN_ID`, `RUN_TASK_MISMATCH`
+(run of another task), `RUN_INCOMPLETE`, `RUN_IS_REPLAY`, `RUN_SCOPE_VIOLATION`,
+`TASK_CLOSED`, `VERIFY_APPROVAL_NOT_CURRENT` (the task approval is stale),
+`RUN_APPROVAL_MISMATCH` (the run was dispatched under an older approval or other
+checks), `VERIFY_NO_CHECKS`, `STALE_CHECKS`, `VERIFY_CANDIDATE_MISMATCH` (the
+retained candidate no longer matches `after-snapshot.json`, is missing, or changed
+while it was copied), `VERIFY_DEPENDENCIES_UNAVAILABLE`, `VERIFY_CHANGED_DURING_RUN`
+(approval, checks or candidate changed while the checks ran) and
+`CHECK_RUNNER_UNAVAILABLE` (no bubblewrap/prlimit, or no Seatbelt, on this host).
+`status --json` adds `verifications` to a task once a run has one: per run the
+newest readable record with `status` (`passed`/`failed`; a run without an entry
+is absent), `current`, `staleReasons` (`approval`, `checks`, `candidate`) and per
+check the outcome, exit code, duration and a short output tail. A record is
+current only while the approval, the checks manifest and the retained candidate
+still hash to what it was bound to. `task apply` does not require a verification;
+callers that need one (the `tiny-sdd-ui` review loop with `autoAccept`) check it
+themselves.
 
 `task apply` copies every retained eligible actual file by content, so it works for
 a `--base-run` revision too (a revision's `patch.diff` is a delta against the

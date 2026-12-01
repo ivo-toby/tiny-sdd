@@ -221,7 +221,9 @@ Inspect worker patches, including out-of-scope changes, and verify in an
 appropriate disposable environment before applying them. Never execute
 generated code in a credential-bearing inference environment. Worker-observed
 checks are labelled `acceptanceEvidence: false`; treat checks as unrun for
-acceptance until the caller executes them separately. Apply only reviewed
+acceptance until `tinysdd task verify --id ID --run RUN_ID` has run them
+independently against that run's candidate (host check runner, recorded with
+the run, never applies or accepts). Apply only reviewed
 changes under the user's authority, retain review evidence, then explicitly
 record acceptance. Recheck stale decisions if brief, evidence or prerequisite
 content changes.

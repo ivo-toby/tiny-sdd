@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { constants as fsConstants } from 'node:fs';
-import { chmod, lstat, open, readFile, readdir, readlink, rmdir, unlink } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import {
   assertInternalPath,
   assertPlainObject,
@@ -58,6 +58,19 @@ import {
   runFeatureIntegration,
 } from './feature-integration.mjs';
 import { withUsageLedgerLock } from './usage.mjs';
+import { checkRunnerAvailable, runCheck } from './check-runner.mjs';
+import { freezeCandidate, identifyDependencyMounts } from './check-channel.mjs';
+import {
+  TASK_VERIFICATION_SCHEMA_VERSION,
+  TASK_VERIFICATION_SOURCE,
+  VERIFICATION_DIRECTORY,
+  VERIFICATION_FILE,
+  VERIFY_TEST_ENV,
+  checkOutcome,
+  parseVerificationRecord,
+  publicVerification,
+  verificationStaleness,
+} from './task-verification.mjs';
 import { buildUsageReport } from './usage-report.mjs';
 import { assessQualification } from './qualification-dispatch.mjs';
 import { readQualificationRecord } from './qualification-store.mjs';
@@ -1675,6 +1688,235 @@ export async function applyTask(projectRoot, options = {}) {
   });
 }
 
+async function verifyTempRoot() {
+  const chosen = process.env.TINYSDD_TMPDIR ?? process.env.TMPDIR ?? '/tmp';
+  try {
+    const canonical = await realpath(chosen);
+    if (!(await lstat(canonical)).isDirectory()) throw new Error('not a directory');
+    return canonical;
+  } catch {
+    throw tinyError('VERIFY_TEMP_UNAVAILABLE', `the temporary directory is not usable: ${chosen}; set TINYSDD_TMPDIR to an existing directory`);
+  }
+}
+
+// The retained candidate of a run: its workspace-after tree, which must still be
+// the bytes the worker recorded in after-snapshot.json.
+async function retainedCandidateIdentity(root, runId) {
+  try {
+    const snapshot = await snapshotRunWorkspace(root, runId, 'workspace-after');
+    const recorded = await readRunSnapshot(root, runId, 'after-snapshot.json');
+    if (stableStringify(snapshot) !== stableStringify(recorded)) {
+      throw tinyError('VERIFY_CANDIDATE_MISMATCH', `the retained candidate of run ${runId} no longer matches its recorded snapshot; do not rely on it, and start a new worker run`, { runId });
+    }
+    return { snapshot, sha256: digestJson(snapshot) };
+  } catch (error) {
+    if (error?.code === 'RUN_MALFORMED' || error?.code === 'ENOENT') {
+      throw tinyError('VERIFY_CANDIDATE_MISMATCH', `the retained candidate of run ${runId} is missing or unreadable (${error.message}); start a new worker run`, { runId });
+    }
+    throw error;
+  }
+}
+
+async function readApprovedChecks(root, task) {
+  let text;
+  try {
+    text = await readProjectFile(root, task.checks, taskBriefOptions());
+  } catch {
+    throw tinyError('STALE_CHECKS', `checks manifest is no longer readable: ${task.checks}; restore it or update the task and approve it again`);
+  }
+  return { text, sha256: sha256(text), manifest: parseChecksManifest(text) };
+}
+
+/**
+ * Run the approved checks of a task against the retained candidate of one run in
+ * the host check runner, and record the result next to the run. It never
+ * applies, reviews or accepts, and it does not change controller state.
+ */
+export async function verifyTask(projectRoot, options = {}) {
+  const id = validateTaskId(options.id);
+  const runId = requireText(options.run, 'run id');
+  if (!RUN_ID_PATTERN.test(runId)) throw tinyError('INVALID_RUN_ID', 'run id must be a TinySDD worker run id such as worker-2026-01-01T00-00-00-000Z-0a1b2c3d');
+  const runner = options.runner ?? runCheck;
+  if (runner !== runCheck && process.env[VERIFY_TEST_ENV] !== '1') {
+    throw tinyError('VERIFY_RUNNER_INVALID', 'task verify always uses the host check runner; a test runner needs the test environment');
+  }
+  const root = await canonicalProjectRoot(projectRoot);
+  const info = await layout(root, { create: false });
+  const state = await readState(info);
+  if (!Object.hasOwn(state.tasks, id)) throw tinyError('TASK_NOT_FOUND', `unknown task: ${id}; run tinysdd status to list tasks`);
+  const task = state.tasks[id];
+  assertOpen(task);
+  const result = await loadRunResult(root, runId);
+  if (result.taskId !== id) throw tinyError('RUN_TASK_MISMATCH', `run ${runId} belongs to task ${result.taskId ?? '(none)'}, not ${id}; pass a run of task ${id}`, { runId, taskId: result.taskId });
+  if (result.baselineRun !== undefined) throw tinyError('RUN_IS_REPLAY', `run ${runId} is a benchmark replay and is never verified`, { runId });
+  if (result.outcome !== 'completed') throw tinyError('RUN_INCOMPLETE', `run ${runId} ended with outcome ${result.outcome}; only a completed run is verified, so start a new worker run`, { runId, outcome: result.outcome });
+  if (!Array.isArray(result.scopeViolations) || result.scopeViolations.length > 0) {
+    throw tinyError('RUN_SCOPE_VIOLATION', `run ${runId} contains a retained boundary violation and is never verified; start a new worker run`, { runId });
+  }
+  const status = await inspectTask(root, state, task);
+  if (!task.approval || !status.approvalFresh) {
+    throw tinyError('VERIFY_APPROVAL_NOT_CURRENT', `the approval of task ${id} is not current (${status.status}); approve the task again with tinysdd task approve, then verify a run dispatched under that approval`, { status: status.status });
+  }
+  if (!task.checks) throw tinyError('VERIFY_NO_CHECKS', `task ${id} has no checks manifest; add one with tinysdd task update --checks PATH and approve it again before verifying`);
+  await assertFinalRunApproval(root, task, { id: runId });
+  const checks = await readApprovedChecks(root, task);
+  if (checks.sha256 !== task.approval.checksDigest) {
+    throw tinyError('STALE_CHECKS', `checks manifest has changed since the approval of task ${id}; approve the task again`);
+  }
+  const candidate = await retainedCandidateIdentity(root, runId);
+  if (runner === runCheck) {
+    const availability = checkRunnerAvailable();
+    if (!availability.available) {
+      throw tinyError('CHECK_RUNNER_UNAVAILABLE', `the host check runner is unavailable on this machine (${availability.reason}); run task verify on a Linux host with bubblewrap or on macOS`, { reason: availability.reason });
+    }
+  }
+  let dependencies;
+  try {
+    dependencies = await identifyDependencyMounts({ manifest: checks.manifest, sourceRoot: root, allowedPaths: task.allow });
+  } catch (error) {
+    throw tinyError('VERIFY_DEPENDENCIES_UNAVAILABLE', `the dependency mounts of the checks cannot be used (${error.message}); install the dependencies in the project or fix dependencyMounts in ${task.checks}`, { cause: error.message });
+  }
+  const tempRoot = await verifyTempRoot();
+  const abort = new AbortController();
+  const startedAt = nowIso();
+  const scratch = await mkdtemp(join(tempRoot, 'tinysdd-verify-'));
+  const executed = [];
+  let frozen;
+  try {
+    const deadline = Date.now() + checks.manifest.checks.reduce((total, check) => total + check.timeoutMs, 0) + 600000;
+    frozen = await freezeCandidate(join(root, '.tinysdd', 'runs', runId, 'workspace-after'), scratch, checks.manifest.dependencyMounts, task.allow, abort.signal, deadline);
+    for (const [path, entry] of Object.entries(frozen.candidateEntries)) {
+      if (entry.kind === 'file' && candidate.snapshot[path]?.sha256 !== entry.sha256) {
+        throw tinyError('VERIFY_CANDIDATE_MISMATCH', `the retained candidate of run ${runId} changed while it was being copied: ${path}; start a new worker run`, { runId, path });
+      }
+    }
+    for (const declaration of checks.manifest.checks) {
+      const raw = await runner({
+        candidateDir: scratch,
+        check: { id: declaration.id, argv: declaration.argv, timeoutMs: declaration.timeoutMs },
+        dependencyMounts: dependencies.mounts,
+        nodeRoot: dirname(dirname(process.execPath)),
+        tempRoot,
+        signal: abort.signal,
+        // Like run_checks (#215) and feature checks (#212): a check that needs localhost passes or fails the same way here.
+        loopback: true,
+      });
+      executed.push({ declaration, raw });
+    }
+  } finally {
+    await rm(scratch, { recursive: true, force: true }).catch(() => {});
+  }
+
+  // Everything the verdict is bound to must be what it was before the checks ran.
+  const afterState = await readState(info);
+  const afterTask = afterState.tasks[id];
+  const afterStatus = afterTask ? await inspectTask(root, afterState, afterTask) : undefined;
+  const afterChecks = afterTask?.checks ? await readApprovedChecks(root, afterTask).catch(() => undefined) : undefined;
+  const afterCandidate = await retainedCandidateIdentity(root, runId).catch(() => undefined);
+  if (!afterStatus?.approvalFresh || afterTask.approval.approvalDigest !== task.approval.approvalDigest
+    || afterChecks?.sha256 !== checks.sha256 || afterCandidate?.sha256 !== candidate.sha256) {
+    throw tinyError('VERIFY_CHANGED_DURING_RUN', `the task approval, its checks or the candidate of run ${runId} changed while the checks were running; nothing was recorded, run task verify again`, { runId });
+  }
+
+  const verificationId = `verify-${startedAt.replace(/[:.]/gu, '-')}-${randomBytes(4).toString('hex')}`;
+  const directoryRelative = ['.tinysdd', 'runs', runId, VERIFICATION_DIRECTORY, verificationId];
+  const directory = await assertInternalPath(root, directoryRelative, { allowMissing: true });
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const recorded = [];
+  for (const [index, { declaration, raw }] of executed.entries()) {
+    const outputName = `check-${String(index + 1).padStart(2, '0')}-${declaration.id}.txt`;
+    await writeFile(join(directory, outputName), raw.output.text, { mode: 0o600, flag: 'wx' });
+    recorded.push({
+      id: declaration.id,
+      argv: declaration.argv,
+      argvSha256: digestJson(declaration.argv),
+      timeoutMs: declaration.timeoutMs,
+      outcome: checkOutcome(raw),
+      exitCode: raw.exitCode,
+      signal: raw.signal,
+      timedOut: raw.timedOut,
+      durationMs: raw.durationMs,
+      outputPath: [...directoryRelative, outputName].join('/'),
+      outputSha256: sha256(raw.output.text),
+      outputBytes: raw.output.totalBytes,
+      truncated: raw.output.truncated === true || raw.output.tailTruncated === true,
+      tail: raw.output.tail,
+    });
+  }
+  const record = {
+    schemaVersion: TASK_VERIFICATION_SCHEMA_VERSION,
+    verificationId,
+    taskId: id,
+    runId,
+    source: TASK_VERIFICATION_SOURCE,
+    producedBy: 'cli',
+    acceptanceEvidence: true,
+    workerObserved: false,
+    startedAt,
+    finishedAt: nowIso(),
+    status: recorded.every((check) => check.outcome === 'passed') ? 'passed' : 'failed',
+    binding: {
+      approvalDigest: task.approval.approvalDigest,
+      checks: { path: task.checks, sha256: checks.sha256 },
+      candidate: {
+        snapshotSha256: candidate.sha256,
+        identitySha256: frozen.candidateIdentity.sha256,
+        identityAlgorithm: frozen.candidateIdentity.algorithm,
+        allowedFileDigests: frozen.allowedDigests,
+      },
+      dependencies: {
+        sha256: dependencies.dependencyIdentity.sha256,
+        provenance: dependencies.dependencyIdentity.provenance,
+        mounts: dependencies.dependencyIdentity.mounts.map(({ target, sha256: mountSha256, entries, bytes }) => ({ target, sha256: mountSha256, entries, bytes })),
+      },
+    },
+    checks: recorded,
+    runner: {
+      limits: executed[0]?.raw.limits ?? null,
+      sandbox: executed[0]?.raw.sandbox ? { runner: executed[0].raw.sandbox.runner, network: executed[0].raw.sandbox.network } : null,
+    },
+  };
+  parseVerificationRecord(record);
+  await atomicWriteJson(join(directory, VERIFICATION_FILE), record);
+  return {
+    task: id,
+    runId,
+    verification: { ...record, current: true, path: [...directoryRelative, VERIFICATION_FILE].join('/') },
+  };
+}
+
+// The newest readable verification of every run that has one, for a task. A
+// record this version cannot read is skipped: it never counts as a pass.
+async function latestVerifications(root, task, taskStatus) {
+  const runsDirectory = join(root, '.tinysdd', 'runs');
+  const names = await readdir(runsDirectory).catch(() => []);
+  const now = {
+    approvalDigest: taskStatus.approvalFresh ? task.approval.approvalDigest : null,
+    checksSha256: taskStatus.checksDigest ?? null,
+  };
+  const found = [];
+  for (const name of names.filter((entry) => RUN_ID_PATTERN.test(entry)).sort()) {
+    const directory = join(runsDirectory, name, VERIFICATION_DIRECTORY);
+    const entries = await readdir(directory).catch(() => null);
+    if (entries === null) continue;
+    for (const entry of entries.filter((item) => item.startsWith('verify-')).sort().reverse()) {
+      let record;
+      try {
+        const file = await readJsonFile(join(directory, entry, VERIFICATION_FILE), { code: 'VERIFICATION_MALFORMED' });
+        if (!file) continue;
+        record = parseVerificationRecord(file.value);
+      } catch {
+        continue;
+      }
+      if (record.taskId !== task.id || record.runId !== name) continue;
+      const candidate = await retainedCandidateIdentity(root, name).catch(() => undefined);
+      found.push(publicVerification(record, verificationStaleness(record, { ...now, candidateSnapshotSha256: candidate?.sha256 ?? null })));
+      break;
+    }
+  }
+  return found;
+}
+
 export async function resolveTaskPacket(projectRoot, taskId, { reviewRunId } = {}) {
   const id = validateTaskId(taskId);
   const root = await canonicalProjectRoot(projectRoot);
@@ -2319,7 +2561,11 @@ export async function controllerStatus(projectRoot, { feature } = {}) {
   const info = await layout(root, { create: false });
   const state = await readState(info);
   const tasks = [];
-  for (const task of Object.values(state.tasks)) tasks.push(publicTask(task, await inspectTask(root, state, task)));
+  for (const task of Object.values(state.tasks)) {
+    const inspected = await inspectTask(root, state, task);
+    const verifications = await latestVerifications(root, task, inspected);
+    tasks.push({ ...publicTask(task, inspected), ...(verifications.length > 0 ? { verifications } : {}) });
+  }
   const order = topologicalOrder(state.tasks);
   const orderById = new Map(order.map((id, index) => [id, index + 1]));
   const dependentsById = new Map(order.map((id) => [id, []]));
@@ -2428,6 +2674,7 @@ export function createController(projectRoot) {
     updateTask: (options) => updateTask(projectRoot, options),
     approveTask: (options) => approveTask(projectRoot, options),
     applyTask: (options) => applyTask(projectRoot, options),
+    verifyTask: (options) => verifyTask(projectRoot, options),
     closeTask: (options) => closeTask(projectRoot, options),
     supersedeTask: (options) => supersedeTask(projectRoot, options),
     reviewTask: (options) => reviewTask(projectRoot, options),

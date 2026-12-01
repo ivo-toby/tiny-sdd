@@ -212,6 +212,17 @@ const COMMANDS = [
     example: 'tinysdd task apply --id validation --run WORKER_RUN_ID --by operator',
   },
   {
+    command: 'task verify',
+    group: 'Tasks',
+    summary: 'Run a task\'s approved checks against a run\'s retained candidate in the host check runner and record the result; never applies or accepts.',
+    usage: 'tinysdd [--json] [--project PATH] task verify --id ID --run RUN_ID',
+    flags: [
+      { flag: '--id ID', description: 'task identifier', required: true },
+      { flag: '--run RUN_ID', description: 'completed worker run of the task whose candidate to verify', required: true },
+    ],
+    example: 'tinysdd --json task verify --id validation --run WORKER_RUN_ID',
+  },
+  {
     command: 'task review',
     group: 'Tasks',
     summary: 'Record the operator\'s verdict on an applied run; acceptance binds the project files.',
@@ -566,6 +577,7 @@ const NOTE = [
   'Retired (closed or superseded) tasks leave `next`, cannot be approved, reviewed or dispatched, and are refused while open tasks depend on them.',
   '`task update` keeps shape history and requires explicit reapproval after bound inputs change. Accepted tasks cannot be updated; `task supersede` still refuses a current acceptance and open dependents.',
   'Workers return isolated candidates and patches; they never apply or accept them. `task apply` copies a reviewed run\'s retained eligible actual files into the project and records the run; apply before `task review`, because acceptance binds the project\'s files.',
+  '`task verify` is how checks run independently of the worker: it runs the task\'s approved checks against a run\'s retained candidate in the host check runner (exit 1, VERIFY_CHECKS_FAILED, when one fails) and records the result with the run. `status --json` lists the latest verification per run and whether it is still current. It never applies, reviews or accepts.',
   'Use `worker start` for real model calls from an agent: it detaches the controller from short-lived interactive shells. Poll it with `worker status`. Stopping a launch with `worker stop` finalizes the run with outcome `stopped`, keeping its evidence and candidate.',
   'Use --json for machine-readable results, including failed worker evidence.',
   'Feature acceptance requires featureIntegration in .tinysdd/config.json (optionally one command per feature under featureIntegration.features); TinySDD executes that typed command through the host check runner before recording an event.',

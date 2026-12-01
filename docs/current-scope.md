@@ -34,9 +34,13 @@ GitHub issues track open work. In short, `main` has:
   the outer agent; the portable change format with `tinysdd change validate`
   and `change export`; cited context manifests; several named checks per slice,
   with a warning when a TypeScript/Vue/Svelte slice declares no typecheck.
-- **Controller.** `task add/update/approve/packet/apply/review/close/supersede`,
+- **Controller.** `task add/update/approve/packet/apply/verify/review/close/supersede`,
   `status` and `next`, with approval freshness, protected inputs and
-  dependencies. `task apply` is atomic and takes `--exclude` (#198); a
+  dependencies. `task verify` (#250) runs a task's approved checks against a
+  run's retained candidate in the host check runner and records CLI-produced
+  acceptance evidence bound to the candidate, the checks and the approval;
+  `status --json` lists the latest verification per run and whether it is
+  current. It never applies, reviews or accepts. `task apply` is atomic and takes `--exclude` (#198); a
   dependent's apply that extends its prerequisite's files records
   `review.extendedBy` instead of staling it (#202). The operator records every
   approval and verdict; nothing is accepted automatically.
