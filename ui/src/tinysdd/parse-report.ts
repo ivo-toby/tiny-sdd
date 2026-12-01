@@ -1,4 +1,4 @@
-import type { TinysddResult } from './errors.js';
+import type { Result } from '../result.js';
 import { checkSchemaVersion, createReader, finish, type Json, type Reader } from './reader.js';
 import type { FeatureReport, PhaseEntry, PhaseStatus, UsageMetrics, UsageTotals, UsageValue } from './types.js';
 
@@ -60,7 +60,7 @@ function totalsOf(reader: Reader, report: Json): UsageTotals {
  * acceptance state at the top and a `usage-report` with its own
  * `schemaVersion` under `data.report`. That inner version is the one checked.
  */
-export function parseFeatureReport(data: unknown): TinysddResult<FeatureReport> {
+export function parseFeatureReport(data: unknown): Result<FeatureReport> {
   const reader = createReader();
   const source = reader.object(data, 'data');
   const report = reader.object(source['report'], REPORT_PATH);
@@ -90,7 +90,7 @@ function phaseEntryOf(reader: Reader, value: unknown, path: string): PhaseEntry 
 }
 
 /** `phase status` versions itself with `phaseSchemaVersion`, not `schemaVersion`. */
-export function parsePhaseStatus(data: unknown): TinysddResult<PhaseStatus> {
+export function parsePhaseStatus(data: unknown): Result<PhaseStatus> {
   const reader = createReader();
   const source = reader.object(data, 'data');
   const version = checkSchemaVersion(source, 'phaseSchemaVersion', 'data');

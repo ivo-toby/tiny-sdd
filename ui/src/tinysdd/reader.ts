@@ -1,5 +1,4 @@
-import { isRecord } from '../result.js';
-import { tinysddFail, tinysddOk, type TinysddErr, type TinysddResult } from './errors.js';
+import { fail, isRecord, ok, type Err, type Result } from '../result.js';
 
 export type Json = Record<string, unknown>;
 
@@ -97,24 +96,24 @@ export function createReader(): Reader {
   return new Reader();
 }
 
-export function problemsFailure(reader: Reader): TinysddErr {
-  return tinysddFail('TINYSDD_INVALID_OUTPUT', `Unexpected tinysdd output: ${reader.problems.join('; ')}`);
+export function problemsFailure(reader: Reader): Err {
+  return fail('TINYSDD_INVALID_OUTPUT', `Unexpected tinysdd output: ${reader.problems.join('; ')}`);
 }
 
-export function finish<T>(reader: Reader, value: T): TinysddResult<T> {
-  return reader.problems.length === 0 ? tinysddOk(value) : problemsFailure(reader);
+export function finish<T>(reader: Reader, value: T): Result<T> {
+  return reader.problems.length === 0 ? ok(value) : problemsFailure(reader);
 }
 
 /** `schemaVersion` is exact: any other value is an explicit, separate error. */
-export function checkSchemaVersion(source: Json, key: string, path: string): TinysddResult<undefined> {
+export function checkSchemaVersion(source: Json, key: string, path: string): Result<undefined> {
   const version = source[key];
   if (version === 1) {
-    return tinysddOk(undefined);
+    return ok(undefined);
   }
   if (version === undefined) {
-    return tinysddFail('TINYSDD_INVALID_OUTPUT', `Unexpected tinysdd output: ${path}.${key} is missing`);
+    return fail('TINYSDD_INVALID_OUTPUT', `Unexpected tinysdd output: ${path}.${key} is missing`);
   }
-  return tinysddFail(
+  return fail(
     'TINYSDD_SCHEMA_UNSUPPORTED',
     `tinysdd reports ${path}.${key} ${JSON.stringify(version)}; this tiny-sdd-ui understands 1 only.`,
   );

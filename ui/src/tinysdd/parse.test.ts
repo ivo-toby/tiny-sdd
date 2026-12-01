@@ -4,9 +4,9 @@ import { parseLaunch, parseWorkerStatus } from './parse-launch.js';
 import { parseFeatureReport, parsePhaseStatus } from './parse-report.js';
 import { parseNext, parseStatus } from './parse-task.js';
 import { fixtureData } from './stub-binary.js';
-import type { TinysddResult } from './errors.js';
+import type { Result } from '../result.js';
 
-function value<T>(result: TinysddResult<T>): T {
+function value<T>(result: Result<T>): T {
   if (!result.ok) {
     assert.fail(`${result.error.code}: ${result.error.message}`);
   }

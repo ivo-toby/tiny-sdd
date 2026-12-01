@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TinysddClient } from './client.js';
-import type { TinysddFailure } from './errors.js';
+import type { Failure } from '../result.js';
 import { readLaunches } from './launches.js';
 import type { Launch, NextAction, Task, UsageTotals } from './types.js';
 import type { ProjectWatcher, WatchEvent } from './watcher.js';
@@ -12,7 +12,7 @@ type RefreshGroup = 'tasks' | 'launches' | 'usage';
 export interface SnapshotError {
   /** The group whose refresh failed. */
   readonly part: RefreshGroup;
-  readonly failure: TinysddFailure;
+  readonly failure: Failure;
   readonly at: string;
 }
 
@@ -142,14 +142,14 @@ class ProjectStateImpl implements ProjectState {
     }
   }
 
-  private errorAfter(group: RefreshGroup, failure: TinysddFailure | undefined): SnapshotError | null {
+  private errorAfter(group: RefreshGroup, failure: Failure | undefined): SnapshotError | null {
     if (failure !== undefined) {
       return { part: group, failure, at: this.now().toISOString() };
     }
     return this.current.lastError?.part === group ? null : this.current.lastError;
   }
 
-  private apply(next: Partial<ProjectSnapshot>, group: RefreshGroup, failure?: TinysddFailure): void {
+  private apply(next: Partial<ProjectSnapshot>, group: RefreshGroup, failure?: Failure): void {
     const refreshedAt = failure === undefined ? this.now().toISOString() : this.current.refreshedAt;
     const updated: ProjectSnapshot = { ...this.current, ...next, lastError: this.errorAfter(group, failure), refreshedAt };
     const changed = changedParts(this.current, updated);
@@ -192,7 +192,7 @@ class ProjectStateImpl implements ProjectState {
       }
     }
     const usage: Record<string, UsageTotals> = {};
-    let failure: TinysddFailure | undefined;
+    let failure: Failure | undefined;
     for (const feature of [...features].sort()) {
       const result = await this.client.usageReport(this.projectPath, feature);
       const kept = result.ok ? result.value.totals : this.current.usage[feature];

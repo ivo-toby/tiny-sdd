@@ -1,5 +1,4 @@
-import { isRecord } from '../result.js';
-import { tinysddFail, type TinysddResult } from './errors.js';
+import { fail, isRecord, type Result } from '../result.js';
 import { createReader, finish, problemsFailure, type Json, type Reader } from './reader.js';
 import type { Launch, LaunchState } from './types.js';
 
@@ -46,7 +45,7 @@ function pidOf(reader: Reader, request: Json): number | null {
   return reader.num(request, 'request', 'pid');
 }
 
-export function parseLaunch(parts: LaunchParts): TinysddResult<Launch> {
+export function parseLaunch(parts: LaunchParts): Result<Launch> {
   const reader = createReader();
   const request = reader.object(parts.request, 'request');
   const result = parts.result === undefined ? null : reader.object(parts.result, 'result');
@@ -66,12 +65,12 @@ export function parseLaunch(parts: LaunchParts): TinysddResult<Launch> {
 }
 
 /** The data of `tinysdd worker status --id`: `{ id, status, stopRequestedAt?, request, result? }`. */
-export function parseWorkerStatus(data: unknown): TinysddResult<Launch> {
+export function parseWorkerStatus(data: unknown): Result<Launch> {
   const reader = createReader();
   const source = reader.object(data, 'data');
   const state = source['status'];
   if (!isLaunchState(state)) {
-    return tinysddFail('TINYSDD_INVALID_OUTPUT', `Unexpected tinysdd output: data.status ${JSON.stringify(state)} is not a launch state`);
+    return fail('TINYSDD_INVALID_OUTPUT', `Unexpected tinysdd output: data.status ${JSON.stringify(state)} is not a launch state`);
   }
   const stopRequestedAt = reader.optStr(source, 'data', 'stopRequestedAt');
   if (reader.problems.length > 0) {

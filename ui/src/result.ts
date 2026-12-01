@@ -20,12 +20,27 @@ export type ErrorCode =
   | 'PROJECT_NOT_FOUND'
   | 'REGISTRY_IO'
   | 'REGISTRY_INVALID'
-  | 'REGISTRY_UNSUPPORTED_VERSION';
+  | 'REGISTRY_UNSUPPORTED_VERSION'
+  | 'TINYSDD_TIMEOUT'
+  | 'TINYSDD_SPAWN_FAILED'
+  | 'TINYSDD_INVALID_OUTPUT'
+  | 'TINYSDD_ERROR'
+  | 'TINYSDD_SCHEMA_UNSUPPORTED'
+  | 'TINYSDD_READ_FAILED';
+
+/** The CLI's own `{ ok: false, error }`, kept as printed. */
+export interface CliError {
+  readonly code: string;
+  readonly message: string;
+  readonly details?: unknown;
+}
 
 export interface Failure {
   readonly code: ErrorCode;
   readonly message: string;
   readonly details?: unknown;
+  /** Present only for TINYSDD_ERROR. */
+  readonly cli?: CliError;
 }
 
 export interface Ok<T> {
@@ -61,4 +76,16 @@ export function errnoCode(error: unknown): string | undefined {
 
 export function describeError(error: unknown): string {
   return error instanceof Error ? error.message : 'unknown error';
+}
+
+export function cliFailure(cli: CliError): Err {
+  return { ok: false, error: { code: 'TINYSDD_ERROR', message: `tinysdd failed with ${cli.code}: ${cli.message}`, cli } };
+}
+
+export function parseCliError(value: unknown): CliError | undefined {
+  if (!isRecord(value) || typeof value['code'] !== 'string' || typeof value['message'] !== 'string') {
+    return undefined;
+  }
+  const base = { code: value['code'], message: value['message'] };
+  return Object.hasOwn(value, 'details') ? { ...base, details: value['details'] } : base;
 }

@@ -1,7 +1,6 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describeError, errnoCode, isRecord } from '../result.js';
-import { tinysddFail, tinysddOk, type TinysddResult } from './errors.js';
+import { describeError, errnoCode, fail, isRecord, ok, type Result } from '../result.js';
 import { parseLaunch } from './parse-launch.js';
 import type { Launch, LaunchState } from './types.js';
 
@@ -84,16 +83,16 @@ async function readOne(directory: string): Promise<Launch | undefined> {
  * readable request.json is skipped: the launcher creates it before it writes
  * the request. Oldest launch first.
  */
-export async function readLaunches(projectPath: string): Promise<TinysddResult<Launch[]>> {
+export async function readLaunches(projectPath: string): Promise<Result<Launch[]>> {
   const root = launchesDirectory(projectPath);
   let names: string[];
   try {
     names = (await readdir(root, { withFileTypes: true })).filter((entry) => entry.isDirectory() && LAUNCH_ID.test(entry.name)).map((entry) => entry.name);
   } catch (error) {
     return errnoCode(error) === 'ENOENT' || errnoCode(error) === 'ENOTDIR'
-      ? tinysddOk([])
-      : tinysddFail('TINYSDD_READ_FAILED', `Cannot read ${root}: ${describeError(error)}`);
+      ? ok([])
+      : fail('TINYSDD_READ_FAILED', `Cannot read ${root}: ${describeError(error)}`);
   }
   const launches = (await Promise.all(names.map((name) => readOne(join(root, name))))).filter((launch): launch is Launch => launch !== undefined);
-  return tinysddOk(launches.sort((a, b) => a.startedAt.localeCompare(b.startedAt) !== 0 ? a.startedAt.localeCompare(b.startedAt) : a.id.localeCompare(b.id)));
+  return ok(launches.sort((a, b) => a.startedAt.localeCompare(b.startedAt) !== 0 ? a.startedAt.localeCompare(b.startedAt) : a.id.localeCompare(b.id)));
 }

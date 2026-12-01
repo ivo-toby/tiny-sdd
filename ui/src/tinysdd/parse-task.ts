@@ -1,4 +1,4 @@
-import { tinysddFail, type TinysddResult } from './errors.js';
+import { fail, type Result } from '../result.js';
 import { checkSchemaVersion, createReader, finish, type Json, type Reader } from './reader.js';
 import type {
   NextAction,
@@ -101,7 +101,7 @@ function taskOf(reader: Reader, value: unknown, path: string): Task {
 }
 
 /** `status` and the task part of `next`: both print `data.schemaVersion` 1 and `data.tasks`. */
-export function parseStatus(data: unknown): TinysddResult<StatusData> {
+export function parseStatus(data: unknown): Result<StatusData> {
   const reader = createReader();
   const source = reader.object(data, 'data');
   const version = checkSchemaVersion(source, 'schemaVersion', 'data');
@@ -120,14 +120,14 @@ function nextActionOf(reader: Reader, source: Json): NextAction | null {
   return { action: reader.str(next, 'data.next', 'action'), taskId: reader.str(next, 'data.next', 'taskId') };
 }
 
-export function parseNext(data: unknown): TinysddResult<NextData> {
+export function parseNext(data: unknown): Result<NextData> {
   const status = parseStatus(data);
   if (!status.ok) {
     return status;
   }
   const reader = createReader();
   if (!Object.hasOwn(status.value.raw, 'next')) {
-    return tinysddFail('TINYSDD_INVALID_OUTPUT', 'Unexpected tinysdd output: data.next is missing');
+    return fail('TINYSDD_INVALID_OUTPUT', 'Unexpected tinysdd output: data.next is missing');
   }
   const next = nextActionOf(reader, status.value.raw);
   return finish(reader, { ...status.value, next });

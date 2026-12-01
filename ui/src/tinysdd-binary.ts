@@ -1,8 +1,8 @@
-import { execFile } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
-import { delimiter, extname, join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import type { Env } from './paths.js';
-import { describeError, fail, ok, type Result } from './result.js';
+import { fail, ok, type Result } from './result.js';
+import { runTinysddProcess } from './tinysdd/process.js';
 import { compareSemver, parseSemver } from './version.js';
 
 export interface TinysddBinary {
@@ -20,7 +20,6 @@ export interface BinarySources {
 
 const VERSION_TIMEOUT_MS = 10_000;
 const BINARY_NAME = 'tinysdd';
-const SCRIPT_EXTENSIONS = new Set(['.mjs', '.js', '.cjs']);
 
 function isFile(path: string): boolean {
   try {
@@ -71,19 +70,14 @@ export function locateBinary(sources: BinarySources): Result<string> {
   );
 }
 
-function runVersion(path: string): Promise<Result<string>> {
-  const isScript = SCRIPT_EXTENSIONS.has(extname(path));
-  const command = isScript ? process.execPath : path;
-  const args = isScript ? [path, '--version'] : ['--version'];
-  return new Promise((resolve) => {
-    execFile(command, args, { timeout: VERSION_TIMEOUT_MS, encoding: 'utf8' }, (error, stdout) => {
-      resolve(
-        error === null
-          ? ok(stdout)
-          : fail('BINARY_UNUSABLE', `Running "${path} --version" failed: ${describeError(error)}`),
-      );
-    });
-  });
+async function runVersion(path: string): Promise<Result<string>> {
+  const ran = await runTinysddProcess(path, ['--version'], VERSION_TIMEOUT_MS);
+  if (!ran.ok) {
+    return fail('BINARY_UNUSABLE', `Running "${path} --version" failed: ${ran.error.message}`);
+  }
+  return ran.value.exitCode === 0
+    ? ok(ran.value.stdout)
+    : fail('BINARY_UNUSABLE', `Running "${path} --version" failed: exit code ${String(ran.value.exitCode)}`);
 }
 
 export async function readBinaryVersion(path: string): Promise<Result<TinysddBinary>> {

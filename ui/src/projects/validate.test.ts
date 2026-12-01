@@ -3,7 +3,6 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { makeTempDir } from '../testing.js';
-import { runTinysddJson } from './cli-envelope.js';
 import { makeProjectDir, stubInvalid, stubOk } from './fixtures.js';
 import { validateProjectPath, validateProjects } from './validate.js';
 
@@ -90,14 +89,5 @@ describe('validateProjects', () => {
     const second = statuses[1];
     assert.ok(second !== undefined && !second.available);
     assert.equal(second.reason.code, 'PROJECT_NOT_INITIALISED');
-  });
-});
-
-describe('runTinysddJson', () => {
-  it('parses an error envelope from a non-zero exit', async () => {
-    const root = makeTempDir();
-    const result = await runTinysddJson(stubInvalid(root), ['config', 'validate'], 5000);
-    assert.ok(result.ok);
-    assert.deepEqual(result.value, { ok: false, code: 'CONFIG_INVALID', message: 'worker demo has no model' });
   });
 });

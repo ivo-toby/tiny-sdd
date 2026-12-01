@@ -1,14 +1,10 @@
-import { spawn } from 'node:child_process';
-import { extname } from 'node:path';
-import { describeError, isRecord } from '../result.js';
-import { cliFailure, parseCliError, tinysddFail, tinysddOk, type TinysddResult } from './errors.js';
+import { cliFailure, fail, isRecord, ok, parseCliError, type Result } from '../result.js';
+import { runTinysddProcess, type ProcessOutcome } from './process.js';
 import { parseWorkerStatus } from './parse-launch.js';
 import { parseFeatureReport, parsePhaseStatus } from './parse-report.js';
 import { parseNext, parseStatus } from './parse-task.js';
 import type { FeatureReport, Launch, NextData, PhaseStatus, StatusData, UsageReport } from './types.js';
 
-const SCRIPT_EXTENSIONS = new Set(['.mjs', '.js', '.cjs']);
-const MAX_OUTPUT_BYTES = 33_554_432;
 const STDERR_TAIL_CHARS = 500;
 const DEFAULT_LOCKED_RETRIES = 5;
 const DEFAULT_LOCKED_BACKOFF_MS = 100;
@@ -26,65 +22,13 @@ export interface TinysddClientOptions {
 
 export interface TinysddClient {
   /** Runs `tinysdd --json --project PATH ...args` and returns the envelope's `data`. */
-  run(projectPath: string, args: readonly string[]): Promise<TinysddResult<unknown>>;
-  status(projectPath: string, feature?: string): Promise<TinysddResult<StatusData>>;
-  next(projectPath: string): Promise<TinysddResult<NextData>>;
-  phaseStatus(projectPath: string, feature: string): Promise<TinysddResult<PhaseStatus>>;
-  usageReport(projectPath: string, feature: string): Promise<TinysddResult<UsageReport>>;
-  featureReport(projectPath: string, feature: string): Promise<TinysddResult<FeatureReport>>;
-  workerStatus(projectPath: string, launchId: string): Promise<TinysddResult<Launch>>;
-}
-
-interface ProcessOutcome {
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly exitCode: number | null;
-}
-
-function invocation(binary: string, args: readonly string[]): { command: string; args: string[] } {
-  return SCRIPT_EXTENSIONS.has(extname(binary))
-    ? { command: process.execPath, args: [binary, ...args] }
-    : { command: binary, args: [...args] };
-}
-
-function runProcess(binary: string, args: readonly string[], timeoutMs: number): Promise<TinysddResult<ProcessOutcome>> {
-  return new Promise((resolve) => {
-    const call = invocation(binary, args);
-    const stdout: Buffer[] = [];
-    const stderr: Buffer[] = [];
-    let size = 0;
-    let settled = false;
-    const child = spawn(call.command, call.args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    const settle = (result: TinysddResult<ProcessOutcome>): void => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve(result);
-      }
-    };
-    const stop = (failure: TinysddResult<ProcessOutcome>): void => {
-      child.kill('SIGKILL');
-      settle(failure);
-    };
-    const timer = setTimeout(() => {
-      stop(tinysddFail('TINYSDD_TIMEOUT', `tinysdd did not answer within ${String(timeoutMs)} ms: ${args.join(' ')}`));
-    }, timeoutMs);
-    child.stdout.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > MAX_OUTPUT_BYTES) {
-        stop(tinysddFail('TINYSDD_INVALID_OUTPUT', `tinysdd printed more than ${String(MAX_OUTPUT_BYTES)} bytes`));
-        return;
-      }
-      stdout.push(chunk);
-    });
-    child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
-    child.on('error', (error) => {
-      settle(tinysddFail('TINYSDD_SPAWN_FAILED', `Cannot start ${binary}: ${describeError(error)}`));
-    });
-    child.on('close', (exitCode) => {
-      settle(tinysddOk({ stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), exitCode }));
-    });
-  });
+  run(projectPath: string, args: readonly string[]): Promise<Result<unknown>>;
+  status(projectPath: string, feature?: string): Promise<Result<StatusData>>;
+  next(projectPath: string): Promise<Result<NextData>>;
+  phaseStatus(projectPath: string, feature: string): Promise<Result<PhaseStatus>>;
+  usageReport(projectPath: string, feature: string): Promise<Result<UsageReport>>;
+  featureReport(projectPath: string, feature: string): Promise<Result<FeatureReport>>;
+  workerStatus(projectPath: string, launchId: string): Promise<Result<Launch>>;
 }
 
 function parseJson(text: string): { parsed: true; value: unknown } | { parsed: false } {
@@ -95,14 +39,14 @@ function parseJson(text: string): { parsed: true; value: unknown } | { parsed: f
   }
 }
 
-function invalidOutput(outcome: ProcessOutcome, reason: string): TinysddResult<never> {
+function invalidOutput(outcome: ProcessOutcome, reason: string): Result<never> {
   const stderr = outcome.stderr.trim().slice(-STDERR_TAIL_CHARS);
   const detail = stderr === '' ? '' : ` stderr: ${stderr}`;
-  return tinysddFail('TINYSDD_INVALID_OUTPUT', `${reason} (exit ${String(outcome.exitCode)}).${detail}`);
+  return fail('TINYSDD_INVALID_OUTPUT', `${reason} (exit ${String(outcome.exitCode)}).${detail}`);
 }
 
 /** Exactly one JSON object `{ ok, data }` or `{ ok: false, error: { code, message, details? } }`. */
-export function readEnvelope(outcome: ProcessOutcome): TinysddResult<unknown> {
+export function readEnvelope(outcome: ProcessOutcome): Result<unknown> {
   const json = parseJson(outcome.stdout.trim());
   if (!json.parsed || !isRecord(json.value) || typeof json.value['ok'] !== 'boolean') {
     return invalidOutput(outcome, 'tinysdd did not print a JSON envelope');
@@ -115,10 +59,10 @@ export function readEnvelope(outcome: ProcessOutcome): TinysddResult<unknown> {
   if (!Object.hasOwn(envelope, 'data') || outcome.exitCode !== 0) {
     return invalidOutput(outcome, 'tinysdd success envelope is incomplete or the exit code is not 0');
   }
-  return tinysddOk(envelope['data']);
+  return ok(envelope['data']);
 }
 
-function isLocked(result: TinysddResult<unknown>): boolean {
+function isLocked(result: Result<unknown>): boolean {
   return !result.ok && result.error.cli?.code === LOCKED;
 }
 
@@ -128,12 +72,12 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-async function runOnce(options: TinysddClientOptions, projectPath: string, args: readonly string[]): Promise<TinysddResult<unknown>> {
-  const outcome = await runProcess(options.binary, ['--json', '--project', projectPath, ...args], options.timeoutMs);
+async function runOnce(options: TinysddClientOptions, projectPath: string, args: readonly string[]): Promise<Result<unknown>> {
+  const outcome = await runTinysddProcess(options.binary, ['--json', '--project', projectPath, ...args], options.timeoutMs);
   return outcome.ok ? readEnvelope(outcome.value) : outcome;
 }
 
-async function runWithRetry(options: TinysddClientOptions, projectPath: string, args: readonly string[]): Promise<TinysddResult<unknown>> {
+async function runWithRetry(options: TinysddClientOptions, projectPath: string, args: readonly string[]): Promise<Result<unknown>> {
   const retries = options.lockedRetries ?? DEFAULT_LOCKED_RETRIES;
   const backoff = options.lockedBackoffMs ?? DEFAULT_LOCKED_BACKOFF_MS;
   let result = await runOnce(options, projectPath, args);
@@ -145,12 +89,12 @@ async function runWithRetry(options: TinysddClientOptions, projectPath: string, 
 }
 
 export function createTinysddClient(options: TinysddClientOptions): TinysddClient {
-  const run = (projectPath: string, args: readonly string[]): Promise<TinysddResult<unknown>> => runWithRetry(options, projectPath, args);
+  const run = (projectPath: string, args: readonly string[]): Promise<Result<unknown>> => runWithRetry(options, projectPath, args);
   const typed = async <T>(
     projectPath: string,
     args: readonly string[],
-    parse: (data: unknown) => TinysddResult<T>,
-  ): Promise<TinysddResult<T>> => {
+    parse: (data: unknown) => Result<T>,
+  ): Promise<Result<T>> => {
     const result = await run(projectPath, args);
     return result.ok ? parse(result.value) : result;
   };

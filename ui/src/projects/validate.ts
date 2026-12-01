@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { statSync, type Stats } from 'node:fs';
 import { errnoCode, fail, ok, type Failure, type Result } from '../result.js';
-import { runTinysddJson } from './cli-envelope.js';
+import { createTinysddClient } from '../tinysdd/client.js';
 
 export interface ProjectRef {
   readonly id: string;
@@ -58,18 +58,22 @@ function checkInitialised(path: string): Result<void> {
 }
 
 async function checkConfig(path: string, binaryPath: string): Promise<Result<void>> {
-  const ran = await runTinysddJson(binaryPath, ['--project', path, 'config', 'validate'], CLI_TIMEOUT_MS);
-  if (!ran.ok) {
-    return fail('PROJECT_CONFIG_INVALID', `Could not validate the TinySDD config of ${path}: ${ran.error.message}`, {
-      code: ran.error.code,
-      message: ran.error.message,
-    });
-  }
-  if (ran.value.ok) {
+  const client = createTinysddClient({ binary: binaryPath, timeoutMs: CLI_TIMEOUT_MS, lockedRetries: 0 });
+  const ran = await client.run(path, ['config', 'validate']);
+  if (ran.ok) {
     return ok(undefined);
   }
-  const { code, message } = ran.value;
-  return fail('PROJECT_CONFIG_INVALID', `The TinySDD config of ${path} is invalid (${code}): ${message}`, { code, message });
+  const { cli } = ran.error;
+  if (cli !== undefined) {
+    return fail('PROJECT_CONFIG_INVALID', `The TinySDD config of ${path} is invalid (${cli.code}): ${cli.message}`, {
+      code: cli.code,
+      message: cli.message,
+    });
+  }
+  return fail('PROJECT_CONFIG_INVALID', `Could not validate the TinySDD config of ${path}: ${ran.error.message}`, {
+    code: ran.error.code,
+    message: ran.error.message,
+  });
 }
 
 /** Checks, in order: path, directory, git work tree, .tinysdd/config.json, `tinysdd config validate`. */

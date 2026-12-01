@@ -6,20 +6,20 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { makeTempDir } from '../testing.js';
 import { createTinysddClient } from './client.js';
-import type { TinysddFailure, TinysddResult } from './errors.js';
+import type { Failure, Result } from '../result.js';
 import { createStub, fixtureData, type Stub } from './stub-binary.js';
 
 const PROJECT = '/projects/demo';
 const REAL_CLI = fileURLToPath(new URL('../../../bin/tinysdd.mjs', import.meta.url));
 
-function failureOf<T>(result: TinysddResult<T>): TinysddFailure {
+function failureOf<T>(result: Result<T>): Failure {
   if (result.ok) {
     assert.fail('expected a failure');
   }
   return result.error;
 }
 
-function valueOf<T>(result: TinysddResult<T>): T {
+function valueOf<T>(result: Result<T>): T {
   if (!result.ok) {
     assert.fail(`${result.error.code}: ${result.error.message}`);
   }
