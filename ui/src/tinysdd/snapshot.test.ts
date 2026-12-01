@@ -62,6 +62,7 @@ describe('project state', () => {
     assert.deepEqual(snapshot.launches.map((launch) => launch.state), ['finished']);
     assert.equal(snapshot.usage['feat-one']?.frontier.knownSubtotals['input'], 100);
     assert.deepEqual(snapshot.features, { 'feat-one': { accepted: false, stale: true, eligible: false } }, 'the acceptance state comes from the same report');
+    assert.deepEqual(snapshot.workers, { qwen: { provider: 'local', model: 'qwen3-coder-30b' }, glm: { provider: 'zai', model: 'glm-4.6' } });
     assert.equal(snapshot.lastError, null);
     assert.match(snapshot.refreshedAt ?? '', /^\d{4}-/);
   });
@@ -91,6 +92,18 @@ describe('project state', () => {
     assert.equal(count(stub, 'usage'), 2, 'usage is read again after the tasks changed');
   });
 
+  it('titles the tasks from their briefs and reads config show once while the config files stay', async () => {
+    const project = makeFixtureProject();
+    writeFileSync(join(project, 'brief-a.md'), 'text\n# Slice the list\n');
+    const { state, stub, changes } = await setup(project);
+    assert.deepEqual(state.snapshot().tasks.map((task) => task.title), ['Slice the list', null]);
+    writeFileSync(join(project, 'brief-a.md'), '# Renamed\n');
+    writeFileSync(join(project, '.tinysdd', 'runs', 'controller.json'), '{}');
+    await until(() => changes.some((parts) => parts.includes('tasks')), 'a tasks change');
+    assert.equal(state.snapshot().tasks[0]?.title, 'Renamed');
+    assert.equal(count(stub, 'config'), 1);
+  });
+
   it('refreshes only the launches on a launch change, without calling the CLI', async () => {
     const { state, stub, project, changes } = await setup();
     const id = 'launch-66666666-6666-6666-6666-666666666666';
@@ -102,7 +115,7 @@ describe('project state', () => {
     assert.deepEqual(changes, [['launches']]);
     assert.deepEqual(state.snapshot().launches.map((launch) => [launch.id, launch.state]), [[
       'launch-11111111-1111-1111-1111-111111111111', 'finished'], [id, 'running']]);
-    assert.equal(stub.calls().length, 2);
+    assert.equal(stub.calls().length, 3, 'next, usage report and config show at start, nothing more');
   });
 
   it('reads usage again when the usage ledger changes, and only usage', async () => {

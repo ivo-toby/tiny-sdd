@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import type { TinysddClient } from './client.js';
 import type { Failure } from '../result.js';
 import { readLaunches } from './launches.js';
-import type { FeatureAcceptance, FeatureReport, Launch, NextAction, Task, UsageTotals } from './types.js';
+import { createTitleReader, type TitleReader } from './titles.js';
+import type { FeatureAcceptance, FeatureReport, Launch, NextAction, Task, UsageTotals, WorkerInfo } from './types.js';
 import type { ProjectWatcher, WatchEvent } from './watcher.js';
 
 export type SnapshotPart = 'tasks' | 'next' | 'launches' | 'usage' | 'error';
@@ -20,6 +21,8 @@ export interface ProjectSnapshot {
   readonly tasks: readonly Task[];
   readonly next: NextAction | null;
   readonly launches: readonly Launch[];
+  /** The workers of the project config by name; the last good read is kept when `config show` fails. */
+  readonly workers: Readonly<Record<string, WorkerInfo>>;
   /** Usage totals per feature that has tasks. */
   readonly usage: Readonly<Record<string, UsageTotals>>;
   /** Acceptance state per feature that has tasks, from the same reports as `usage`. */
@@ -46,7 +49,7 @@ export interface ProjectStateOptions {
   readonly now?: () => Date;
 }
 
-const EMPTY: ProjectSnapshot = { tasks: [], next: null, launches: [], usage: {}, features: {}, refreshedAt: null, lastError: null };
+const EMPTY: ProjectSnapshot = { tasks: [], next: null, launches: [], workers: {}, usage: {}, features: {}, refreshedAt: null, lastError: null };
 
 /** One run at a time; calls during a run share a single follow-up run. `run` must not reject. */
 function coalesced(run: () => Promise<void>): () => Promise<void> {
@@ -68,6 +71,15 @@ function coalesced(run: () => Promise<void>): () => Promise<void> {
   return trigger;
 }
 
+async function fileSignature(path: string): Promise<string> {
+  try {
+    const info = await stat(path);
+    return `${String(info.mtimeMs)}:${String(info.size)}`;
+  } catch {
+    return 'none';
+  }
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await stat(path);
@@ -83,7 +95,7 @@ function differs(a: unknown, b: unknown): boolean {
 
 function changedParts(before: ProjectSnapshot, after: ProjectSnapshot): SnapshotPart[] {
   const checks: [SnapshotPart, unknown, unknown][] = [
-    ['tasks', before.tasks, after.tasks],
+    ['tasks', [before.tasks, before.workers], [after.tasks, after.workers]],
     ['next', before.next, after.next],
     ['launches', before.launches, after.launches],
     ['usage', [before.usage, before.features], [after.usage, after.features]],
@@ -101,6 +113,8 @@ class ProjectStateImpl implements ProjectState {
   private closed = false;
   private readonly listeners = new Set<SnapshotListener>();
   private readonly unsubscribe: () => void;
+  private readonly titles: TitleReader;
+  private configSignature = '';
   private readonly refreshTasks = coalesced(() => this.loadTasks());
   private readonly refreshLaunches = coalesced(() => this.loadLaunches());
   private readonly refreshUsage = coalesced(() => this.loadUsage());
@@ -111,6 +125,7 @@ class ProjectStateImpl implements ProjectState {
     watcher: ProjectWatcher,
     private readonly now: () => Date,
   ) {
+    this.titles = createTitleReader(projectPath);
     this.unsubscribe = watcher.subscribe((event) => {
       this.onEvent(event);
     });
@@ -175,10 +190,29 @@ class ProjectStateImpl implements ProjectState {
     }
     const result = await this.client.next(this.projectPath);
     if (result.ok) {
-      this.apply({ tasks: result.value.tasks, next: result.value.next }, 'tasks');
+      const [tasks, workers] = await Promise.all([this.titles.withTitles(result.value.tasks), this.loadWorkers()]);
+      this.apply({ tasks, next: result.value.next, workers }, 'tasks');
     } else {
       this.apply({}, 'tasks', result.error);
     }
+  }
+
+  /**
+   * The workers change only when a config file does, so `config show` runs again only then.
+   * A failed read keeps what was known: the page then just shows no model.
+   */
+  private async loadWorkers(): Promise<Readonly<Record<string, WorkerInfo>>> {
+    const config = join(this.projectPath, '.tinysdd');
+    const signature = (await Promise.all(['config.json', 'config.local.json'].map((name) => fileSignature(join(config, name))))).join('|');
+    if (signature === this.configSignature) {
+      return this.current.workers;
+    }
+    const result = await this.client.workers(this.projectPath);
+    if (!result.ok) {
+      return this.current.workers;
+    }
+    this.configSignature = signature;
+    return result.value;
   }
 
   private async loadLaunches(): Promise<void> {

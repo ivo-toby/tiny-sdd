@@ -2,7 +2,8 @@ import type { Launch, Task, TaskFileView } from '../../../src/api/contract.js';
 import { checkLines } from './task-files.js';
 import { el, elapsedEl, ids, label, mono, muted, pillEl } from '../dom.js';
 import { formatElapsed, formatSpan, formatTimestamp } from '../format.js';
-import { isActive } from '../model.js';
+import { isActive, modelOf, type ProjectView } from '../model.js';
+import { workerEl } from './overview.js';
 import { runPath, taskPath } from '../routes.js';
 import { launchPill, statusPill } from '../rows.js';
 
@@ -46,7 +47,7 @@ export function approvalSection(task: Task): Section {
   );
 }
 
-function runRow(projectId: string, launch: Launch, task: Task): HTMLTableRowElement {
+function runRow(projectId: string, launch: Launch, task: Task, view: ProjectView): HTMLTableRowElement {
   const active = isActive(launch);
   const end = launch.finishedAt;
   const span = end === null ? undefined : formatSpan(launch.startedAt, end);
@@ -56,20 +57,20 @@ function runRow(projectId: string, launch: Launch, task: Task): HTMLTableRowElem
     'tr',
     {},
     el('td', { class: 'c-run-id' }, run === null ? muted('no run yet') : el('a', { class: 'mono run-link', href: runPath(projectId, run), title: 'Open the events of this run' }, run), run !== null && task.applied?.runId === run ? el('span', { class: 'tag' }, 'applied') : null),
-    el('td', { 'data-label': 'Worker' }, mono(launch.worker)),
+    el('td', { 'data-label': 'Worker' }, workerEl(launch.worker, modelOf(view, launch.worker))),
     el('td', { 'data-label': 'Outcome' }, pillEl(launchPill(launch)), launch.errorCode === null ? null : mono(` ${launch.errorCode}`, 'muted')),
     el('td', { 'data-label': 'Duration' }, duration),
   );
 }
 
-export function runsSection(projectId: string, task: Task, launches: readonly Launch[]): Section {
+export function runsSection(projectId: string, task: Task, launches: readonly Launch[], view: ProjectView): Section {
   if (launches.length === 0) {
     return section('Runs', muted('No worker has run this task.'));
   }
   const head = ['Run', 'Worker', 'Outcome', 'Duration'];
   return section(
     'Runs',
-    el('table', { class: 'grid runs-table' }, el('thead', {}, el('tr', {}, ...head.map((name) => el('th', { scope: 'col' }, name)))), el('tbody', {}, ...launches.map((launch) => runRow(projectId, launch, task)))),
+    el('table', { class: 'grid runs-table' }, el('thead', {}, el('tr', {}, ...head.map((name) => el('th', { scope: 'col' }, name)))), el('tbody', {}, ...launches.map((launch) => runRow(projectId, launch, task, view)))),
   );
 }
 

@@ -1,6 +1,7 @@
 import type { Task } from '../../../src/api/contract.js';
 import { el, label, mono, muted, pillEl } from '../dom.js';
-import { launchesOf, type ProjectView } from '../model.js';
+import { workerEl } from './overview.js';
+import { activeLaunchOf, launchesOf, modelOf, type ProjectView } from '../model.js';
 import { Region } from '../region.js';
 import { projectPath } from '../routes.js';
 import { taskPill } from '../rows.js';
@@ -14,6 +15,11 @@ export interface TaskPanel {
   update(state: State): void;
 }
 
+function workerLine(task: Task, view: ProjectView): Node | null {
+  const worker = activeLaunchOf(view, task.id)?.worker ?? task.worker;
+  return worker === null ? null : el('p', { class: 'muted' }, 'Worker ', workerEl(worker, modelOf(view, worker)));
+}
+
 function header(projectId: string, task: Task, view: ProjectView): Node {
   const pill = taskPill(task, view, turnItems(view));
   return el(
@@ -21,7 +27,9 @@ function header(projectId: string, task: Task, view: ProjectView): Node {
     { class: 'detail-head' },
     el('a', { class: 'back-link', href: projectPath(projectId) }, '← All tasks'),
     el('h2', { class: 'detail-title' }, mono(task.id), ' ', pillEl(pill)),
+    task.title === null ? null : el('p', { class: 'detail-subject' }, task.title),
     el('p', { class: 'muted' }, ...(task.feature === null ? ['No feature'] : ['Feature ', mono(task.feature)])),
+    workerLine(task, view),
   );
 }
 
@@ -65,7 +73,7 @@ export function createTaskPanel(): TaskPanel {
       dependenciesSection(route.projectId, task),
       checksSection(files?.checks ?? null),
       approvalSection(task),
-      runsSection(route.projectId, task, launchesOf(snapshot, task.id)),
+      runsSection(route.projectId, task, launchesOf(snapshot, task.id), snapshot),
       reviewSection(task),
       closureSection(route.projectId, task),
     ].filter((node) => node !== null);
@@ -75,7 +83,7 @@ export function createTaskPanel(): TaskPanel {
     update(state) {
       const { route, snapshot } = state;
       const task = route.name === 'task' ? snapshot?.tasks.find((item) => item.id === route.taskId) : undefined;
-      body.set([route, task, snapshot?.launches.filter((launch) => launch.task === task?.id), snapshot?.next, snapshot?.features, state.detailFor, state.detail, state.detailError?.code, state.snapshotError?.code, Boolean(snapshot)], () => build(state));
+      body.set([route, task, snapshot?.launches.filter((launch) => launch.task === task?.id), snapshot?.next, snapshot?.features, snapshot?.workers, task?.title, state.detailFor, state.detail, state.detailError?.code, state.snapshotError?.code, Boolean(snapshot)], () => build(state));
     },
   };
 }

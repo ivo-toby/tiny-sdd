@@ -80,8 +80,20 @@ async function copy(text: string, source: Element): Promise<string> {
 }
 
 /** The command in its own block with a Copy button. Read-only: it only puts text on the clipboard. */
+/** The command as words; a word never breaks inside, and a quoted part stays one word. */
+function commandWords(command: string): Node[] {
+  const nodes: Node[] = [];
+  let last = 0;
+  for (const match of command.matchAll(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)) {
+    nodes.push(document.createTextNode(command.slice(last, match.index)), el('span', { class: 'word' }, match[0]));
+    last = match.index + match[0].length;
+  }
+  nodes.push(document.createTextNode(command.slice(last)));
+  return nodes;
+}
+
 export function commandBlock(command: string, description: string): HTMLDivElement {
-  const code = el('code', { class: 'mono' }, command);
+  const code = el('code', { class: 'mono' }, ...commandWords(command));
   const button = el('button', { type: 'button', class: 'button small', 'aria-label': `Copy command: ${description}` }, 'Copy');
   button.addEventListener('click', () => {
     void copy(command, code).then((outcome) => {

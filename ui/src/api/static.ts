@@ -15,6 +15,8 @@ const MIME: Readonly<Record<string, string>> = {
   '.woff2': 'font/woff2',
 };
 const INDEX = 'index.html';
+/** The first segment of the page's own routes (`/p/:project/t/:task`); what follows is an id, which may contain a dot. */
+const PAGE_ROOTS: readonly string[] = ['p'];
 const HTTP_UNAVAILABLE = 503;
 const NOT_BUILT = 'The tiny-sdd-ui page is not built yet. Run the web build in ui/ to create dist/web/.\n';
 
@@ -80,7 +82,15 @@ async function serve(request: IncomingMessage, response: ServerResponse, file: s
   return true;
 }
 
+function isPageRoute(segments: readonly string[]): boolean {
+  return PAGE_ROOTS.includes(segments[0] ?? '');
+}
+
+/** The page's own routes always get index.html, whatever the id at their end looks like; elsewhere a name with an extension is a file or nothing. */
 async function pickTarget(root: string, segments: readonly string[]): Promise<string | undefined> {
+  if (isPageRoute(segments)) {
+    return regularFileInside(root, join(root, INDEX));
+  }
   const exact = segments.length === 0 ? undefined : await regularFileInside(root, join(root, ...segments));
   if (exact !== undefined || extname(segments.at(-1) ?? '') !== '') {
     return exact;

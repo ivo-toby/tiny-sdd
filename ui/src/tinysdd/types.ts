@@ -21,6 +21,7 @@ export type {
   UsageMetrics,
   UsageTotals,
   UsageValue,
+  WorkerInfo,
 } from '../api/contract.js';
 export type { Json };
 

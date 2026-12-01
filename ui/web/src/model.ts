@@ -1,4 +1,4 @@
-import type { FeatureAcceptance, Launch, NextAction, Task, UsageTotals } from '../../src/api/contract.js';
+import type { FeatureAcceptance, Launch, NextAction, Task, UsageTotals, WorkerInfo } from '../../src/api/contract.js';
 
 /** What the derivations read from a project snapshot. */
 export interface ProjectView {
@@ -7,6 +7,7 @@ export interface ProjectView {
   readonly tasks: readonly Task[];
   readonly next: NextAction | null;
   readonly launches: readonly Launch[];
+  readonly workers: Readonly<Record<string, WorkerInfo>>;
   readonly features: Readonly<Record<string, FeatureAcceptance>>;
   readonly usage: Readonly<Record<string, UsageTotals>>;
 }
@@ -45,4 +46,9 @@ export function activeLaunchOf(view: ProjectView, taskId: string): Launch | unde
 export function appliableLaunchOf(view: ProjectView, taskId: string): Launch | undefined {
   const latest = launchesOf(view, taskId)[0];
   return latest?.state === 'finished' && latest.outcome === 'completed' && latest.runId !== null ? latest : undefined;
+}
+
+/** The model a worker is configured with; null when the project config did not say. */
+export function modelOf(view: Pick<ProjectView, 'workers'>, worker: string | null): string | null {
+  return worker !== null && Object.hasOwn(view.workers, worker) ? (view.workers[worker]?.model ?? null) : null;
 }

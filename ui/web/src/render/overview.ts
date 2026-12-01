@@ -17,21 +17,26 @@ export function stageStrip(rows: readonly TaskRow[]): Node[] {
   return [el('ul', { class: 'stage-list' }, ...chips)];
 }
 
-function turnItemEl(projectId: string, item: TurnItem): HTMLLIElement {
+function turnItemEl(projectId: string, item: TurnItem, title: string | null): HTMLLIElement {
   return el(
     'li',
     { class: `turn-item turn-${item.kind}` },
     el('div', { class: 'turn-head' }, el('h3', { class: 'turn-title' }, item.title), item.taskId === null ? null : el('a', { class: 'mono small-link', href: taskPath(projectId, item.taskId) }, 'open task')),
+    title === null ? null : el('p', { class: 'turn-subject' }, title),
     el('p', { class: 'turn-detail' }, item.detail),
     commandBlock(item.command, item.title),
   );
 }
 
-export function turnList(projectId: string, items: readonly TurnItem[]): Node[] {
+export function turnList(projectId: string, items: readonly TurnItem[], titles: ReadonlyMap<string, string | null>): Node[] {
   if (items.length === 0) {
     return [el('p', { class: 'quiet' }, 'Nothing waits for you.')];
   }
-  return [el('ul', { class: 'turn-list' }, ...items.map((item) => turnItemEl(projectId, item)))];
+  return [el('ul', { class: 'turn-list' }, ...items.map((item) => turnItemEl(projectId, item, item.taskId === null ? null : (titles.get(item.taskId) ?? null))))];
+}
+
+export function workerEl(worker: string, model: string | null): HTMLSpanElement {
+  return el('span', { class: 'worker' }, mono(worker), model === null ? null : mono(model, 'worker-model muted'));
 }
 
 function runningBody(projectId: string, launch: Launch | null): Node {
@@ -52,14 +57,14 @@ function runningCell(projectId: string, row: TaskRow): HTMLTableCellElement {
 function taskRowEl(projectId: string, row: TaskRow, selected: string | null, active: boolean): HTMLTableRowElement {
   const { task } = row;
   const isSelected = task.id === selected;
-  const link = el('a', { class: 'task-link', href: taskPath(projectId, task.id), 'data-key': task.id, tabindex: active ? '0' : '-1', ...(isSelected ? { 'aria-current': 'page' } : {}) }, mono(task.id, 'task-id'), el('span', { class: 'task-title', title: task.brief }, task.brief));
+  const link = el('a', { class: 'task-link', href: taskPath(projectId, task.id), 'data-key': task.id, tabindex: active ? '0' : '-1', ...(isSelected ? { 'aria-current': 'page' } : {}) }, mono(task.id, 'task-id'), task.title === null ? null : el('span', { class: 'task-title', title: task.title }, task.title));
   return el(
     'tr',
     { class: isSelected ? 'selected' : '' },
     el('td', { class: 'c-task' }, link),
     el('td', { class: 'c-feature', 'data-label': 'Feature' }, task.feature === null ? muted('–') : mono(task.feature)),
     el('td', { class: 'c-status' }, pillEl(row.pill)),
-    el('td', { class: 'c-worker', 'data-label': 'Worker' }, row.worker === null ? muted('–') : mono(row.worker)),
+    el('td', { class: 'c-worker', 'data-label': 'Worker' }, row.worker === null ? muted('–') : workerEl(row.worker, row.model)),
     el('td', { class: 'c-waits', 'data-label': 'Waits for' }, row.waitsFor.length === 0 ? muted('–') : ids(row.waitsFor, (id) => taskPath(projectId, id))),
     runningCell(projectId, row),
   );
@@ -114,9 +119,10 @@ export function updateOverview(regions: OverviewRegions, snapshot: ProjectSnapsh
   const rows = taskRows(snapshot);
   const items = turnItems(snapshot);
   const usage: UsageRow[] = usageRows(snapshot);
-  const rowKey = rows.map((row) => [row.task.id, row.task.status, row.pill, row.waitsFor, row.worker, row.launch?.id, row.launch?.startedAt, row.launch?.runId, row.task.brief, row.task.feature]);
+  const rowKey = rows.map((row) => [row.task.id, row.task.status, row.pill, row.waitsFor, row.worker, row.model, row.launch?.id, row.launch?.startedAt, row.launch?.runId, row.task.title, row.task.feature]);
   regions.stage.set(rowKey.map((row) => row[2]), () => stageStrip(rows));
-  regions.turn.set(items, () => turnList(snapshot.id, items));
+  const titles = new Map(snapshot.tasks.map((task) => [task.id, task.title]));
+  regions.turn.set([items, [...titles]], () => turnList(snapshot.id, items, titles));
   regions.tasks.set([rowKey, selected], () => taskTable(snapshot.id, rows, selected));
   regions.usage.set(usage, () => usageTable(usage));
 }

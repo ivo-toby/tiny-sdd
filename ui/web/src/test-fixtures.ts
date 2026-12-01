@@ -6,6 +6,7 @@ export function task(id: string, overrides: Partial<Task> = {}): Task {
     id,
     feature: 'feat',
     brief: `briefs/${id}.md`,
+    title: null,
     status: 'ready',
     order: 1,
     dependsOn: [],
@@ -43,7 +44,7 @@ export function launch(taskId: string, overrides: Partial<Launch> = {}): Launch 
 }
 
 export function view(overrides: Partial<ProjectView> = {}): ProjectView {
-  return { path: '/work/demo', tasks: [], next: null, launches: [], features: {}, usage: {}, ...overrides };
+  return { path: '/work/demo', tasks: [], next: null, launches: [], workers: {}, features: {}, usage: {}, ...overrides };
 }
 
 export function metrics(input: UsageValue, output: UsageValue, total: UsageValue, known: Record<string, number | null> = {}): UsageMetrics {

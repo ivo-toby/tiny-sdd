@@ -149,11 +149,12 @@ describe('the page in a browser', () => {
     harness.stub.set({ passthrough: { 'worker events': REAL_CLI } });
     const project = harness.projectPath('alpha');
     writeBriefs(project);
+    touchTasks(project, 2);
     launchDirectory = startLaunch(project);
     startRun(project, RUN_ID, { events: STAGE_ONE, workerName: 'qwen' });
     await eventually(() => {
       const found = harness.hub.get('alpha');
-      return found?.available === true && found.state.snapshot().launches.some((launch) => launch.state === 'running' && launch.runId === RUN_ID);
+      return found?.available === true && found.state.snapshot().tasks.some((task) => task.title !== null) && found.state.snapshot().launches.some((launch) => launch.state === 'running' && launch.runId === RUN_ID);
     });
     mkdirSync(SHOTS, { recursive: true });
     browser = await chromium.launch();
@@ -211,6 +212,11 @@ describe('the page in a browser', () => {
     const firstTick = await running.locator('.elapsed').innerText();
     await page.waitForFunction((before) => document.querySelector('tr .elapsed')?.textContent !== before, firstTick);
     await shoot(page, 'overview', 'light', 'desktop');
+    assert.match(await running.innerText(), /Task T-002: validate reservations/, 'the table shows the title of the brief');
+    assert.match(await running.innerText(), /qwen\s+qwen3-coder-30b/, 'and the model next to the worker');
+    assert.doesNotMatch(await running.innerText(), /briefs\/T-002\.md/, 'the brief path moved to the task view');
+    await reloadDotted(page);
+    problems.splice(0); // the unknown task T-1.2 makes the browser log its own 404s
 
     await followRun(page, problems);
 
@@ -249,6 +255,29 @@ describe('the page in a browser', () => {
 
     assert.deepEqual(problems, [], 'no console error, page error or CSP violation');
     await context.close();
+  }
+
+  /** A task id with a dot is an id, not a file: a reload of its address still gets the page. */
+  async function reloadDotted(page: Page): Promise<void> {
+    for (const path of ['/p/alpha/t/T-1.2', `/p/alpha/r/${RUN_ID}`]) {
+      const response = await page.goto(`http://127.0.0.1:${String(harness.port)}${path}`);
+      assert.equal(response?.status(), 200, path);
+      await page.locator('.topbar').waitFor();
+    }
+    await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha`);
+    await page.locator('.turn').waitFor();
+  }
+
+  /** The commands wrap at spaces only; a word wider than the block scrolls inside the block. */
+  async function checkCommandWrap(page: Page): Promise<void> {
+    const broken = await page.evaluate(() => {
+      const lineHeight = (element: Element): number => Number.parseFloat(getComputedStyle(element).lineHeight);
+      return [...document.querySelectorAll('.command .word')].filter((word) => word.getBoundingClientRect().height > lineHeight(word) * 1.5).length;
+    });
+    assert.equal(broken, 0, 'no word of a command is broken across lines');
+    const scrolls = await page.evaluate(() => [...document.querySelectorAll('.command pre')].some((pre) => pre.scrollWidth > pre.clientWidth));
+    assert.ok(scrolls, 'a word wider than the block makes the block scroll');
+    assert.ok((await sidewaysScroll(page)) <= 0, 'the page does not scroll sideways');
   }
 
   /** Opens the run of the running task from the table and watches its output grow, then finish. */
@@ -344,6 +373,7 @@ describe('the page in a browser', () => {
       await page.locator('.turn').getByText('Approve task T-003').waitFor();
       await shoot(page, 'overview', scheme, 'phone');
       assert.ok((await sidewaysScroll(page)) <= 0, 'the overview does not scroll sideways');
+      await checkCommandWrap(page);
       await page.locator('a.task-link', { hasText: 'T-002' }).click();
       await page.waitForURL('**/p/alpha/t/T-002');
       await page.locator('aside.detail').getByText('Line 1: the worker must keep').waitFor();

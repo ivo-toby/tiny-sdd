@@ -83,6 +83,7 @@ function taskOf(reader: Reader, value: unknown, path: string): Task {
     id: reader.str(source, path, 'id'),
     feature: reader.optStr(source, path, 'feature'),
     brief: reader.str(source, path, 'brief'),
+    title: null,
     status: reader.str(source, path, 'status'),
     order: reader.num(source, path, 'order'),
     dependsOn: reader.strList(source, path, 'dependsOn'),

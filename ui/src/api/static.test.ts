@@ -34,6 +34,18 @@ describe('static files', () => {
     }
   });
 
+  it('serves index.html for a page route whose id has a dot, and still 404s a missing file elsewhere', async () => {
+    for (const path of ['/p/alpha/t/T-1.2', '/p/alpha/r/worker-2026-12-01T10-00-05-000Z-abcd1234', '/p/my.project/t/v1.0.3', '/p/alpha/t/task.js', '/p/alpha/t/a%2Eb']) {
+      const reply = await send(h, { path });
+      assert.equal(reply.status, 200, path);
+      assert.equal(reply.text, '<!doctype html><title>page</title>', path);
+      assert.match(reply.headers['content-type'] ?? '', /^text\/html/);
+    }
+    for (const path of ['/missing.js', '/assets/v1.2', '/styles.css']) {
+      assert.equal((await send(h, { path })).status, 404, path);
+    }
+  });
+
   it('serves a file with its MIME type and nosniff, and HEAD without a body', async () => {
     const reply = await send(h, { path: '/assets/app.js' });
     assert.equal(reply.text, 'console.log(1);');

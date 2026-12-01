@@ -44,6 +44,11 @@ export interface Task {
   /** The path of the brief file, relative to the project. */
   readonly brief: string;
   /**
+   * The first Markdown heading of the brief (else its first non-empty line), at most 120
+   * characters; null when the brief cannot be read. Added by the daemon, not printed by the CLI.
+   */
+  readonly title: string | null;
+  /**
    * `ready`, `blocked`, `pending_approval`, `stale_approval`, `stale`,
    * `accepted`, or a closure kind (`closed`, `superseded`). Kept as text so a
    * new CLI status shows up instead of failing the whole read.
@@ -64,6 +69,12 @@ export interface Task {
   readonly closure: TaskClosure | null;
   /** The task object exactly as the CLI printed it, including fields not typed here. */
   readonly raw: Json;
+}
+
+/** What the project's config says about a worker; the daemon reads only these two values. */
+export interface WorkerInfo {
+  readonly provider: string;
+  readonly model: string;
 }
 
 export interface NextAction {
@@ -168,6 +179,8 @@ export interface ProjectSnapshotData {
   readonly tasks: readonly Task[];
   readonly next: NextAction | null;
   readonly launches: readonly Launch[];
+  /** The workers of the project config by name, from `config show`; empty when it could not be read. */
+  readonly workers: Readonly<Record<string, WorkerInfo>>;
   /** Usage totals per feature that has tasks. */
   readonly usage: Readonly<Record<string, UsageTotals>>;
   readonly features: Readonly<Record<string, FeatureAcceptance>>;

@@ -631,8 +631,31 @@ code,
 
 .command code {
   font-size: inherit;
-  white-space: pre-wrap;
+  white-space: normal;
+  overflow-wrap: normal;
+}
+
+/* A word of a command never breaks; a word longer than the block scrolls inside it. */
+.command .word {
+  white-space: nowrap;
+}
+
+.turn-subject {
+  margin: 2px 0 0;
+  font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.detail-subject {
+  margin: 4px 0 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.worker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
 }
 
 .turn-blocked .command pre {
@@ -714,8 +737,7 @@ code,
   color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .c-run,

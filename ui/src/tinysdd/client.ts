@@ -1,10 +1,11 @@
 import { cliFailure, fail, isRecord, ok, parseCliError, type Result } from '../result.js';
 import { runTinysddProcess, type ProcessOutcome } from './process.js';
+import { parseWorkers } from './parse-config.js';
 import { parseRunEvents } from './parse-events.js';
 import { parseWorkerStatus } from './parse-launch.js';
 import { parseFeatureReport, parsePhaseStatus } from './parse-report.js';
 import { parseNext, parseStatus } from './parse-task.js';
-import type { FeatureReport, Launch, NextData, PhaseStatus, RunEventsPage, StatusData, UsageReport } from './types.js';
+import type { FeatureReport, Launch, NextData, PhaseStatus, RunEventsPage, StatusData, UsageReport, WorkerInfo } from './types.js';
 
 const STDERR_TAIL_CHARS = 500;
 const DEFAULT_LOCKED_RETRIES = 5;
@@ -42,6 +43,8 @@ export interface TinysddClient {
   usageReport(projectPath: string, feature: string): Promise<Result<UsageReport>>;
   featureReport(projectPath: string, feature: string): Promise<Result<FeatureReport>>;
   workerStatus(projectPath: string, launchId: string): Promise<Result<Launch>>;
+  /** The project's workers by name, from `config show`. */
+  workers(projectPath: string): Promise<Result<Record<string, WorkerInfo>>>;
   /** `worker events`; RUN_NOT_FOUND and RUN_OUTPUT_MISSING of the CLI come back as codes of their own. */
   workerEvents(projectPath: string, runId: string, request: RunEventsRequest): Promise<Result<RunEventsPage>>;
 }
@@ -146,6 +149,7 @@ export function createTinysddClient(options: TinysddClientOptions): TinysddClien
     usageReport: (projectPath, feature) => typed(projectPath, ['usage', 'report', '--feature', feature], parseFeatureReport),
     featureReport: (projectPath, feature) => typed(projectPath, ['feature', 'report', '--feature', feature], parseFeatureReport),
     workerStatus: (projectPath, launchId) => typed(projectPath, ['worker', 'status', '--id', launchId], parseWorkerStatus),
+    workers: (projectPath) => typed(projectPath, ['config', 'show'], parseWorkers),
     async workerEvents(projectPath, runId, request) {
       if (!isRunId(runId)) {
         return fail('INVALID_RUN_ID', 'A run id looks like worker-2026-01-01T00-00-00-000Z-0a1b2c3d.');

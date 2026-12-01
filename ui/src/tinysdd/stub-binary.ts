@@ -31,6 +31,7 @@ const DEFAULT_REPLAY: Readonly<Record<string, string>> = {
   'usage report': 'usage-report.json',
   'feature report': 'feature-report.json',
   'worker status': 'handmade-worker-status-finished.json',
+  'config show': 'config-show.json',
 };
 
 /** A stand-in for the tinysdd CLI: replays recorded output, or misbehaves as `control.json` says. */

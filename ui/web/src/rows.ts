@@ -1,5 +1,5 @@
 import type { Launch, Task } from '../../src/api/contract.js';
-import { activeLaunchOf, firstDifference, isRetired, type ProjectView } from './model.js';
+import { activeLaunchOf, firstDifference, isRetired, modelOf, type ProjectView } from './model.js';
 import { isWaitingKind, turnItems, type TurnItem } from './turn.js';
 
 export type Tone = 'turn' | 'running' | 'ready' | 'blocked' | 'ok' | 'stale' | 'muted';
@@ -57,6 +57,8 @@ export interface TaskRow {
   readonly waitsFor: readonly string[];
   /** The worker running it, or else the one the task prefers. */
   readonly worker: string | null;
+  /** The configured model of that worker, when the project config says. */
+  readonly model: string | null;
 }
 
 function rowOf(task: Task, view: ProjectView, items: readonly TurnItem[]): TaskRow {
@@ -70,6 +72,7 @@ function rowOf(task: Task, view: ProjectView, items: readonly TurnItem[]): TaskR
     launch,
     waitsFor: isRetired(task) ? [] : task.blockedBy,
     worker: launch?.worker ?? task.worker,
+    model: modelOf(view, launch?.worker ?? task.worker),
   };
 }
 
