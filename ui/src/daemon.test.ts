@@ -104,10 +104,10 @@ describe('tiny-sdd-ui start / health / stop', () => {
       tinysdd: { version: version.value, path: sandbox.env['TINYSDD_BIN'] },
     });
 
-    const other = await getJson(`${base}/projects`);
+    const other = await getJson(`${base}/api/nothing`);
     assert.equal(other.status, 404);
     assert.deepEqual(other.body, { ok: false, error: { code: 'NOT_FOUND', message: 'Not found' } });
-    assert.equal((await getJson(`${base}/health/extra`)).status, 404);
+    assert.equal((await getJson(`${base}/api/health/extra`)).status, 404);
 
     const pidFile = join(sandbox.dataDir, 'tiny-sdd-ui.pid');
     assert.equal(existsSync(pidFile), true);

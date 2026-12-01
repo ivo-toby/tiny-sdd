@@ -1,0 +1,198 @@
+import * as api from './api.js';
+import type { Failure } from './api.js';
+import { coalesced } from './coalesce.js';
+import { openStream, type Stream } from './events.js';
+import { parseRoute, type Route } from './routes.js';
+import { detailKey, notify, state } from './store.js';
+
+const LIST_REFRESH_MS = 15_000;
+const UNAUTHENTICATED = 'UNAUTHENTICATED';
+
+let stream: Stream | undefined;
+let streamProject: string | undefined;
+let listTimer: number | undefined;
+
+function authLost(): void {
+  stopStream();
+  state.authed = false;
+  state.connection = 'idle';
+  notify();
+}
+
+/** True when the failure was a lost session, which has already switched the page to the login view. */
+function lost(error: Failure): boolean {
+  if (error.code === UNAUTHENTICATED) {
+    authLost();
+    return true;
+  }
+  return false;
+}
+
+function stopStream(): void {
+  stream?.close();
+  stream = undefined;
+  streamProject = undefined;
+}
+
+async function loadList(withSnapshots: boolean): Promise<void> {
+  const reply = await api.getProjects();
+  if (!reply.ok) {
+    if (!lost(reply.error)) {
+      state.projectsError = reply.error;
+      notify();
+    }
+    return;
+  }
+  state.projects = reply.data.projects;
+  state.projectsError = null;
+  if (withSnapshots) {
+    const available = reply.data.projects.filter((project) => project.available);
+    const replies = await Promise.all(available.map((project) => api.getSnapshot(project.id)));
+    const next = new Map<string, NonNullable<typeof state.snapshot>>();
+    replies.forEach((snapshot) => {
+      if (snapshot.ok) {
+        next.set(snapshot.data.id, snapshot.data);
+      }
+    });
+    state.snapshots = next;
+  }
+  notify();
+}
+
+async function loadProject(): Promise<void> {
+  const { route } = state;
+  if (route.name !== 'project' && route.name !== 'task') {
+    return;
+  }
+  const reply = await api.getSnapshot(route.projectId);
+  if (!isOpen(route.projectId)) {
+    return;
+  }
+  if (reply.ok) {
+    state.snapshot = reply.data;
+    state.snapshotError = null;
+  } else if (!lost(reply.error)) {
+    state.snapshotError = reply.error;
+  }
+  if (route.name === 'task') {
+    await loadDetail(route.projectId, route.taskId);
+  }
+  notify();
+}
+
+function isOpen(projectId: string): boolean {
+  return (state.route.name === 'project' || state.route.name === 'task') && state.route.projectId === projectId;
+}
+
+async function loadDetail(projectId: string, taskId: string): Promise<void> {
+  const reply = await api.getTask(projectId, taskId);
+  if (state.detailFor !== detailKey(projectId, taskId)) {
+    return;
+  }
+  if (reply.ok) {
+    state.detail = reply.data;
+    state.detailError = null;
+  } else if (!lost(reply.error)) {
+    state.detail = null;
+    state.detailError = reply.error;
+  }
+}
+
+const refreshProject = coalesced(loadProject);
+
+function followProject(projectId: string): void {
+  if (streamProject === projectId) {
+    return;
+  }
+  stopStream();
+  streamProject = projectId;
+  state.connection = 'reconnecting';
+  stream = openStream(projectId, {
+    onChange: refreshProject,
+    onState(next) {
+      state.connection = next;
+      notify();
+    },
+    onClosed() {
+      void api.getSession().then((reply) => {
+        if (reply.ok && !reply.data.authenticated) {
+          authLost();
+        } else {
+          state.connection = 'offline';
+          notify();
+        }
+      });
+    },
+  });
+}
+
+function enterProject(route: Extract<Route, { name: 'project' | 'task' }>): void {
+  const sameProject = state.snapshot?.id === route.projectId;
+  if (!sameProject) {
+    state.snapshot = null;
+    state.snapshotError = null;
+  }
+  const key = route.name === 'task' ? detailKey(route.projectId, route.taskId) : null;
+  if (state.detailFor !== key) {
+    state.detail = null;
+    state.detailError = null;
+    state.detailFor = key;
+  }
+  followProject(route.projectId);
+  void loadProject();
+}
+
+/** Brings the data in line with a route. */
+export function applyRoute(route: Route): void {
+  state.route = route;
+  window.clearInterval(listTimer);
+  listTimer = undefined;
+  if (state.authed !== true) {
+    notify();
+    return;
+  }
+  void loadList(route.name === 'projects');
+  listTimer = window.setInterval(() => void loadList(state.route.name === 'projects'), LIST_REFRESH_MS);
+  if (route.name === 'project' || route.name === 'task') {
+    enterProject(route);
+  } else {
+    stopStream();
+    state.connection = 'idle';
+  }
+  notify();
+}
+
+export async function start(): Promise<void> {
+  const reply = await api.getSession();
+  state.authed = reply.ok && reply.data.authenticated;
+  applyRoute(parseRoute(window.location.pathname));
+}
+
+export async function signIn(key: string): Promise<Failure | null> {
+  const reply = await api.login(key);
+  if (!reply.ok) {
+    return reply.error;
+  }
+  state.authed = true;
+  applyRoute(parseRoute(window.location.pathname));
+  return null;
+}
+
+export async function signOut(): Promise<void> {
+  await api.logout();
+  stopStream();
+  state.authed = false;
+  state.projects = null;
+  state.snapshot = null;
+  state.snapshots = new Map();
+  state.connection = 'idle';
+  applyRoute(state.route);
+}
+
+/** Moves to a path of the page without a reload. */
+export function navigate(path: string): void {
+  if (path !== window.location.pathname) {
+    window.history.pushState(null, '', path);
+  }
+  applyRoute(parseRoute(path));
+}

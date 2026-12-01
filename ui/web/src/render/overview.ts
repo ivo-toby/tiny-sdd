@@ -1,0 +1,113 @@
+import type { ProjectSnapshotData } from '../../../src/api/contract.js';
+import { commandBlock, el, elapsedEl, mono, muted, pillEl, ids } from '../dom.js';
+import { formatElapsed } from '../format.js';
+import type { Region } from '../region.js';
+import { taskPath } from '../routes.js';
+import { stageSummary, taskRows, type TaskRow } from '../rows.js';
+import { turnItems, type TurnItem } from '../turn.js';
+import { usageRows, type UsageRow } from '../usage.js';
+import { usageTable } from './usage-table.js';
+
+export function stageStrip(rows: readonly TaskRow[]): Node[] {
+  const counts = stageSummary(rows);
+  if (counts.length === 0) {
+    return [muted('No tasks yet.')];
+  }
+  const chips = counts.map((stage) => el('li', { class: `chip chip-${stage.tone}` }, el('b', { class: 'mono' }, String(stage.count)), ` ${stage.label}`));
+  return [el('ul', { class: 'stage-list' }, ...chips)];
+}
+
+function turnItemEl(projectId: string, item: TurnItem): HTMLLIElement {
+  return el(
+    'li',
+    { class: `turn-item turn-${item.kind}` },
+    el('div', { class: 'turn-head' }, el('h3', { class: 'turn-title' }, item.title), item.taskId === null ? null : el('a', { class: 'mono small-link', href: taskPath(projectId, item.taskId) }, 'open task')),
+    el('p', { class: 'turn-detail' }, item.detail),
+    commandBlock(item.command, item.title),
+  );
+}
+
+export function turnList(projectId: string, items: readonly TurnItem[]): Node[] {
+  if (items.length === 0) {
+    return [el('p', { class: 'quiet' }, 'Nothing waits for you.')];
+  }
+  return [el('ul', { class: 'turn-list' }, ...items.map((item) => turnItemEl(projectId, item)))];
+}
+
+function runningCell(row: TaskRow): HTMLTableCellElement {
+  const launch = row.launch;
+  const body = launch === null ? muted('–') : elapsedEl(launch.startedAt, formatElapsed(Date.now() - Date.parse(launch.startedAt)));
+  return el('td', { class: 'c-run', 'data-label': 'Running' }, body);
+}
+
+function taskRowEl(projectId: string, row: TaskRow, selected: string | null, active: boolean): HTMLTableRowElement {
+  const { task } = row;
+  const isSelected = task.id === selected;
+  const link = el('a', { class: 'task-link', href: taskPath(projectId, task.id), 'data-key': task.id, tabindex: active ? '0' : '-1', ...(isSelected ? { 'aria-current': 'page' } : {}) }, mono(task.id, 'task-id'), el('span', { class: 'task-title', title: task.brief }, task.brief));
+  return el(
+    'tr',
+    { class: isSelected ? 'selected' : '' },
+    el('td', { class: 'c-task' }, link),
+    el('td', { class: 'c-feature', 'data-label': 'Feature' }, task.feature === null ? muted('–') : mono(task.feature)),
+    el('td', { class: 'c-status' }, pillEl(row.pill)),
+    el('td', { class: 'c-worker', 'data-label': 'Worker' }, row.worker === null ? muted('–') : mono(row.worker)),
+    el('td', { class: 'c-waits', 'data-label': 'Waits for' }, row.waitsFor.length === 0 ? muted('–') : ids(row.waitsFor, (id) => taskPath(projectId, id))),
+    runningCell(row),
+  );
+}
+
+const HEADERS = ['Task', 'Feature', 'Status', 'Worker', 'Waits for', 'Running'];
+
+function moveFocus(table: HTMLTableElement, key: string): boolean {
+  const links = [...table.querySelectorAll<HTMLAnchorElement>('a.task-link')];
+  const at = links.findIndex((link) => link === document.activeElement);
+  const target = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: links.length - 1 }[key];
+  const next = target === undefined ? undefined : links[Math.min(Math.max(target, 0), links.length - 1)];
+  if (next === undefined) {
+    return false;
+  }
+  for (const link of links) {
+    link.tabIndex = link === next ? 0 : -1;
+  }
+  next.focus();
+  return true;
+}
+
+export function taskTable(projectId: string, rows: readonly TaskRow[], selected: string | null): Node[] {
+  if (rows.length === 0) {
+    return [
+      el('div', { class: 'panel empty' }, el('p', {}, 'This project has no tasks yet.'), el('p', { class: 'muted' }, 'Add one with:'), commandBlock('tinysdd task add --id ID --brief PATH --allow FILE[,FILE]', 'add a task')),
+    ];
+  }
+  const first = rows.find((row) => row.task.id === selected)?.task.id ?? rows[0]?.task.id;
+  const table = el(
+    'table',
+    { class: 'grid task-table', 'aria-label': 'Tasks' },
+    el('thead', {}, el('tr', {}, ...HEADERS.map((name) => el('th', { scope: 'col' }, name)))),
+    el('tbody', {}, ...rows.map((row) => taskRowEl(projectId, row, selected, row.task.id === first))),
+  );
+  table.addEventListener('keydown', (event) => {
+    if (!event.altKey && !event.ctrlKey && !event.metaKey && moveFocus(table, event.key)) {
+      event.preventDefault();
+    }
+  });
+  return [table];
+}
+
+export interface OverviewRegions {
+  readonly stage: Region;
+  readonly turn: Region;
+  readonly tasks: Region;
+  readonly usage: Region;
+}
+
+export function updateOverview(regions: OverviewRegions, snapshot: ProjectSnapshotData, selected: string | null): void {
+  const rows = taskRows(snapshot);
+  const items = turnItems(snapshot);
+  const usage: UsageRow[] = usageRows(snapshot);
+  const rowKey = rows.map((row) => [row.task.id, row.task.status, row.pill, row.waitsFor, row.worker, row.launch?.id, row.launch?.startedAt, row.task.brief, row.task.feature]);
+  regions.stage.set(rowKey.map((row) => row[2]), () => stageStrip(rows));
+  regions.turn.set(items, () => turnList(snapshot.id, items));
+  regions.tasks.set([rowKey, selected], () => taskTable(snapshot.id, rows, selected));
+  regions.usage.set(usage, () => usageTable(usage));
+}

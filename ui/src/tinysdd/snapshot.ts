@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { TinysddClient } from './client.js';
 import type { Failure } from '../result.js';
 import { readLaunches } from './launches.js';
-import type { Launch, NextAction, Task, UsageTotals } from './types.js';
+import type { FeatureAcceptance, FeatureReport, Launch, NextAction, Task, UsageTotals } from './types.js';
 import type { ProjectWatcher, WatchEvent } from './watcher.js';
 
 export type SnapshotPart = 'tasks' | 'next' | 'launches' | 'usage' | 'error';
@@ -22,6 +22,8 @@ export interface ProjectSnapshot {
   readonly launches: readonly Launch[];
   /** Usage totals per feature that has tasks. */
   readonly usage: Readonly<Record<string, UsageTotals>>;
+  /** Acceptance state per feature that has tasks, from the same reports as `usage`. */
+  readonly features: Readonly<Record<string, FeatureAcceptance>>;
   /** Time of the last successful refresh of any part; null before the first. */
   readonly refreshedAt: string | null;
   /** The last failed refresh; cleared when the same group refreshes successfully. */
@@ -44,7 +46,7 @@ export interface ProjectStateOptions {
   readonly now?: () => Date;
 }
 
-const EMPTY: ProjectSnapshot = { tasks: [], next: null, launches: [], usage: {}, refreshedAt: null, lastError: null };
+const EMPTY: ProjectSnapshot = { tasks: [], next: null, launches: [], usage: {}, features: {}, refreshedAt: null, lastError: null };
 
 /** One run at a time; calls during a run share a single follow-up run. `run` must not reject. */
 function coalesced(run: () => Promise<void>): () => Promise<void> {
@@ -84,10 +86,14 @@ function changedParts(before: ProjectSnapshot, after: ProjectSnapshot): Snapshot
     ['tasks', before.tasks, after.tasks],
     ['next', before.next, after.next],
     ['launches', before.launches, after.launches],
-    ['usage', before.usage, after.usage],
+    ['usage', [before.usage, before.features], [after.usage, after.features]],
     ['error', before.lastError, after.lastError],
   ];
   return checks.filter(([, left, right]) => differs(left, right)).map(([part]) => part);
+}
+
+function featureAcceptance(report: FeatureReport): FeatureAcceptance {
+  return { accepted: report.accepted, stale: report.stale, eligible: report.eligible };
 }
 
 class ProjectStateImpl implements ProjectState {
@@ -164,7 +170,7 @@ class ProjectStateImpl implements ProjectState {
   private async loadTasks(): Promise<void> {
     // A project that was initialised but never used has no runs directory; the CLI would answer with an empty list anyway.
     if (!(await exists(join(this.projectPath, '.tinysdd', 'runs')))) {
-      this.apply({ tasks: [], next: null, usage: {} }, 'tasks');
+      this.apply({ tasks: [], next: null, usage: {}, features: {} }, 'tasks');
       return;
     }
     const result = await this.client.next(this.projectPath);
@@ -192,16 +198,21 @@ class ProjectStateImpl implements ProjectState {
       }
     }
     const usage: Record<string, UsageTotals> = {};
+    const acceptance: Record<string, FeatureAcceptance> = {};
     let failure: Failure | undefined;
     for (const feature of [...features].sort()) {
       const result = await this.client.usageReport(this.projectPath, feature);
       const kept = result.ok ? result.value.totals : this.current.usage[feature];
+      const state = result.ok ? featureAcceptance(result.value) : this.current.features[feature];
       failure = result.ok ? failure : result.error;
       if (kept !== undefined) {
         usage[feature] = kept;
       }
+      if (state !== undefined) {
+        acceptance[feature] = state;
+      }
     }
-    this.apply({ usage }, 'usage', failure);
+    this.apply({ usage, features: acceptance }, 'usage', failure);
   }
 }
 

@@ -1,13 +1,12 @@
 import type { ServerResponse } from 'node:http';
 import type { HubProject, ProjectHub } from '../projects/hub.js';
 import type { Task } from '../tinysdd/types.js';
-import { readTaskFile, type TaskFile } from './task-files.js';
+import type { ProjectListData, ProjectSnapshotData, ProjectSummary, TaskDetailData, TaskFileView } from './contract.js';
+import { readTaskFile } from './task-files.js';
 import { sendData, sendError, sendFailure } from './respond.js';
 import type { Handler } from './router.js';
 
 type Available = Extract<HubProject, { available: true }>;
-
-type FileView = TaskFile | { readonly path: string; readonly error: { readonly code: string; readonly message: string } };
 
 function countByStatus(tasks: readonly Task[]): Record<string, number> {
   const counts: Record<string, number> = {};
@@ -17,7 +16,7 @@ function countByStatus(tasks: readonly Task[]): Record<string, number> {
   return counts;
 }
 
-function describeProject(project: HubProject): object {
+function describeProject(project: HubProject): ProjectSummary {
   const { id, name, path } = project.ref;
   if (!project.available) {
     return { id, name, path, available: false, reason: { code: project.reason.code, message: project.reason.message }, counts: {}, refreshedAt: null };
@@ -42,7 +41,8 @@ function availableProject(hub: ProjectHub, id: string | undefined, response: Ser
 
 export function listHandler(hub: ProjectHub): Handler {
   return ({ response }) => {
-    sendData(response, { projects: hub.list().map(describeProject) });
+    const data: ProjectListData = { projects: hub.list().map(describeProject) };
+    sendData(response, data);
   };
 }
 
@@ -51,7 +51,8 @@ export function snapshotHandler(hub: ProjectHub): Handler {
     const project = availableProject(hub, params['id'], response);
     if (project !== undefined) {
       const { id, name, path } = project.ref;
-      sendData(response, { id, name, path, ...project.state.snapshot(), eventId: project.events.latestId() });
+      const data: ProjectSnapshotData = { id, name, path, ...project.state.snapshot(), eventId: project.events.latestId() };
+      sendData(response, data);
     }
   };
 }
@@ -61,7 +62,7 @@ function namedFile(task: Task, key: string): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-async function viewOf(projectPath: string, named: string | undefined): Promise<FileView | undefined | 'outside'> {
+async function viewOf(projectPath: string, named: string | undefined): Promise<TaskFileView | undefined | 'outside'> {
   if (named === undefined) {
     return undefined;
   }
@@ -83,12 +84,14 @@ export function taskHandler(hub: ProjectHub): Handler {
       sendError(response, 'TASK_NOT_FOUND', 'The project has no task with that id.');
       return;
     }
-    const keys = ['brief', 'context', 'checks'] as const;
-    const views = await Promise.all(keys.map((key) => viewOf(project.ref.path, namedFile(task, key))));
-    if (views.includes('outside')) {
+    const [brief, context, checks] = await Promise.all(
+      ['brief', 'context', 'checks'].map((key) => viewOf(project.ref.path, namedFile(task, key))),
+    );
+    if (brief === 'outside' || context === 'outside' || checks === 'outside') {
       sendFailure(response, { code: 'FILE_OUTSIDE_PROJECT', message: 'A file this task names is not a regular file inside the project.' });
       return;
     }
-    sendData(response, { task, files: Object.fromEntries(keys.map((key, index) => [key, views[index] ?? null])) });
+    const data: TaskDetailData = { task, files: { brief: brief ?? null, context: context ?? null, checks: checks ?? null } };
+    sendData(response, data);
   };
 }

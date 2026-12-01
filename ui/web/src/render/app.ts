@@ -1,0 +1,65 @@
+import { el, mono } from '../dom.js';
+import { formatClock } from '../format.js';
+import type { State } from '../store.js';
+import { loginView, type SignIn } from './login.js';
+import { createProjectsView } from './projects.js';
+import { createProjectView } from './project-view.js';
+import { createTopbar, type TopbarActions } from './topbar.js';
+
+export interface AppActions extends TopbarActions {
+  readonly signIn: SignIn;
+}
+
+export interface App {
+  update(state: State): void;
+}
+
+type ViewName = 'loading' | 'login' | 'projects' | 'project' | 'not-found';
+
+function notFound(): HTMLElement {
+  return el('section', { class: 'page-section' }, el('h1', {}, 'Not found'), el('p', { class: 'muted' }, 'This address is not a page of tiny-sdd-ui. ', el('a', { href: '/' }, 'Go to the project list'), '.'));
+}
+
+function bannerNodes(state: State): Node[] {
+  const error = state.snapshot?.lastError ?? null;
+  if (error === null) {
+    return [];
+  }
+  return [el('div', { class: 'errorbar' }, el('div', { class: 'errorbar-inner' }, `The ${error.part} of this project could not be refreshed at ${formatClock(error.at)}: ${error.failure.message} `, mono(error.failure.code)))];
+}
+
+function viewNameOf(state: State): ViewName {
+  if (state.authed === null) {
+    return 'loading';
+  }
+  if (!state.authed) {
+    return 'login';
+  }
+  return state.route.name === 'task' ? 'project' : state.route.name;
+}
+
+/** Puts the topbar, the error banner and the view of the current route into `root`. */
+export function mountApp(root: HTMLElement, actions: AppActions): App {
+  const topbar = createTopbar(actions);
+  const banner = el('div', { class: 'banner' });
+  const main = el('main', { id: 'main', class: 'main-area', tabindex: '-1' });
+  const projects = createProjectsView();
+  const project = createProjectView();
+  const login = loginView(actions.signIn);
+  const views: Readonly<Record<ViewName, HTMLElement>> = { loading: el('p', { class: 'muted pad' }, 'Loading…'), login, projects: projects.root, project: project.root, 'not-found': notFound() };
+  let shown: ViewName | undefined;
+  root.append(el('a', { class: 'skip-link', href: '#main' }, 'Skip to content'), topbar.root, banner, main);
+  return {
+    update(state) {
+      const name = state.authed === true && state.route.name === 'not-found' ? 'not-found' : viewNameOf(state);
+      if (name !== shown) {
+        shown = name;
+        main.replaceChildren(views[name]);
+      }
+      topbar.update(state);
+      banner.replaceChildren(...bannerNodes(state));
+      projects.update(state);
+      project.update(state);
+    },
+  };
+}

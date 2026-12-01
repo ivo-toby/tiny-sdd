@@ -61,6 +61,7 @@ describe('project state', () => {
     assert.deepEqual(snapshot.next, { action: 'ready', taskId: 'alpha' });
     assert.deepEqual(snapshot.launches.map((launch) => launch.state), ['finished']);
     assert.equal(snapshot.usage['feat-one']?.frontier.knownSubtotals['input'], 100);
+    assert.deepEqual(snapshot.features, { 'feat-one': { accepted: false, stale: true, eligible: false } }, 'the acceptance state comes from the same report');
     assert.equal(snapshot.lastError, null);
     assert.match(snapshot.refreshedAt ?? '', /^\d{4}-/);
   });
@@ -69,7 +70,7 @@ describe('project state', () => {
     for (const project of [makeTempDir(), (() => { const dir = makeTempDir(); mkdirSync(join(dir, '.tinysdd')); return dir; })()]) {
       const { state, stub } = await setup(project);
       const snapshot = state.snapshot();
-      assert.deepEqual([snapshot.tasks, snapshot.next, snapshot.launches, snapshot.usage, snapshot.lastError], [[], null, [], {}, null]);
+      assert.deepEqual([snapshot.tasks, snapshot.next, snapshot.launches, snapshot.usage, snapshot.features, snapshot.lastError], [[], null, [], {}, {}, null]);
       assert.notEqual(snapshot.refreshedAt, null);
       assert.deepEqual(stub.calls(), []);
     }
@@ -113,6 +114,16 @@ describe('project state', () => {
     assert.deepEqual(stub.calls().slice(before).map((call) => call.slice(3, 5)), [['usage', 'report']]);
   });
 
+  it('reports a feature that got accepted as a change of the usage part', async () => {
+    const { state, stub, project, changes } = await setup();
+    stub.set({ replay: { 'usage report': 'handmade-usage-report-accepted.json' } });
+    appendFileSync(join(project, '.tinysdd', 'runs', 'usage.jsonl'), '{}\n');
+    await until(() => changes.length > 0, 'a usage change');
+    await quiet();
+    assert.deepEqual(changes, [['usage']]);
+    assert.deepEqual(state.snapshot().features['feat-one'], { accepted: true, stale: false, eligible: true });
+  });
+
   it('never runs two calls of the same command at once, and shares one follow-up', async () => {
     const { state, stub } = await setup(undefined, (made) => {
       made.set({ delayMs: 150 });
@@ -131,6 +142,7 @@ describe('project state', () => {
     const failed = state.snapshot();
     assert.deepEqual(failed.tasks.map((task) => task.id), ['alpha', 'beta']);
     assert.equal(failed.lastError?.part, 'usage', 'the tasks and then the usage refresh failed; the last failure is kept');
+    assert.equal(failed.features['feat-one']?.accepted, false, 'the acceptance state of the last good report is kept');
     assert.equal(failed.lastError.failure.cli?.code, 'STATE_MALFORMED');
     stub.set({ mode: 'replay' });
     await state.refresh();

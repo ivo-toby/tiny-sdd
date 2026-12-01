@@ -7,11 +7,18 @@ cd ui
 npm ci
 npm run build   # tsc to dist/
 npm test        # builds, then runs node --test on dist/
-npm run gate    # typecheck, lint, build, test
+npm run gate    # build, typecheck, lint, test (daemon and page unit tests)
+npm run test:browser   # one end-to-end test in headless Chromium (needs `npx playwright install chromium`); not part of gate
 node dist/bin.js start [--detach]   # also: stop, status [--json]
 ```
 
 The config file is created on first `start` at `$XDG_CONFIG_HOME/tiny-sdd-ui/config.json` (mode 0600, random access key). Data and the pid file live in `$XDG_STATE_HOME/tiny-sdd-ui`. Override both with `TINY_SDD_UI_CONFIG_DIR` and `TINY_SDD_UI_DATA_DIR`. The default port is 4817.
+
+## The page
+
+A read-only web page at `/`, written in TypeScript in `web/` (`index.html`, `styles.css`, `src/`) and compiled by its own project, `web/tsconfig.json`, into `dist/web/`. No framework, no bundler, no runtime dependency; it runs under the daemon's CSP (no inline script or style). Routes: `/` (projects), `/p/:id` (overview: stage summary, "Your turn" with the exact CLI command for each item and a Copy button, task table, usage), `/p/:id/t/:taskId` (brief, paths, checks, approval, runs, review). It follows the project's event stream without a reload, supports a light and a dark theme (follows the system, toggle in the top bar) and keyboard use, and fits a phone. Nothing on it changes TinySDD state: the commands are shown to copy.
+
+The logic without a DOM (what is "your turn", sorting, status pills, elapsed time, usage with `unknown`) is in pure modules with `node:test` tests next to them (`web/src/*.test.ts`). The wire types shared by daemon and page are in `src/api/contract.d.ts`, imported with `import type` only.
 
 ## HTTP API
 
@@ -22,7 +29,7 @@ Every route is JSON (`{ "ok": true, "data": ... }` or `{ "ok": false, "error": {
 | `GET /health` | no | version, `pid`, TinySDD binary |
 | `POST /api/login` `{ "key" }`, `POST /api/logout`, `GET /api/session` | no | session cookie `tsui_session` (HttpOnly, SameSite=Strict) |
 | `GET /api/projects` | yes | projects with availability and reason, task counts per status, `refreshedAt` |
-| `GET /api/projects/:id` | yes | snapshot: tasks, next, launches, usage, `refreshedAt`, `lastError`, `eventId` |
+| `GET /api/projects/:id` | yes | snapshot: tasks, next, launches, usage, `features` (acceptance per feature), `refreshedAt`, `lastError`, `eventId` |
 | `GET /api/projects/:id/tasks/:taskId` | yes | the task plus the text of its brief, context manifest and checks manifest (256 KiB each, `truncated` flag) |
 | `GET /api/projects/:id/events` | yes | server-sent events: `snapshot` events with the changed part names, a heartbeat comment every 20 s, replay from `Last-Event-ID` (or `?lastEventId=`), one `resync` event when the id is older than the 256-event buffer |
 

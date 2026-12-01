@@ -1,0 +1,48 @@
+import type { FeatureAcceptance, Launch, NextAction, Task, UsageTotals } from '../../src/api/contract.js';
+
+/** What the derivations read from a project snapshot. */
+export interface ProjectView {
+  /** Absolute path of the project, used in the commands. */
+  readonly path: string;
+  readonly tasks: readonly Task[];
+  readonly next: NextAction | null;
+  readonly launches: readonly Launch[];
+  readonly features: Readonly<Record<string, FeatureAcceptance>>;
+  readonly usage: Readonly<Record<string, UsageTotals>>;
+}
+
+const ACTIVE_STATES: readonly string[] = ['starting', 'running', 'stopping'];
+/** Task statuses that end a task's life; it asks nothing of the operator. */
+const RETIRED = ['closed', 'superseded'];
+
+export function isActive(launch: Launch): boolean {
+  return ACTIVE_STATES.includes(launch.state);
+}
+
+export function isRetired(task: Task): boolean {
+  return task.closure !== null || RETIRED.includes(task.status);
+}
+
+/** The first difference that is not zero, so a comparator can chain keys. */
+export function firstDifference(...differences: number[]): number {
+  return differences.find((difference) => difference !== 0) ?? 0;
+}
+
+function newestFirst(a: Launch, b: Launch): number {
+  return firstDifference(Date.parse(b.startedAt) - Date.parse(a.startedAt), b.id.localeCompare(a.id));
+}
+
+export function launchesOf(view: ProjectView, taskId: string): Launch[] {
+  return view.launches.filter((launch) => launch.task === taskId).toSorted(newestFirst);
+}
+
+/** The launch that is working on the task now, if any. */
+export function activeLaunchOf(view: ProjectView, taskId: string): Launch | undefined {
+  return launchesOf(view, taskId).find(isActive);
+}
+
+/** A finished launch whose worker completed and recorded a run: what `task apply` takes. */
+export function appliableLaunchOf(view: ProjectView, taskId: string): Launch | undefined {
+  const latest = launchesOf(view, taskId)[0];
+  return latest?.state === 'finished' && latest.outcome === 'completed' && latest.runId !== null ? latest : undefined;
+}

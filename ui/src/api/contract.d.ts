@@ -1,0 +1,207 @@
+// The wire shapes of the HTTP API, shared by the daemon and the page.
+//
+// This file has no imports and is a declaration file on purpose: the page is
+// compiled by its own project into dist/web/, and a declaration file is not an
+// emitted source, so neither project grows a stray output file or a Node import.
+// Import it with `import type` only.
+
+export type Json = Record<string, unknown>;
+
+export interface TaskApproval {
+  readonly by: string;
+  readonly reason: string;
+  readonly approvedAt: string;
+  /** The CLI's freshness flag: false when the approved inputs changed since. */
+  readonly current: boolean;
+}
+
+export interface TaskReview {
+  readonly verdict: string;
+  readonly by: string;
+  readonly reviewedAt: string;
+  /** Set by the CLI for an accepted review only. */
+  readonly current: boolean | null;
+  readonly appliedFromRun: { readonly runId: string; readonly identical: boolean | null } | null;
+}
+
+export interface TaskApplied {
+  readonly runId: string;
+  readonly appliedAt: string;
+  readonly files: number;
+}
+
+export interface TaskClosure {
+  readonly kind: string;
+  readonly by: string;
+  readonly reason: string;
+  readonly closedAt: string;
+  readonly supersededBy: string[];
+}
+
+export interface Task {
+  readonly id: string;
+  readonly feature: string | null;
+  /** The path of the brief file, relative to the project. */
+  readonly brief: string;
+  /**
+   * `ready`, `blocked`, `pending_approval`, `stale_approval`, `stale`,
+   * `accepted`, or a closure kind (`closed`, `superseded`). Kept as text so a
+   * new CLI status shows up instead of failing the whole read.
+   */
+  readonly status: string;
+  /** Position in the dependency order, from 1. */
+  readonly order: number;
+  readonly dependsOn: string[];
+  readonly dependents: string[];
+  readonly blockedBy: string[];
+  readonly allow: string[];
+  readonly protect: string[];
+  readonly worker: string | null;
+  readonly workerReason: string | null;
+  readonly approval: TaskApproval | null;
+  readonly review: TaskReview | null;
+  readonly applied: TaskApplied | null;
+  readonly closure: TaskClosure | null;
+  /** The task object exactly as the CLI printed it, including fields not typed here. */
+  readonly raw: Json;
+}
+
+export interface NextAction {
+  readonly action: string;
+  readonly taskId: string;
+}
+
+/** A token count, or the CLI's literal 'UNKNOWN' when not every source reported it. */
+export type UsageValue = number | 'UNKNOWN';
+
+export interface UsageMetrics {
+  readonly input: UsageValue;
+  readonly output: UsageValue;
+  readonly reasoning: UsageValue;
+  readonly cacheRead: UsageValue;
+  readonly cacheWrite: UsageValue;
+  readonly totalTokens: UsageValue;
+  /** What is known when a value is UNKNOWN; null where nothing was observed. */
+  readonly knownSubtotals: Readonly<Record<string, number | null>>;
+  readonly missing: string[];
+  readonly raw: Json;
+}
+
+export interface UsageTotals {
+  /** Strong-model phases recorded with `usage record`. */
+  readonly frontier: UsageMetrics;
+  /** Worker runs. */
+  readonly local: UsageMetrics;
+}
+
+/**
+ * Derived from the files of a launch, like `worker status`:
+ * `starting` (no pid yet), `running`, `stopping`, `finished`, or
+ * `interrupted` (launcher gone without a result).
+ */
+export type LaunchState = 'starting' | 'running' | 'stopping' | 'finished' | 'interrupted';
+
+export interface Launch {
+  readonly id: string;
+  readonly task: string;
+  readonly worker: string;
+  readonly state: LaunchState;
+  readonly pid: number | null;
+  readonly startedAt: string;
+  /** From the mtime of result.json when read from disk; null from `worker status`, which has no such field. */
+  readonly finishedAt: string | null;
+  readonly runId: string | null;
+  /** Worker outcome, for example `completed`; null while running or when the launcher failed before a run. */
+  readonly outcome: string | null;
+  readonly stopRequestedAt: string | null;
+  /** The launcher's own error code when result.json is `{ ok: false }`. */
+  readonly errorCode: string | null;
+  readonly raw: { readonly request: Json; readonly result: Json | null };
+}
+
+/** The acceptance state of a feature, from `usage report`. */
+export interface FeatureAcceptance {
+  readonly accepted: boolean;
+  readonly stale: boolean;
+  readonly eligible: boolean;
+}
+
+export interface ErrorBody {
+  readonly code: string;
+  readonly message: string;
+}
+
+export type Envelope<T> =
+  | { readonly ok: true; readonly data: T }
+  | { readonly ok: false; readonly error: ErrorBody };
+
+export interface SessionData {
+  readonly authenticated: boolean;
+}
+
+export interface ProjectSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly path: string;
+  readonly available: boolean;
+  /** Present when the project is not available. */
+  readonly reason?: ErrorBody;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly refreshedAt: string | null;
+}
+
+export interface ProjectListData {
+  readonly projects: readonly ProjectSummary[];
+}
+
+export interface SnapshotError {
+  readonly part: 'tasks' | 'launches' | 'usage';
+  readonly failure: ErrorBody;
+  readonly at: string;
+}
+
+export interface ProjectSnapshotData {
+  readonly id: string;
+  readonly name: string;
+  readonly path: string;
+  readonly tasks: readonly Task[];
+  readonly next: NextAction | null;
+  readonly launches: readonly Launch[];
+  /** Usage totals per feature that has tasks. */
+  readonly usage: Readonly<Record<string, UsageTotals>>;
+  readonly features: Readonly<Record<string, FeatureAcceptance>>;
+  readonly refreshedAt: string | null;
+  readonly lastError: SnapshotError | null;
+  /** The id of the newest event at the time of the read. */
+  readonly eventId: number;
+}
+
+export interface TaskFileText {
+  readonly path: string;
+  readonly text: string;
+  /** True when the file is longer than the API's limit and `text` is its start. */
+  readonly truncated: boolean;
+}
+
+export interface TaskFileError {
+  readonly path: string;
+  readonly error: ErrorBody;
+}
+
+export type TaskFileView = TaskFileText | TaskFileError;
+
+export interface TaskDetailData {
+  readonly task: Task;
+  readonly files: {
+    readonly brief: TaskFileView | null;
+    readonly context: TaskFileView | null;
+    readonly checks: TaskFileView | null;
+  };
+}
+
+/** The `data` of a `snapshot` event of the events stream. */
+export interface SnapshotEventData {
+  readonly id: number;
+  readonly parts: readonly string[];
+  readonly at: string;
+}

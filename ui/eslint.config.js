@@ -7,7 +7,7 @@ import sonarjs from 'eslint-plugin-sonarjs';
 import comments from '@eslint-community/eslint-plugin-eslint-comments';
 
 export default defineConfig(
-  globalIgnores(['dist/**', 'node_modules/**']),
+  globalIgnores(['dist/**', 'node_modules/**', 'e2e/screenshots/**']),
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
@@ -79,6 +79,20 @@ export default defineConfig(
       'sonarjs/no-small-switch': 'error',
       'sonarjs/no-useless-catch': 'error',
       'sonarjs/no-ignored-exceptions': 'error',
+    },
+  },
+  {
+    // The page runs in a browser: Node's globals do not exist there. Its tests run in Node and may use them.
+    files: ['web/src/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...['process', 'Buffer', 'require', 'module', '__dirname', '__filename', 'global'].map((name) => ({
+          name,
+          message: 'The page runs in a browser, not in Node.',
+        })),
+      ],
     },
   },
   {

@@ -86,7 +86,7 @@ describe('project endpoints', () => {
 
   it('returns the snapshot of one project', async () => {
     const snapshot = data(await get('/api/projects/alpha'));
-    for (const key of ['tasks', 'next', 'launches', 'usage', 'refreshedAt', 'lastError', 'eventId']) {
+    for (const key of ['tasks', 'next', 'launches', 'usage', 'features', 'refreshedAt', 'lastError', 'eventId']) {
       assert.ok(key in snapshot, key);
     }
     assert.ok(Array.isArray(snapshot['tasks']) && snapshot['tasks'].length === 8);

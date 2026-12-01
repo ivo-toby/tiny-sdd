@@ -1,0 +1,131 @@
+import type {
+  Envelope,
+  ErrorBody,
+  ProjectListData,
+  ProjectSnapshotData,
+  SessionData,
+  TaskDetailData,
+} from '../../src/api/contract.js';
+
+export interface Failure extends ErrorBody {
+  /** Seconds to wait, from `Retry-After`, for a rate limit. */
+  readonly retryAfter: number | null;
+}
+
+export type Reply<T> = { readonly ok: true; readonly data: T } | { readonly ok: false; readonly error: Failure };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isErrorBody(value: unknown): value is ErrorBody {
+  return isRecord(value) && typeof value['code'] === 'string' && typeof value['message'] === 'string';
+}
+
+function isEnvelope(value: unknown): value is Envelope<unknown> {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return value['ok'] === true ? 'data' in value : value['ok'] === false && isErrorBody(value['error']);
+}
+
+function hasKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+  return isRecord(value) && keys.every((key) => key in value);
+}
+
+function isSession(value: unknown): value is SessionData {
+  return isRecord(value) && typeof value['authenticated'] === 'boolean';
+}
+
+function isProjectList(value: unknown): value is ProjectListData {
+  return isRecord(value) && Array.isArray(value['projects']);
+}
+
+function isSnapshot(value: unknown): value is ProjectSnapshotData {
+  return hasKeys(value, ['id', 'tasks', 'launches', 'usage', 'features', 'refreshedAt', 'lastError', 'eventId']) && Array.isArray(value['tasks']) && Array.isArray(value['launches']);
+}
+
+function isTaskDetail(value: unknown): value is TaskDetailData {
+  return hasKeys(value, ['task', 'files']) && isRecord(value['task']);
+}
+
+function failure(code: string, message: string, retryAfter: number | null = null): Reply<never> {
+  return { ok: false, error: { code, message, retryAfter } };
+}
+
+function retryAfterOf(response: Response): number | null {
+  const seconds = Number(response.headers.get('retry-after'));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+async function bodyOf(response: Response): Promise<unknown> {
+  try {
+    const body: unknown = await response.json();
+    return body;
+  } catch {
+    return undefined;
+  }
+}
+
+async function call(path: string, init: RequestInit): Promise<Reply<unknown>> {
+  let response: Response;
+  try {
+    response = await fetch(path, { credentials: 'same-origin', ...init });
+  } catch {
+    return failure('NETWORK', 'The daemon cannot be reached.');
+  }
+  const body = await bodyOf(response);
+  if (!isEnvelope(body)) {
+    return failure('BAD_RESPONSE', `The daemon answered with HTTP ${String(response.status)} and no JSON envelope.`);
+  }
+  if (body.ok) {
+    return { ok: true, data: body.data };
+  }
+  return failure(body.error.code, body.error.message, retryAfterOf(response));
+}
+
+function narrow<T>(reply: Reply<unknown>, accept: (value: unknown) => value is T, what: string): Reply<T> {
+  if (!reply.ok) {
+    return reply;
+  }
+  return accept(reply.data) ? { ok: true, data: reply.data } : failure('BAD_RESPONSE', `The daemon sent ${what} in a shape this page does not know.`);
+}
+
+const THE_SESSION = 'the session';
+const GET: RequestInit = { method: 'GET', headers: { accept: 'application/json' } };
+
+function post(body: object | undefined): RequestInit {
+  return { method: 'POST', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
+}
+
+function projectUrl(projectId: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}`;
+}
+
+export async function getSession(): Promise<Reply<SessionData>> {
+  return narrow(await call('/api/session', GET), isSession, THE_SESSION);
+}
+
+export async function login(key: string): Promise<Reply<SessionData>> {
+  return narrow(await call('/api/login', post({ key })), isSession, THE_SESSION);
+}
+
+export async function logout(): Promise<Reply<SessionData>> {
+  return narrow(await call('/api/logout', post(undefined)), isSession, THE_SESSION);
+}
+
+export async function getProjects(): Promise<Reply<ProjectListData>> {
+  return narrow(await call('/api/projects', GET), isProjectList, 'the project list');
+}
+
+export async function getSnapshot(projectId: string): Promise<Reply<ProjectSnapshotData>> {
+  return narrow(await call(projectUrl(projectId), GET), isSnapshot, 'the project snapshot');
+}
+
+export async function getTask(projectId: string, taskId: string): Promise<Reply<TaskDetailData>> {
+  return narrow(await call(`${projectUrl(projectId)}/tasks/${encodeURIComponent(taskId)}`, GET), isTaskDetail, 'the task');
+}
+
+export function eventsUrl(projectId: string): string {
+  return `${projectUrl(projectId)}/events`;
+}
