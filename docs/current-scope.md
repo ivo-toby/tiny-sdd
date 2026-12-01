@@ -70,17 +70,21 @@ the CLI. It is an add-on: TinySDD works without it, it uses the `tinysdd` CLI
 with `--json` and never writes `.tinysdd` state itself, so it cannot do
 anything the CLI refuses. It shows registered projects, what waits for the
 operator, task status, and the events of a running worker, and it shows the CLI
-command for each task action instead of running it. The one thing it changes
-is the start of a project: from the page you can register a folder, create it
-with `git init`, and run `tinysdd init` in it, only inside the folders its
-`projectRoots` setting allows. The approval, review and acceptance rules above
-are unchanged.
+command for each task action. It runs that command only when a logged-in
+operator presses the button and confirms: `task approve`, `worker start`,
+`worker stop`, `task apply`, `task review` and `feature accept`, with the
+operator's own name and reason or review notes file, and with no automatic
+follow-up (approving starts no worker). It also starts a project: from the page
+you can register a folder, create it with `git init`, and run `tinysdd init` in
+it, only inside the folders its `projectRoots` setting allows. The approval,
+review and acceptance rules above are unchanged; the CLI still refuses what it
+would refuse in a terminal.
 See [ui/README.md](../ui/README.md).
 
 Running several tasks at once is planned for the daemon only (a configurable
 number of slots per worker, in a later step). It is not in step 1, and the CLI
 and the core keep one active task at a time. Scheduling, settings pages,
-approving from the page, documents with inline feedback, a chat with the
+documents with inline feedback, a chat with the
 controlling agent and a product stage are also later steps and do not exist yet.
 
 ## Visible user workflow

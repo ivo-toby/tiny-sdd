@@ -6,15 +6,17 @@ what waits for you, which task is where, which worker and model is on it, and
 what a running worker is doing.
 
 It reads project state through the `tinysdd` CLI and a few files under
-`.tinysdd/`. For tasks it changes nothing: the page shows the exact command next
-to each item and a Copy button, and you run it yourself. The one thing it does
-is start a project: from the page you can register a folder, create it, run
-`git init` and run `tinysdd init` in it (see [Adding a project from the
-page](#adding-a-project-from-the-page)). Even then the daemon writes nothing in
-`.tinysdd/` itself; `init` is the CLI's.
+`.tinysdd/`. For a task it changes state only when a logged-in operator presses a
+button: approve, start a worker, stop it, apply a run, review it, accept a
+feature (see [Actions from the page](#actions-from-the-page)). Each button runs
+the one `tinysdd` command shown next to it, and the CLI decides; the daemon never
+writes `.tinysdd/` itself. It also starts a project: from the page you can
+register a folder, create it, run `git init` and run `tinysdd init` in it (see
+[Adding a project from the page](#adding-a-project-from-the-page)).
 
-It is not a replacement for the CLI, it does not start workers, and it does not
-approve, apply, review or accept anything. See [Not yet](#not-yet).
+It is not a replacement for the CLI. It does nothing on its own: approving does
+not start a worker, a finished run is not applied, and nothing is accepted
+without a request from the page. See [Not yet](#not-yet).
 
 The daemon is a separate program in `ui/`. It has its own `package.json` and
 dependencies and is written in TypeScript. The `tinysdd` package in the
@@ -255,23 +257,104 @@ keyboard and fits a phone.
   changed), a finished run to apply, an applied run to review, a stale task to
   review again, a task the controller says is next to start, a feature whose
   tasks are all accepted, and tasks blocked by an unaccepted dependency. Each
-  item has the exact `tinysdd` command with `<...>` where you fill in a value,
-  and a Copy button. The task table shows status, worker and model, what each
+  item has the button that resolves it (see [Actions from the page](#actions-from-the-page)),
+  the exact `tinysdd` command with `<...>` where you fill in a value, and a Copy
+  button; the command stays visible. The task table shows status, worker and model, what each
   task waits for, and how long a running worker has been going. Usage shows,
   per feature, what the strong model and the workers used; a number TinySDD did
   not get from every source shows as unknown, not as zero.
 - **Task view** (`/p/ID/t/TASK`, beside the table). The task's brief, allowed
   and protected paths, dependencies and dependents, the checks manifest,
   approval, the runs that were started for it, the review and, for a closed or
-  superseded task, why. File text is cut at 256 KiB.
+  superseded task, why. File text is cut at 256 KiB. A section **Actions** at the
+  top offers what fits the task's state, and Stop for a working launch. A launch
+  that failed shows the code and message its launcher wrote.
 - **Run view** (`/p/ID/r/RUN`). Opened from a run in the task view or from
   "follow" in the task table. It shows the worker, model, runner and start time,
   tool calls and check runs against their limits, tokens, and the run's events
-  as a list: text, tools, results and checks, with filters. The list follows the
+  as a list: text, tools, results and checks, with filters. A working launch has
+  a **Stop worker** button; a launch that failed shows its launcher's code and
+  message above the events. The list follows the
   newest event while you are at the bottom. It keeps the newest 3000 rows (up to
   5000 when you ask for earlier ones, 500 at a time), and a run that kept no output or does not
   exist gets its own message. Events come from `tinysdd worker events`, so they
   are not verification or acceptance evidence.
+
+## Actions from the page
+
+Every action is one `tinysdd` command that the daemon runs for a logged-in
+operator and nothing else. The button only shows when the snapshot says the
+action is possible (a task is pending approval, a completed run is waiting, a
+feature has only accepted tasks, a launch is working); the CLI still refuses
+whatever it would refuse on the command line, and its refusal is shown at the
+button as the CLI printed it: message and code, for example `APPROVAL_STALE` or
+`FEATURE_NOT_ACCEPTED`. There is no automatic follow-up: approving does not
+start a worker, and applying does not review.
+
+| Button | Where | CLI command | Asks for |
+| --- | --- | --- | --- |
+| Approve / Approve again | Your turn, task view | `task approve --id --by --reason` | name, reason |
+| Start worker | Your turn, task view | `worker start --task [--worker]` | nothing; the worker the task prefers, else the CLI's default |
+| Stop worker | Task view, run view | `worker stop --id LAUNCH --wait-ms 15000` | confirmation |
+| Apply run | Your turn, task view | `task apply --id --run --by` | name |
+| Review | Your turn, task view | `task review --id --verdict --evidence --by` | verdict, review notes file, name |
+| Accept feature | Your turn | `feature accept --feature --by --reason` | name, reason |
+
+**Confirmation.** Approve, apply, review, accept and stop open a form that lists
+what the action binds (the brief, context and checks files and the allowed and
+protected paths for an approval; the run and its files for an apply; the applied
+run and the allowed files for a review; the accepted tasks for a feature) and
+changes nothing until you press its confirm button. While a command runs the
+button is disabled and says "Working…". When it went through, a notice at the top
+shows what was done, with any warnings the CLI printed (for example about the
+worker's qualification), until you dismiss it; the task, the "Your turn" list and
+the pills follow through the event stream.
+
+**Who you are.** The CLI wants `--by LABEL`, a free text label; it does not check
+it, and neither does the page. The page does not guess: the name field starts
+empty, and after a successful action it offers the name you typed last the next
+time, kept in this browser's local storage only (`tiny-sdd-ui.operator`). The
+daemon passes it on as given. The reason of an approval or a feature acceptance
+is likewise your text.
+
+**Review needs a file.** `task review` has no reason flag. It takes `--evidence
+PATH`, a non-empty file of the project that holds your review notes; the CLI
+reads it and records its digest. The page asks for that path and sends it. It does
+not write the file: the daemon never writes into the project, so create the notes
+first (for example `docs/reviews/<task>.md`). A missing or empty file is the CLI's
+refusal (`PATH_NOT_FOUND`, `INVALID_EVIDENCE`). The three verdicts are the CLI's:
+`accepted`, `revision`, `blocked`.
+
+**Providers and keys.** `worker start` launches a detached worker, and that
+worker inherits the environment of the daemon, because the daemon starts the CLI
+without changing it. The daemon takes no key from the page and stores none. Start
+the daemon from a shell that has the provider keys and any other variables the
+worker needs:
+
+```sh
+export PROVIDER_API_KEY=...        # whatever your worker's provider reads
+node /path/to/tiny-sdd/ui/dist/bin.js start --detach
+```
+
+A daemon that was started without them (for example from a service manager) starts
+workers without them; stop it, set the variables in the shell and start it again.
+The page never shows environment values. When a launch ends at once, the page
+shows what the launcher wrote to the launch's `result.json`: its error code and
+message and, when the worker ran, its outcome. This is shown in the task view
+(runs table), above the events of the run, and on the next "Start a worker" item.
+The page does not say why beyond that; for the cause read the message, then the
+run's events or run the shown command in a terminal.
+
+**Daemon-side codes.** An action route answers like the others: `{ "ok": false,
+"error": { "code", "message", "cli"? } }`.
+
+| Code | HTTP | Meaning |
+| --- | --- | --- |
+| `UNAUTHENTICATED`, `ORIGIN_NOT_ALLOWED`, `UNSUPPORTED_MEDIA_TYPE`, `BODY_TOO_LARGE`, `HOST_NOT_ALLOWED` | 401, 403, 415, 413, 421 | The session and request guards, as for every POST. |
+| `INVALID_BODY` | 400 | A field is missing, blank, too long (name 100, reason 2000, path 500 characters), has an unknown name or is not a valid id, verdict, run id or launch id. Nothing ran. |
+| `PROJECT_NOT_FOUND`, `PROJECT_UNAVAILABLE` | 404, 409 | The project is not registered or cannot be read now. |
+| `TINYSDD_ERROR` | 422 | The CLI refused. `error.cli` has its own `code` and `message`; the page shows them unchanged. |
+| `TINYSDD_TIMEOUT`, `TINYSDD_SPAWN_FAILED`, `TINYSDD_INVALID_OUTPUT` | 500 | The CLI did not answer in 30 seconds, could not be started, or printed something that is not its envelope. The command may or may not have run: read the project again before repeating it. |
 
 ## Reaching it over a VPN
 
@@ -320,16 +403,22 @@ front:
   contain whatever the worker printed or read. Whoever holds the access key can
   read all of it for every registered project. Register only projects you are
   willing to show to the people who have the key.
-- **What it can change.** For tasks it runs only read commands of the CLI
+- **What it can change.** To read, it runs only read commands of the CLI
   (`status`, `next`, `config show`, `config validate`, `phase status`,
   `usage report`, `feature report`, `worker status`, `worker events`, `models`).
   On a small test project the read commands changed no file. The state-changing
-  routes are the five under `/api/setup/` (below); between them they make a
-  folder, run `git init`, run `tinysdd init` and add an entry to the registry.
-  They only touch folders inside `projectRoots`, which by default is your whole
-  home directory: narrow it if the page should not be able to create folders
-  anywhere in it. There is no route that approves, applies, reviews or accepts a
-  task, and the daemon never writes `.tinysdd/` itself.
+  routes are two groups. The five under `/api/setup/` make a folder, run `git
+  init`, run `tinysdd init` and add an entry to the registry; they only touch
+  folders inside `projectRoots`, which by default is your whole home directory:
+  narrow it if the page should not be able to create folders anywhere in it. The
+  six action routes under `/api/projects/:id/` (see [Actions from the
+  page](#actions-from-the-page)) run `task approve`, `worker start`, `worker
+  stop`, `task apply`, `task review` and `feature accept` of the CLI, each only
+  on a request from a logged-in operator and never as a follow-up of another
+  action. Whoever holds the access key can therefore approve, start a worker
+  that makes model calls with the daemon's environment, and accept work in every
+  registered project. The daemon never writes `.tinysdd/` itself; the CLI does,
+  and it can refuse.
 - **Session.** A successful login sets the cookie `tsui_session`: `HttpOnly`,
   `SameSite=Strict`, `Path=/`, and `Secure` only behind a trusted proxy that
   reports HTTPS. A session ends after 12 hours without a request or 7 days at
@@ -340,8 +429,8 @@ front:
   not counted.
 - **Request guards.** Every route except `/health` checks the `Host` header
   (421). A POST needs an `Origin` equal to its `Host` (403), `content-type:
-  application/json` (415) and at most 64 KiB (413); the `/api/setup/` routes are
-  all POSTs, so each needs a session and these checks. Responses carry
+  application/json` (415) and at most 64 KiB (413); the `/api/setup/` and action
+  routes are all POSTs, so each needs a session and these checks. Responses carry
   `nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`, and
   JSON responses `cache-control: no-store`.
 - **Page.** The page is served with a Content Security Policy that allows only
@@ -356,10 +445,13 @@ front:
 
 Every route returns JSON, `{ "ok": true, "data": ... }` or
 `{ "ok": false, "error": { "code", "message" } }`, except the event streams and
-the static files of the page. Only the `/api/setup/` routes change anything:
-folders and git repositories under `projectRoots`, `tinysdd init`, and the
-registry. A failure of the CLI carries its own `cli: { code, message }` in
-`error`.
+the static files of the page. Only the POST routes change anything: the
+`/api/setup/` routes (folders and git repositories under `projectRoots`,
+`tinysdd init`, and the registry) and the action routes (the table below). A failure of the CLI carries its own `cli: { code, message }` in
+`error`. An action answers `{ action, taskId, launchId, warnings }`, not what the
+CLI printed. Bodies take only the fields shown; another field is `INVALID_BODY`.
+After an action the daemon reads the project again, so the event stream reports
+the change at once.
 
 | Route | Key | Purpose |
 | --- | --- | --- |
@@ -376,6 +468,12 @@ registry. A failure of the CLI carries its own `cli: { code, message }` in
 | `POST /api/setup/create` `{ "path", "createDirectory"?, "gitInit"? }` | yes | Makes the folder and/or runs `git init`, only for what is `true`; at least one must be. Returns the new state. |
 | `POST /api/setup/init` `{ "path" \| "projectId", "worker"?: { "name", "provider", "model", "profile"? } }` | yes | Runs `tinysdd init`. Refuses a folder that already has a config. `projectId` is for repairing a registered project. |
 | `POST /api/setup/register` `{ "path", "name"? }` | yes | Registers the project (the same checks as `project add`) and returns its id. |
+| `POST /api/projects/:id/tasks/:taskId/approve` `{ "by", "reason" }` | yes | `task approve`. |
+| `POST /api/projects/:id/tasks/:taskId/start` `{ "worker"? }` | yes | `worker start`; answers with the new `launchId` and the CLI's warnings. |
+| `POST /api/projects/:id/tasks/:taskId/apply` `{ "runId", "by" }` | yes | `task apply`. |
+| `POST /api/projects/:id/tasks/:taskId/review` `{ "verdict", "evidence", "by" }` | yes | `task review`; `verdict` is `accepted`, `revision` or `blocked`, `evidence` a project path. |
+| `POST /api/projects/:id/launches/:launchId/stop` | yes | `worker stop`, waiting up to 15 seconds for the result. |
+| `POST /api/projects/:id/features/:feature/accept` `{ "by", "reason" }` | yes | `feature accept`. |
 | `GET /api/projects/:id/runs/:runId/stream` | yes | Server-sent events of a run: `run-event`, `problem`, `complete` and `gone`; heartbeat every 15 seconds; resumes from `Last-Event-ID`. |
 
 The daemon keeps each project's snapshot current by watching the project's
@@ -421,6 +519,11 @@ Only what was not verified is listed here.
   was not tried against an installed profile registry, a live Pi worker, or a
   project root on another file system. The provider id is a suggestion taken from
   the model route; the CLI does not report it, and the page cannot check it.
+- The actions ran against the stub CLI (recorded and hand-made answers) in unit
+  tests and in the browser test, and the argument shapes were checked against the
+  real CLI's help and error output. No action was run against a live worker or
+  with real model calls, so what a launch started from the page does with the
+  daemon's environment is described from the code, not observed.
 - Nothing was run against a live Pi or OpenCode worker. The run view and the
   `worker events` parsers were tested with recorded and fake run output.
 - A launch that is still running records no run id. The daemon matches it to
@@ -436,6 +539,7 @@ Only what was not verified is listed here.
 ## Not yet
 
 These are planned for later steps and do not exist yet: scheduling
-several tasks at once with slots per worker, settings pages, approving,
-applying or reviewing from the page, documents with inline feedback, the chat
-with the controlling agent, and the product stage (interview and brief).
+several tasks at once with slots per worker, settings pages, writing the review
+notes file from the page, closing or superseding a task, documents with inline
+feedback, the chat with the controlling agent, and the product stage (interview
+and brief).
