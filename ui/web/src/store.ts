@@ -1,8 +1,46 @@
-import type { ProjectSnapshotData, ProjectSummary, TaskDetailData } from '../../src/api/contract.js';
+import type { ProjectSnapshotData, ProjectSummary, RunCompleteData, RunInfoData, RunProblemData, TaskDetailData } from '../../src/api/contract.js';
 import type { Failure } from './api.js';
+import type { EventRow, RunCounts } from './run-rows.js';
+import { NO_COUNTS } from './run-rows.js';
 import type { Route } from './routes.js';
 
 export type Connection = 'idle' | 'live' | 'reconnecting' | 'offline';
+
+/**
+ * `connecting` before the first answer, `reconnecting` while the browser retries by itself,
+ * `disconnected` when it gave up (offer a reconnect), `complete` after the final event,
+ * `gone` when the run cannot be read at all (`streamError` says why).
+ */
+export type RunStreamStatus = 'connecting' | 'live' | 'reconnecting' | 'disconnected' | 'complete' | 'gone';
+
+/** The open run: facts from the run folder, and the rows of the events as they arrive. */
+export interface RunState {
+  /** `projectId/runId`; null when no run is open. */
+  key: string | null;
+  info: RunInfoData | null;
+  infoError: Failure | null;
+  /** The newest rows, oldest first; the oldest are dropped past a bound, and `dropped` counts them. */
+  rows: EventRow[];
+  dropped: number;
+  counts: RunCounts;
+  /** Index of the last event received, where a new stream resumes. */
+  lastIndex: number;
+  stream: RunStreamStatus;
+  complete: RunCompleteData | null;
+  /** The daemon could not read the events for a while, but the stream goes on. */
+  problem: RunProblemData | null;
+  streamError: Failure | null;
+  /** Counts rows added, so the view knows what is new. */
+  version: number;
+}
+
+export function emptyRun(key: string | null): RunState {
+  return { key, info: null, infoError: null, rows: [], dropped: 0, counts: NO_COUNTS, lastIndex: 0, stream: 'connecting', complete: null, problem: null, streamError: null, version: 0 };
+}
+
+export function runKey(projectId: string, runId: string): string {
+  return `${projectId}/${runId}`;
+}
 
 export interface State {
   /** null until the first answer of `/api/session`. */
@@ -20,6 +58,7 @@ export interface State {
   detailFor: string | null;
   detailError: Failure | null;
   connection: Connection;
+  run: RunState;
 }
 
 export const state: State = {
@@ -34,6 +73,7 @@ export const state: State = {
   detailFor: null,
   detailError: null,
   connection: 'idle',
+  run: emptyRun(null),
 };
 
 const listeners = new Set<() => void>();

@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { eventually, startHarness, touchTasks, type Harness } from '../dist/api/harness.js';
 import { makeTempDir } from '../dist/testing.js';
+import { appendEvents, checkStep, finishRun, readStep, startRun, thinkingStep, type RawEvent } from '../dist/tinysdd/run-fixtures.js';
+import { REAL_CLI } from '../dist/tinysdd/stub-binary.js';
 
 const WEB_ROOT = fileURLToPath(new URL('../dist/web/', import.meta.url));
 const SHOTS = fileURLToPath(new URL('./screenshots/', import.meta.url));
@@ -86,6 +88,28 @@ function startLaunch(project: string): string {
   return directory;
 }
 
+const RUN_ID = `worker-${new Date().toISOString().replace(/[:.]/gu, '-')}-abcd1234`;
+
+const T0 = Date.now() - 60_000;
+
+const EDIT = (path: string, at: number): RawEvent[] => [
+  { type: 'tool_execution_start', toolName: 'edit', args: { path }, timestamp: T0 + at },
+  { type: 'tool_execution_end', toolName: 'edit', isError: false, result: { content: [{ type: 'text', text: `edited ${path}` }] }, timestamp: T0 + 100 + at },
+];
+
+/** What the worker writes first, after it, and last; the run view is checked while the file grows. */
+const STAGE_ONE: RawEvent[] = [...readStep('src/a.ts'), ...readStep('tests/a.test.mjs', 2000)];
+const STAGE_TWO: RawEvent[] = [
+  ...thinkingStep('The test expects three items.\nThe loop drops the last one.\nOff by one in the slice.', 'I will change the slice bound.\nThen I run the unit check.', 4000),
+  ...EDIT('src/a.ts', 5000),
+  { type: 'tool_execution_start', toolName: 'edit', args: { path: 'src/protected.ts' }, timestamp: T0 + 6000 },
+  { type: 'tool_execution_end', toolName: 'edit', isError: true, result: { content: [{ type: 'text', text: 'path is not allowed: src/protected.ts' }] }, timestamp: T0 + 6100 },
+  ...checkStep(false, 7000),
+  { type: 'queue_update', timestamp: T0 + 7900 },
+];
+const BULK: RawEvent[] = Array.from({ length: 14 }, (_, index) => readStep(`src/file-${String(index)}.ts`, 8000 + index * 400)).flat();
+const STAGE_THREE: RawEvent[] = [...EDIT('src/a.ts', 14_000), ...checkStep(true, 15_000), ...thinkingStep('', 'The unit check passes. The slice is fixed.', 16_000)];
+
 async function openPage(browser: Browser, harness: Harness, options: { width: number; height: number; scheme: 'light' | 'dark' }): Promise<{ context: BrowserContext; page: Page; problems: string[] }> {
   const context = await browser.newContext({ viewport: { width: options.width, height: options.height }, colorScheme: options.scheme, reducedMotion: 'reduce' });
   const page = await context.newPage();
@@ -121,13 +145,15 @@ describe('the page in a browser', () => {
     fixtureDirectory = makeTempDir();
     writeFileSync(join(fixtureDirectory, 'before.json'), BEFORE);
     writeFileSync(join(fixtureDirectory, 'after.json'), AFTER);
-    harness = await startHarness({ projects: [{ name: 'alpha' }, { name: 'bare', initialised: false }], next: join(fixtureDirectory, 'before.json'), server: { staticRoot: WEB_ROOT } });
+    harness = await startHarness({ projects: [{ name: 'alpha' }, { name: 'bare', initialised: false }], next: join(fixtureDirectory, 'before.json'), server: { staticRoot: WEB_ROOT, runPoll: { pollMs: 100, maxPollMs: 300 } } });
+    harness.stub.set({ passthrough: { 'worker events': REAL_CLI } });
     const project = harness.projectPath('alpha');
     writeBriefs(project);
     launchDirectory = startLaunch(project);
+    startRun(project, RUN_ID, { events: STAGE_ONE, workerName: 'qwen' });
     await eventually(() => {
       const found = harness.hub.get('alpha');
-      return found?.available === true && found.state.snapshot().launches.some((launch) => launch.state === 'running');
+      return found?.available === true && found.state.snapshot().launches.some((launch) => launch.state === 'running' && launch.runId === RUN_ID);
     });
     mkdirSync(SHOTS, { recursive: true });
     browser = await chromium.launch();
@@ -151,6 +177,7 @@ describe('the page in a browser', () => {
     await desktopFlow();
     await phoneFlow();
     await darkDesktopShots();
+    await runShots();
   });
 
   async function desktopFlow(): Promise<void> {
@@ -184,6 +211,8 @@ describe('the page in a browser', () => {
     const firstTick = await running.locator('.elapsed').innerText();
     await page.waitForFunction((before) => document.querySelector('tr .elapsed')?.textContent !== before, firstTick);
     await shoot(page, 'overview', 'light', 'desktop');
+
+    await followRun(page, problems);
 
     // Keyboard: the table has one tab stop; the arrow keys move between rows.
     const links = page.locator('table.task-table a.task-link');
@@ -220,6 +249,85 @@ describe('the page in a browser', () => {
 
     assert.deepEqual(problems, [], 'no console error, page error or CSP violation');
     await context.close();
+  }
+
+  /** Opens the run of the running task from the table and watches its output grow, then finish. */
+  async function followRun(page: Page, problems: string[]): Promise<void> {
+    const project = harness.projectPath('alpha');
+    await page.locator('tr', { hasText: 'T-002' }).getByRole('link', { name: /follow/ }).click();
+    await page.waitForURL(`**/p/alpha/r/${RUN_ID}`);
+    const run = page.locator('section.run');
+    await run.getByRole('heading', { level: 1 }).getByText(RUN_ID).waitFor();
+    await run.locator('.run-who').getByText('qwen', { exact: true }).waitFor();
+    await run.locator('.run-who').getByText('qwen3-coder-30b').waitFor();
+    await run.locator('.run-status .pill-running').waitFor();
+    await run.locator('.fact', { hasText: 'Tool calls' }).getByText('2 / 40').waitFor();
+    assert.equal(await run.locator('li.ev').count(), 4);
+    assert.match(await run.locator('li.ev').first().innerText(), /tool\s+read\s+src\/a\.ts/i);
+
+    appendEvents(project, RUN_ID, STAGE_TWO);
+    await run.locator('li.ev', { hasText: 'I will change the slice bound.' }).waitFor();
+    await run.locator('li.ev-check', { hasText: 'unit #1' }).getByText('failed').waitFor();
+    await run.locator('.fact', { hasText: 'Check runs' }).getByText('1 / 5').waitFor();
+    await run.locator('.fact', { hasText: 'Tokens' }).getByText('1,500', { exact: true }).waitFor();
+    assert.match(await run.locator('li.ev-quiet', { hasText: 'queue_update' }).innerText(), /event/i);
+    await run.locator('li.ev', { hasText: 'path is not allowed' }).getByText('failed').waitFor();
+
+    // Long text expands in place; the untrusted text stays text.
+    const says = run.locator('li.ev-text', { hasText: 'I will change the slice bound.' });
+    assert.equal(await says.locator('.ev-full').isVisible(), false);
+    await says.getByRole('button', { name: 'Show more' }).click();
+    assert.match(await says.locator('.ev-full').innerText(), /Then I run the unit check\./);
+
+    // Filters hide a kind of rows and show it again.
+    const checks = run.locator('li.ev-check');
+    await run.getByRole('button', { name: 'Checks', exact: true }).click();
+    assert.equal(await checks.first().isVisible(), false);
+    await run.getByRole('button', { name: 'Checks', exact: true }).click();
+    assert.equal(await checks.first().isVisible(), true);
+
+    // Following: at the bottom the page keeps up; after scrolling up it stays put and offers a jump.
+    appendEvents(project, RUN_ID, BULK);
+    await run.locator('li.ev', { hasText: 'src/file-13.ts' }).first().waitFor();
+    await page.waitForFunction(() => document.documentElement.scrollHeight - window.scrollY - window.innerHeight < 48);
+    const jump = run.getByRole('button', { name: 'Jump to latest' });
+    assert.equal(await jump.isVisible(), false, 'no jump button while following');
+    await page.evaluate(() => {
+      window.scrollTo({ top: 0 });
+    });
+    await jump.waitFor();
+    appendEvents(project, RUN_ID, STAGE_THREE);
+    await run.locator('li.ev', { hasText: 'The unit check passes.' }).waitFor();
+    assert.ok((await page.evaluate(() => window.scrollY)) < 200, 'the page does not move once the reader scrolled up');
+    await jump.click();
+    await page.waitForFunction(() => document.documentElement.scrollHeight - window.scrollY - window.innerHeight < 48);
+    assert.equal(await jump.isVisible(), false);
+
+    finishRun(project, RUN_ID, 'completed');
+    const outcome = run.locator('li.ev-outcome');
+    await outcome.locator('.pill', { hasText: 'completed' }).waitFor();
+    await run.locator('.run-status').getByText('completed').waitFor();
+    await run.locator('.run-status').getByText(/after 3m 07s/).waitFor();
+    assert.equal(await run.locator('.pill-running').count(), 0);
+    await shoot(page, 'run', 'light', 'desktop');
+    assert.deepEqual(problems, [], 'no console error, page error or CSP violation on the run view');
+    await page.goBack();
+    await page.waitForURL('**/p/alpha');
+  }
+
+  async function runShots(): Promise<void> {
+    for (const [scheme, size, viewport] of [['dark', 'desktop', DESKTOP], ['light', 'phone', PHONE], ['dark', 'phone', PHONE]] as const) {
+      const { context, page, problems } = await openPage(browser, harness, { ...viewport, scheme });
+      await logIn(page, harness.key);
+      await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/r/${RUN_ID}`);
+      const outcome = page.locator('li.ev-outcome');
+      await outcome.locator('.pill', { hasText: 'completed' }).waitFor();
+      await page.locator('li.ev-check').first().waitFor();
+      assert.ok((await sidewaysScroll(page)) <= 0, `the run view does not scroll sideways (${scheme} ${size})`);
+      await shoot(page, 'run', scheme, size);
+      assert.deepEqual(problems, []);
+      await context.close();
+    }
   }
 
   async function phoneFlow(): Promise<void> {

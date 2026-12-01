@@ -6,6 +6,7 @@ export type WatchEvent =
   | { readonly type: 'usage-changed' }
   | { readonly type: 'phases-changed' }
   | { readonly type: 'launch-changed'; readonly launchId: string }
+  | { readonly type: 'run-started'; readonly runId: string }
   | { readonly type: 'run-finished'; readonly runId: string };
 
 /** A directory to watch with fs.watch, and which names in it are worth a rescan. */
@@ -24,6 +25,7 @@ const RUNS = 'runs';
 const LAUNCH_DIR = /^launch-[a-f0-9-]+$/;
 const RUN_DIR = /^worker-[0-9A-Za-z-]+$/;
 const RESULT = 'result.json';
+const RUNTIME = 'runtime.json';
 const LAUNCH_FILES = ['request.json', RESULT, 'stop.json'];
 
 function notLock(name: string): boolean {
@@ -68,9 +70,10 @@ async function scanRuns(root: string, signatures: Map<string, string>, directori
   }
   // Only runs without a result are watched: a finished run never changes again.
   for (const entry of entries.filter((item) => item.directory && RUN_DIR.test(item.name))) {
-    await addFiles(signatures, root, `runs/${entry.name}`, [RESULT]);
+    // runtime.json marks a run that has started: a launch learns its run from it.
+    await addFiles(signatures, root, `runs/${entry.name}`, [RESULT, RUNTIME]);
     if (!signatures.has(`runs/${entry.name}/${RESULT}`)) {
-      directories.push({ path: join(runs, entry.name), accepts: (name) => name === RESULT });
+      directories.push({ path: join(runs, entry.name), accepts: (name) => name === RESULT || name === RUNTIME });
     }
   }
 }
@@ -103,24 +106,31 @@ export async function scanProject(projectPath: string): Promise<ScanResult> {
 
 const LAUNCH_FILE = /^launches\/(launch-[^/]+)\/[^/]+\.json$/;
 const RUN_RESULT = /^runs\/(worker-[^/]+)\/result\.json$/;
+const RUN_RUNTIME = /^runs\/(worker-[^/]+)\/runtime\.json$/;
+
+const FIXED_KEYS: Readonly<Record<string, WatchEvent>> = {
+  'runs/controller.json': { type: 'tasks-changed' },
+  'runs/phases.jsonl': { type: 'phases-changed' },
+  'runs/usage.jsonl': { type: 'usage-changed' },
+  'runs/feature-events.jsonl': { type: 'usage-changed' },
+};
+
+const PATTERNS: readonly { readonly pattern: RegExp; readonly event: (id: string) => WatchEvent }[] = [
+  { pattern: LAUNCH_FILE, event: (launchId) => ({ type: 'launch-changed', launchId }) },
+  { pattern: RUN_RESULT, event: (runId) => ({ type: 'run-finished', runId }) },
+  { pattern: RUN_RUNTIME, event: (runId) => ({ type: 'run-started', runId }) },
+];
 
 export function classify(key: string): WatchEvent | undefined {
-  if (key === 'runs/controller.json') {
-    return { type: 'tasks-changed' };
+  const fixed = Object.hasOwn(FIXED_KEYS, key) ? FIXED_KEYS[key] : undefined;
+  if (fixed !== undefined) {
+    return fixed;
   }
-  if (key === 'runs/phases.jsonl') {
-    return { type: 'phases-changed' };
-  }
-  if (key === 'runs/usage.jsonl' || key === 'runs/feature-events.jsonl') {
-    return { type: 'usage-changed' };
-  }
-  const launch = LAUNCH_FILE.exec(key);
-  if (launch?.[1] !== undefined) {
-    return { type: 'launch-changed', launchId: launch[1] };
-  }
-  const run = RUN_RESULT.exec(key);
-  if (run?.[1] !== undefined) {
-    return { type: 'run-finished', runId: run[1] };
+  for (const { pattern, event } of PATTERNS) {
+    const id = pattern.exec(key)?.[1];
+    if (id !== undefined) {
+      return event(id);
+    }
   }
   // Other ledgers (decisions, slice-test review) move what a task needs next.
   return key.endsWith('.jsonl') ? { type: 'tasks-changed' } : undefined;

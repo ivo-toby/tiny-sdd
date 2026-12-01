@@ -28,17 +28,17 @@ async function realPath(path: string, named: string): Promise<Result<string>> {
   }
 }
 
-async function readHead(path: string, named: string): Promise<Result<TaskFile>> {
+async function readHead(path: string, named: string, limit: number): Promise<Result<TaskFile>> {
   try {
     const handle = await open(path, 'r');
     try {
       if (!(await handle.stat()).isFile()) {
         return outside(named);
       }
-      const buffer = Buffer.alloc(MAX_TASK_FILE_BYTES + 1);
+      const buffer = Buffer.alloc(limit + 1);
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-      const text = buffer.subarray(0, Math.min(bytesRead, MAX_TASK_FILE_BYTES)).toString('utf8');
-      return ok({ path: named, text, truncated: bytesRead > MAX_TASK_FILE_BYTES });
+      const text = buffer.subarray(0, Math.min(bytesRead, limit)).toString('utf8');
+      return ok({ path: named, text, truncated: bytesRead > limit });
     } finally {
       await handle.close();
     }
@@ -53,6 +53,15 @@ async function readHead(path: string, named: string): Promise<Result<TaskFile>> 
  * file is refused, before and after resolving.
  */
 export async function readTaskFile(projectPath: string, named: string): Promise<Result<TaskFile>> {
+  return readProjectFile(projectPath, named, MAX_TASK_FILE_BYTES);
+}
+
+/**
+ * The same read with another size limit. `within` narrows the boundary from the
+ * project to a folder of it, for the files of a run: a symlink that leaves the
+ * run folder is refused even when it stays inside the project.
+ */
+export async function readProjectFile(projectPath: string, named: string, limit: number, within?: string): Promise<Result<TaskFile>> {
   const root = await realPath(projectPath, 'The project folder');
   if (!root.ok) {
     return root;
@@ -61,9 +70,13 @@ export async function readTaskFile(projectPath: string, named: string): Promise<
   if (!contains(root.value, wanted)) {
     return outside(named);
   }
+  const boundary = within === undefined ? root : await realPath(resolve(root.value, within), within);
+  if (!boundary.ok) {
+    return boundary;
+  }
   const real = await realPath(wanted, named);
   if (!real.ok) {
     return real;
   }
-  return contains(root.value, real.value) ? readHead(real.value, named) : outside(named);
+  return contains(boundary.value, real.value) ? readHead(real.value, named, limit) : outside(named);
 }

@@ -110,6 +110,7 @@ export interface Launch {
   readonly startedAt: string;
   /** From the mtime of result.json when read from disk; null from `worker status`, which has no such field. */
   readonly finishedAt: string | null;
+  /** From result.json; while the launch works, the run folder of the same task that began after it (a match, not a record), or null before it appears. */
   readonly runId: string | null;
   /** Worker outcome, for example `completed`; null while running or when the launcher failed before a run. */
   readonly outcome: string | null;
@@ -204,4 +205,83 @@ export interface SnapshotEventData {
   readonly id: number;
   readonly parts: readonly string[];
   readonly at: string;
+}
+
+/** One normalized event of a worker run, as `tinysdd worker events` prints it. */
+export type RunEvent =
+  | { readonly index: number; readonly time: string | null; readonly kind: 'assistant_text' | 'reasoning'; readonly text: string; readonly truncated: boolean }
+  | { readonly index: number; readonly time: string | null; readonly kind: 'tool_call'; readonly tool: string; readonly path: string | null }
+  | { readonly index: number; readonly time: string | null; readonly kind: 'tool_result'; readonly tool: string; readonly ok: boolean; readonly text: string; readonly truncated: boolean }
+  | {
+      readonly index: number;
+      readonly time: string | null;
+      readonly kind: 'check_run';
+      readonly checkId: string | null;
+      readonly run: number | null;
+      readonly exitCode: number | null;
+      readonly timedOut: boolean;
+      readonly passed: boolean;
+      readonly text: string;
+      readonly truncated: boolean;
+    }
+  | {
+      readonly index: number;
+      readonly time: string | null;
+      readonly kind: 'usage';
+      readonly input: number | null;
+      readonly output: number | null;
+      readonly reasoning: number | null;
+      readonly totalTokens: number | null;
+    }
+  | { readonly index: number; readonly time: string | null; readonly kind: 'outcome'; readonly outcome: string }
+  | { readonly index: number; readonly time: string | null; readonly kind: 'other'; readonly type: string };
+
+/** One page of a run's events; `after` of the next request is `nextCursor`. */
+export interface RunEventsPage {
+  readonly runId: string;
+  readonly runner: string;
+  readonly events: readonly RunEvent[];
+  readonly nextCursor: number;
+  readonly hasMore: boolean;
+  /** The run has a result and every event was sent. */
+  readonly complete: boolean;
+  readonly outcome: string | null;
+}
+
+export interface RunLimits {
+  readonly maxToolCalls: number | null;
+  readonly maxCheckRuns: number | null;
+  readonly timeoutMs: number | null;
+}
+
+/**
+ * What the run directory retains about a run. A null is a value the run did
+ * not record, never a guess. `startedAt` is the time in the run id.
+ */
+export interface RunInfoData {
+  readonly runId: string;
+  readonly taskId: string | null;
+  readonly startedAt: string | null;
+  readonly runner: string | null;
+  readonly provider: string | null;
+  readonly model: string | null;
+  /** Only when the run was started with a worker selection record. */
+  readonly worker: string | null;
+  readonly limits: RunLimits;
+  /** From result.json; null while the run has none. */
+  readonly outcome: string | null;
+  /** Time the worker process ran, from result.json; null while running. */
+  readonly durationMs: number | null;
+}
+
+/** The `data` of a `complete` event of a run stream. */
+export interface RunCompleteData {
+  readonly runId: string;
+  readonly outcome: string | null;
+}
+
+/** The `data` of a `problem` event of a run stream: reading the events failed, the stream goes on. */
+export interface RunProblemData {
+  readonly code: string;
+  readonly message: string;
 }

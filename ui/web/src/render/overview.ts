@@ -1,8 +1,8 @@
-import type { ProjectSnapshotData } from '../../../src/api/contract.js';
+import type { Launch, ProjectSnapshotData } from '../../../src/api/contract.js';
 import { commandBlock, el, elapsedEl, mono, muted, pillEl, ids } from '../dom.js';
 import { formatElapsed } from '../format.js';
 import type { Region } from '../region.js';
-import { taskPath } from '../routes.js';
+import { runPath, taskPath } from '../routes.js';
 import { stageSummary, taskRows, type TaskRow } from '../rows.js';
 import { turnItems, type TurnItem } from '../turn.js';
 import { usageRows, type UsageRow } from '../usage.js';
@@ -34,10 +34,19 @@ export function turnList(projectId: string, items: readonly TurnItem[]): Node[] 
   return [el('ul', { class: 'turn-list' }, ...items.map((item) => turnItemEl(projectId, item)))];
 }
 
-function runningCell(row: TaskRow): HTMLTableCellElement {
-  const launch = row.launch;
-  const body = launch === null ? muted('–') : elapsedEl(launch.startedAt, formatElapsed(Date.now() - Date.parse(launch.startedAt)));
-  return el('td', { class: 'c-run', 'data-label': 'Running' }, body);
+function runningBody(projectId: string, launch: Launch | null): Node {
+  if (launch === null) {
+    return muted('–');
+  }
+  const elapsed = elapsedEl(launch.startedAt, formatElapsed(Date.now() - Date.parse(launch.startedAt)));
+  if (launch.runId === null) {
+    return elapsed;
+  }
+  return el('a', { class: 'run-link', href: runPath(projectId, launch.runId), title: 'Follow the events of this run' }, elapsed, ' ', el('span', { class: 'muted' }, 'follow'));
+}
+
+function runningCell(projectId: string, row: TaskRow): HTMLTableCellElement {
+  return el('td', { class: 'c-run', 'data-label': 'Running' }, runningBody(projectId, row.launch));
 }
 
 function taskRowEl(projectId: string, row: TaskRow, selected: string | null, active: boolean): HTMLTableRowElement {
@@ -52,7 +61,7 @@ function taskRowEl(projectId: string, row: TaskRow, selected: string | null, act
     el('td', { class: 'c-status' }, pillEl(row.pill)),
     el('td', { class: 'c-worker', 'data-label': 'Worker' }, row.worker === null ? muted('–') : mono(row.worker)),
     el('td', { class: 'c-waits', 'data-label': 'Waits for' }, row.waitsFor.length === 0 ? muted('–') : ids(row.waitsFor, (id) => taskPath(projectId, id))),
-    runningCell(row),
+    runningCell(projectId, row),
   );
 }
 
@@ -105,7 +114,7 @@ export function updateOverview(regions: OverviewRegions, snapshot: ProjectSnapsh
   const rows = taskRows(snapshot);
   const items = turnItems(snapshot);
   const usage: UsageRow[] = usageRows(snapshot);
-  const rowKey = rows.map((row) => [row.task.id, row.task.status, row.pill, row.waitsFor, row.worker, row.launch?.id, row.launch?.startedAt, row.task.brief, row.task.feature]);
+  const rowKey = rows.map((row) => [row.task.id, row.task.status, row.pill, row.waitsFor, row.worker, row.launch?.id, row.launch?.startedAt, row.launch?.runId, row.task.brief, row.task.feature]);
   regions.stage.set(rowKey.map((row) => row[2]), () => stageStrip(rows));
   regions.turn.set(items, () => turnList(snapshot.id, items));
   regions.tasks.set([rowKey, selected], () => taskTable(snapshot.id, rows, selected));

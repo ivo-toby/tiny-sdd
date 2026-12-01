@@ -75,13 +75,17 @@ describe('project watcher', () => {
     await until(() => events.length > 0, 'launch-changed');
     mkdirSync(runs(project, 'worker-2026-12-01T10-00-05-000Z-abcd1234'));
     await quiet();
+    writeFileSync(runs(project, 'worker-2026-12-01T10-00-05-000Z-abcd1234', 'runtime.json'), '{}');
+    await until(() => events.length > 1, 'run-started');
+    await quiet();
     writeFileSync(runs(project, 'worker-2026-12-01T10-00-05-000Z-abcd1234', 'result.json'), '{}');
-    await until(() => events.length > 1, 'run-finished');
+    await until(() => events.length > 2, 'run-finished');
     writeFileSync(join(launch, 'result.json'), '{}');
-    await until(() => events.length > 2, 'launch-changed after the result');
+    await until(() => events.length > 3, 'launch-changed after the result');
     await quiet();
     assert.deepEqual(events, [
       { type: 'launch-changed', launchId: 'launch-44444444-4444-4444-4444-444444444444' },
+      { type: 'run-started', runId: 'worker-2026-12-01T10-00-05-000Z-abcd1234' },
       { type: 'run-finished', runId: 'worker-2026-12-01T10-00-05-000Z-abcd1234' },
       { type: 'launch-changed', launchId: 'launch-44444444-4444-4444-4444-444444444444' },
     ]);

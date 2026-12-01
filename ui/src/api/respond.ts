@@ -9,6 +9,8 @@ const JSON_TYPE = 'application/json';
 
 const STATUS: Readonly<Partial<Record<ErrorCode, number>>> = {
   INVALID_BODY: 400,
+  INVALID_RUN_ID: 400,
+  INVALID_QUERY: 400,
   UNAUTHENTICATED: 401,
   INVALID_KEY: 401,
   ORIGIN_NOT_ALLOWED: 403,
@@ -17,6 +19,8 @@ const STATUS: Readonly<Partial<Record<ErrorCode, number>>> = {
   TASK_NOT_FOUND: 404,
   FILE_OUTSIDE_PROJECT: 404,
   FILE_NOT_FOUND: 404,
+  RUN_NOT_FOUND: 404,
+  RUN_OUTPUT_MISSING: 404,
   METHOD_NOT_ALLOWED: 405,
   PROJECT_UNAVAILABLE: 409,
   BODY_TOO_LARGE: 413,

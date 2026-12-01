@@ -20,6 +20,8 @@ export interface StubControl {
   readonly errorCode: string;
   /** Wait this long before answering, to make calls overlap. */
   readonly delayMs: number;
+  /** Commands (`worker events`) answered by running this script (the real CLI) with the same arguments. */
+  readonly passthrough: Readonly<Record<string, string>>;
 }
 
 const DEFAULT_REPLAY: Readonly<Record<string, string>> = {
@@ -35,6 +37,7 @@ const DEFAULT_REPLAY: Readonly<Record<string, string>> = {
 const STUB_SOURCE = String.raw`#!/usr/bin/env node
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -56,7 +59,15 @@ const send = (text, code = 0) => { process.stdout.write(text + '\n'); process.ex
 const errorEnvelope = (code) => JSON.stringify({ ok: false, error: { code, message: 'stub says ' + code, details: { owner: { pid: 1 } } } });
 const countFile = join(here, 'locked.count');
 const log = (what) => appendFileSync(join(here, 'timeline.log'), what + ' ' + key + '\n');
-const replay = () => send(readFileSync(resolve(control.fixtures, control.replay[key]), 'utf8').trim());
+const replay = () => {
+  const real = (control.passthrough ?? {})[key];
+  if (real) {
+    const ran = spawnSync(process.execPath, [real, ...argv], { encoding: 'utf8' });
+    process.stdout.write(ran.stdout);
+    process.stderr.write(ran.stderr);
+    process.exitCode = ran.status ?? 1;
+  } else send(readFileSync(resolve(control.fixtures, control.replay[key]), 'utf8').trim());
+};
 
 const respond = () => {
 if (control.mode === 'hang') {
@@ -92,7 +103,7 @@ export function createStub(directory: string = makeTempDir()): Stub {
   const path = join(directory, 'tinysdd.mjs');
   writeFileSync(path, STUB_SOURCE);
   chmodSync(path, EXECUTABLE_MODE);
-  const base: StubControl = { mode: 'replay', replay: DEFAULT_REPLAY, lockedTimes: 0, errorCode: 'STUB_ERROR', delayMs: 0 };
+  const base: StubControl = { mode: 'replay', replay: DEFAULT_REPLAY, lockedTimes: 0, errorCode: 'STUB_ERROR', delayMs: 0, passthrough: {} };
   const write = (control: StubControl): void => {
     writeFileSync(join(directory, 'control.json'), JSON.stringify({ ...control, fixtures: FIXTURES }));
   };
@@ -103,7 +114,7 @@ export function createStub(directory: string = makeTempDir()): Stub {
     path,
     directory,
     set(control) {
-      current = { ...current, ...control, replay: { ...current.replay, ...control.replay } };
+      current = { ...current, ...control, replay: { ...current.replay, ...control.replay }, passthrough: { ...current.passthrough, ...control.passthrough } };
       write(current);
     },
     calls() {
@@ -150,5 +161,8 @@ export function makeFixtureProject(): string {
   cpSync(FIXTURE_PROJECT, join(project, '.tinysdd'), { recursive: true });
   return project;
 }
+
+/** The real CLI of this checkout, for a stub command that passes through to it. */
+export const REAL_CLI = fileURLToPath(new URL('../../../bin/tinysdd.mjs', import.meta.url));
 
 export const FIXTURE_LAUNCH_ID = 'launch-11111111-1111-1111-1111-111111111111';

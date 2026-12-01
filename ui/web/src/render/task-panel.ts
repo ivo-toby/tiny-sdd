@@ -65,7 +65,7 @@ export function createTaskPanel(): TaskPanel {
       dependenciesSection(route.projectId, task),
       checksSection(files?.checks ?? null),
       approvalSection(task),
-      runsSection(task, launchesOf(snapshot, task.id)),
+      runsSection(route.projectId, task, launchesOf(snapshot, task.id)),
       reviewSection(task),
       closureSection(route.projectId, task),
     ].filter((node) => node !== null);

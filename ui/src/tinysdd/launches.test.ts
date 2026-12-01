@@ -78,4 +78,44 @@ describe('readLaunches', () => {
     const [launch] = await launchesOf(project);
     assert.deepEqual([launch?.state, launch?.runId, launch?.outcome, launch?.errorCode], ['finished', null, null, 'WORKER_NOT_SELECTED']);
   });
+
+  describe('the run of a launch that is still working', () => {
+    const id = 'launch-66666666-6666-6666-6666-666666666666';
+    const later = 'worker-2026-12-01T11-00-30-000Z-aaaa1111';
+
+    function working(project: string): void {
+      writeLaunch(project, id, { 'request.json': request(id, { pid: process.pid }) });
+    }
+
+    function runFolder(project: string, name: string, taskId: string): void {
+      const directory = join(project, '.tinysdd', 'runs', name);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, 'packet.json'), JSON.stringify({ taskId }));
+    }
+
+    it('is the first run folder of the same task that began after the launch was requested', async () => {
+      const project = makeTempDir();
+      working(project);
+      assert.equal((await launchesOf(project))[0]?.runId, null, 'no run folder yet');
+      runFolder(project, 'worker-2026-12-01T10-59-00-000Z-bbbb2222', 'alpha');
+      runFolder(project, 'worker-2026-12-01T11-00-45-000Z-cccc3333', 'beta');
+      assert.equal((await launchesOf(project))[0]?.runId, null, 'an earlier run and another task do not match');
+      runFolder(project, later, 'alpha');
+      assert.equal((await launchesOf(project))[0]?.runId, later);
+    });
+
+    it('stops at the next launch of the same task, and never replaces a recorded run id', async () => {
+      const project = makeTempDir();
+      working(project);
+      const next = 'launch-77777777-7777-7777-7777-777777777777';
+      writeLaunch(project, next, { 'request.json': { ...request(next, { pid: process.pid }), requestedAt: '2026-12-01T11:00:10.000Z' } });
+      runFolder(project, later, 'alpha');
+      const found = await launchesOf(project);
+      assert.deepEqual(found.map((launch) => [launch.id, launch.runId]), [[id, null], [next, later]]);
+      const done = makeTempDir();
+      writeLaunch(done, id, { 'request.json': request(id, { pid: DEAD_PID }), 'result.json': { ok: true, data: { runId: 'worker-2026-12-01T11-00-05-000Z-dddd4444', outcome: 'completed' } } });
+      runFolder(done, later, 'alpha');
+      assert.equal((await launchesOf(done))[0]?.runId, 'worker-2026-12-01T11-00-05-000Z-dddd4444');
+    });
+  });
 });

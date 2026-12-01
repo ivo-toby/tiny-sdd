@@ -1,14 +1,27 @@
 import { cliFailure, fail, isRecord, ok, parseCliError, type Result } from '../result.js';
 import { runTinysddProcess, type ProcessOutcome } from './process.js';
+import { parseRunEvents } from './parse-events.js';
 import { parseWorkerStatus } from './parse-launch.js';
 import { parseFeatureReport, parsePhaseStatus } from './parse-report.js';
 import { parseNext, parseStatus } from './parse-task.js';
-import type { FeatureReport, Launch, NextData, PhaseStatus, StatusData, UsageReport } from './types.js';
+import type { FeatureReport, Launch, NextData, PhaseStatus, RunEventsPage, StatusData, UsageReport } from './types.js';
 
 const STDERR_TAIL_CHARS = 500;
 const DEFAULT_LOCKED_RETRIES = 5;
 const DEFAULT_LOCKED_BACKOFF_MS = 100;
 const LOCKED = 'LOCKED';
+/** The shape the core accepts for a worker run id; checked here so nothing else reaches the CLI. */
+const RUN_ID = /^worker-[0-9A-Za-z-]+$/u;
+
+export function isRunId(value: string): boolean {
+  return RUN_ID.test(value);
+}
+
+export interface RunEventsRequest {
+  /** Index of the last event the caller has; 0 for all. */
+  readonly after: number;
+  readonly limit?: number;
+}
 
 export interface TinysddClientOptions {
   readonly binary: string;
@@ -29,6 +42,8 @@ export interface TinysddClient {
   usageReport(projectPath: string, feature: string): Promise<Result<UsageReport>>;
   featureReport(projectPath: string, feature: string): Promise<Result<FeatureReport>>;
   workerStatus(projectPath: string, launchId: string): Promise<Result<Launch>>;
+  /** `worker events`; RUN_NOT_FOUND and RUN_OUTPUT_MISSING of the CLI come back as codes of their own. */
+  workerEvents(projectPath: string, runId: string, request: RunEventsRequest): Promise<Result<RunEventsPage>>;
 }
 
 function parseJson(text: string): { parsed: true; value: unknown } | { parsed: false } {
@@ -54,7 +69,10 @@ export function readEnvelope(outcome: ProcessOutcome): Result<unknown> {
   const envelope = json.value;
   if (envelope['ok'] === false) {
     const error = parseCliError(envelope['error']);
-    return error === undefined ? invalidOutput(outcome, 'tinysdd error envelope has no code and message') : cliFailure(error);
+    if (error === undefined) {
+      return invalidOutput(outcome, 'tinysdd error envelope has no code and message');
+    }
+    return cliFailure(Object.hasOwn(envelope, 'data') ? { ...error, data: envelope['data'] } : error);
   }
   if (!Object.hasOwn(envelope, 'data') || outcome.exitCode !== 0) {
     return invalidOutput(outcome, 'tinysdd success envelope is incomplete or the exit code is not 0');
@@ -88,6 +106,27 @@ async function runWithRetry(options: TinysddClientOptions, projectPath: string, 
   return result;
 }
 
+/**
+ * `worker events` of a run that ended badly (`tool_limit`, `timeout`, ...) exits 1 with
+ * WORKER_FAILED because the CLI treats every command that prints such an outcome as a failed
+ * worker; the events are still in the envelope's `data` and are what the caller asked for.
+ */
+const FAILED_RUN_CODES: readonly string[] = ['WORKER_FAILED', 'WORKER_SCOPE_VIOLATION'];
+
+function eventsOf(result: Result<unknown>): Result<RunEventsPage> {
+  if (result.ok) {
+    return parseRunEvents(result.value);
+  }
+  const cli = result.error.cli;
+  if (cli === undefined) {
+    return result;
+  }
+  if (cli.code === 'RUN_NOT_FOUND' || cli.code === 'RUN_OUTPUT_MISSING') {
+    return fail(cli.code, cli.message);
+  }
+  return FAILED_RUN_CODES.includes(cli.code) && cli.data !== undefined ? parseRunEvents(cli.data) : result;
+}
+
 export function createTinysddClient(options: TinysddClientOptions): TinysddClient {
   const run = (projectPath: string, args: readonly string[]): Promise<Result<unknown>> => runWithRetry(options, projectPath, args);
   const typed = async <T>(
@@ -107,5 +146,12 @@ export function createTinysddClient(options: TinysddClientOptions): TinysddClien
     usageReport: (projectPath, feature) => typed(projectPath, ['usage', 'report', '--feature', feature], parseFeatureReport),
     featureReport: (projectPath, feature) => typed(projectPath, ['feature', 'report', '--feature', feature], parseFeatureReport),
     workerStatus: (projectPath, launchId) => typed(projectPath, ['worker', 'status', '--id', launchId], parseWorkerStatus),
+    async workerEvents(projectPath, runId, request) {
+      if (!isRunId(runId)) {
+        return fail('INVALID_RUN_ID', 'A run id looks like worker-2026-01-01T00-00-00-000Z-0a1b2c3d.');
+      }
+      const args = ['worker', 'events', '--run', runId, '--after', String(request.after), ...(request.limit === undefined ? [] : ['--limit', String(request.limit)])];
+      return eventsOf(await run(projectPath, args));
+    },
   };
 }

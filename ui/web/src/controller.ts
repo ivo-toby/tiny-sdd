@@ -2,6 +2,7 @@ import * as api from './api.js';
 import type { Failure } from './api.js';
 import { coalesced } from './coalesce.js';
 import { openStream, type Stream } from './events.js';
+import { enterRun, leaveRun } from './run-controller.js';
 import { parseRoute, type Route } from './routes.js';
 import { detailKey, notify, state } from './store.js';
 
@@ -13,6 +14,7 @@ let streamProject: string | undefined;
 let listTimer: number | undefined;
 
 function authLost(): void {
+  leaveRun();
   stopStream();
   state.authed = false;
   state.connection = 'idle';
@@ -61,7 +63,7 @@ async function loadList(withSnapshots: boolean): Promise<void> {
 
 async function loadProject(): Promise<void> {
   const { route } = state;
-  if (route.name !== 'project' && route.name !== 'task') {
+  if (route.name !== 'project' && route.name !== 'task' && route.name !== 'run') {
     return;
   }
   const reply = await api.getSnapshot(route.projectId);
@@ -81,7 +83,7 @@ async function loadProject(): Promise<void> {
 }
 
 function isOpen(projectId: string): boolean {
-  return (state.route.name === 'project' || state.route.name === 'task') && state.route.projectId === projectId;
+  return (state.route.name === 'project' || state.route.name === 'task' || state.route.name === 'run') && state.route.projectId === projectId;
 }
 
 async function loadDetail(projectId: string, taskId: string): Promise<void> {
@@ -126,13 +128,18 @@ function followProject(projectId: string): void {
   });
 }
 
-function enterProject(route: Extract<Route, { name: 'project' | 'task' }>): void {
+function enterProject(route: Extract<Route, { name: 'project' | 'task' | 'run' }>): void {
   const sameProject = state.snapshot?.id === route.projectId;
   if (!sameProject) {
     state.snapshot = null;
     state.snapshotError = null;
   }
   const key = route.name === 'task' ? detailKey(route.projectId, route.taskId) : null;
+  if (route.name === 'run') {
+    enterRun(route.projectId, route.runId, { authLost });
+  } else {
+    leaveRun();
+  }
   if (state.detailFor !== key) {
     state.detail = null;
     state.detailError = null;
@@ -153,9 +160,10 @@ export function applyRoute(route: Route): void {
   }
   void loadList(route.name === 'projects');
   listTimer = window.setInterval(() => void loadList(state.route.name === 'projects'), LIST_REFRESH_MS);
-  if (route.name === 'project' || route.name === 'task') {
+  if (route.name === 'project' || route.name === 'task' || route.name === 'run') {
     enterProject(route);
   } else {
+    leaveRun();
     stopStream();
     state.connection = 'idle';
   }
@@ -180,6 +188,7 @@ export async function signIn(key: string): Promise<Failure | null> {
 
 export async function signOut(): Promise<void> {
   await api.logout();
+  leaveRun();
   stopStream();
   state.authed = false;
   state.projects = null;

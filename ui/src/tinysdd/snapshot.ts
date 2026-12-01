@@ -143,7 +143,7 @@ class ProjectStateImpl implements ProjectState {
       void this.refreshTasks().then(this.refreshUsage);
     } else if (event.type === 'usage-changed' || event.type === 'run-finished') {
       void this.refreshUsage();
-    } else if (event.type === 'launch-changed') {
+    } else if (event.type === 'launch-changed' || event.type === 'run-started') {
       void this.refreshLaunches();
     }
   }

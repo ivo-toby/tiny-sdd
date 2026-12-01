@@ -4,17 +4,19 @@ import type { State } from '../store.js';
 import { loginView, type SignIn } from './login.js';
 import { createProjectsView } from './projects.js';
 import { createProjectView } from './project-view.js';
+import { createRunView } from './run-view.js';
 import { createTopbar, type TopbarActions } from './topbar.js';
 
 export interface AppActions extends TopbarActions {
   readonly signIn: SignIn;
+  readonly reconnectRun: () => void;
 }
 
 export interface App {
   update(state: State): void;
 }
 
-type ViewName = 'loading' | 'login' | 'projects' | 'project' | 'not-found';
+type ViewName = 'loading' | 'login' | 'projects' | 'project' | 'run' | 'not-found';
 
 function notFound(): HTMLElement {
   return el('section', { class: 'page-section' }, el('h1', {}, 'Not found'), el('p', { class: 'muted' }, 'This address is not a page of tiny-sdd-ui. ', el('a', { href: '/' }, 'Go to the project list'), '.'));
@@ -45,8 +47,9 @@ export function mountApp(root: HTMLElement, actions: AppActions): App {
   const main = el('main', { id: 'main', class: 'main-area', tabindex: '-1' });
   const projects = createProjectsView();
   const project = createProjectView();
+  const run = createRunView({ reconnect: actions.reconnectRun });
   const login = loginView(actions.signIn);
-  const views: Readonly<Record<ViewName, HTMLElement>> = { loading: el('p', { class: 'muted pad' }, 'Loading…'), login, projects: projects.root, project: project.root, 'not-found': notFound() };
+  const views: Readonly<Record<ViewName, HTMLElement>> = { loading: el('p', { class: 'muted pad' }, 'Loading…'), login, projects: projects.root, project: project.root, run: run.root, 'not-found': notFound() };
   let shown: ViewName | undefined;
   root.append(el('a', { class: 'skip-link', href: '#main' }, 'Skip to content'), topbar.root, banner, main);
   return {
@@ -60,6 +63,7 @@ export function mountApp(root: HTMLElement, actions: AppActions): App {
       banner.replaceChildren(...bannerNodes(state));
       projects.update(state);
       project.update(state);
+      run.update(state);
     },
   };
 }

@@ -20,6 +20,7 @@ export interface ServerOptions {
   /** Folder of the built page, `ui/dist/web`. */
   readonly staticRoot: string;
   readonly heartbeatMs?: number;
+  readonly runPoll?: ApiServices['runPoll'];
   readonly auth?: AuthService;
   /** Gets the error behind a 500; the message never holds request headers. */
   readonly onError?: (message: string) => void;
@@ -52,10 +53,13 @@ class App {
 
   constructor(private readonly options: ServerOptions) {
     this.auth = options.auth ?? createAuthService({ accessKey: options.accessKey, trustProxy: options.trustProxy });
-    const services: ApiServices =
-      options.heartbeatMs === undefined
-        ? { auth: this.auth, hub: options.hub }
-        : { auth: this.auth, hub: options.hub, heartbeatMs: options.heartbeatMs };
+    const services: ApiServices = {
+      auth: this.auth,
+      hub: options.hub,
+      binaryPath: options.tinysdd.path,
+      ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
+      ...(options.runPoll === undefined ? {} : { runPoll: options.runPoll }),
+    };
     this.routes = createRoutes(services);
     this.policy = { host: options.host, allowedHosts: options.allowedHosts };
   }

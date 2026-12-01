@@ -1,4 +1,5 @@
 import { applyRoute, navigate, signIn, signOut, start } from './controller.js';
+import { reconnectRun } from './run-controller.js';
 import { parseRoute } from './routes.js';
 import { mountApp } from './render/app.js';
 import { notify, state, subscribe } from './store.js';
@@ -22,6 +23,7 @@ function boot(): void {
   const app = mountApp(root, {
     navigate,
     signIn,
+    reconnectRun,
     signOut: () => void signOut(),
     toggleTheme: () => {
       toggleTheme();

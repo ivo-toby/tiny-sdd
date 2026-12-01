@@ -18,7 +18,7 @@ export interface Topbar {
 const CONNECTION_TEXT = { idle: '', live: 'live', reconnecting: 'reconnecting', offline: 'offline' } as const;
 
 function openProjectId(state: State): string {
-  return state.route.name === 'project' || state.route.name === 'task' ? state.route.projectId : '';
+  return state.route.name === 'project' || state.route.name === 'task' || state.route.name === 'run' ? state.route.projectId : '';
 }
 
 function fillSwitcher(select: HTMLSelectElement, state: State): void {

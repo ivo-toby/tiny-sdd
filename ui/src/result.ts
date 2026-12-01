@@ -42,6 +42,10 @@ export type ErrorCode =
   | 'TASK_NOT_FOUND'
   | 'FILE_OUTSIDE_PROJECT'
   | 'FILE_NOT_FOUND'
+  | 'INVALID_RUN_ID'
+  | 'INVALID_QUERY'
+  | 'RUN_NOT_FOUND'
+  | 'RUN_OUTPUT_MISSING'
   | 'INTERNAL_ERROR';
 
 /** The CLI's own `{ ok: false, error }`, kept as printed. */
@@ -49,6 +53,8 @@ export interface CliError {
   readonly code: string;
   readonly message: string;
   readonly details?: unknown;
+  /** The envelope's own `data`, which a failed worker outcome prints beside the error. */
+  readonly data?: unknown;
 }
 
 export interface Failure {

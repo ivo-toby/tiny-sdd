@@ -99,6 +99,20 @@ export function stageSummary(rows: readonly TaskRow[]): StageCount[] {
   return STAGES.map((stage) => ({ ...stage, count: rows.filter((row) => row.pill.tone === stage.tone).length })).filter((stage) => stage.count > 0);
 }
 
+/** The pill of a worker outcome; a missing outcome is a run that ended without one. */
+export function outcomePill(outcome: string | null): Pill {
+  switch (outcome) {
+    case 'completed':
+      return { tone: 'ready', label: 'completed' };
+    case 'stopped':
+      return { tone: 'muted', label: 'stopped' };
+    case null:
+      return { tone: 'muted', label: 'finished' };
+    default:
+      return { tone: 'blocked', label: outcome };
+  }
+}
+
 /** The pill of a launch (a run row): working, finished with its outcome, or failed. */
 export function launchPill(launch: Launch): Pill {
   if (launch.state !== 'finished' && launch.state !== 'interrupted') {
@@ -110,14 +124,5 @@ export function launchPill(launch: Launch): Pill {
   if (launch.errorCode !== null) {
     return { tone: 'blocked', label: 'launch failed' };
   }
-  switch (launch.outcome) {
-    case 'completed':
-      return { tone: 'ready', label: 'completed' };
-    case 'stopped':
-      return { tone: 'muted', label: 'stopped' };
-    case null:
-      return { tone: 'muted', label: 'finished' };
-    default:
-      return { tone: 'blocked', label: launch.outcome };
-  }
+  return outcomePill(launch.outcome);
 }

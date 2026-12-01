@@ -4,6 +4,12 @@ import type { NextAction, Task, UsageTotals } from '../api/contract.js';
 // The shapes the page also reads live in the API contract; this file re-exports them.
 export type {
   FeatureAcceptance,
+  RunCompleteData,
+  RunEvent,
+  RunEventsPage,
+  RunInfoData,
+  RunLimits,
+  RunProblemData,
   Launch,
   LaunchState,
   NextAction,

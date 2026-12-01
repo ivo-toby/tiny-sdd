@@ -1,3 +1,4 @@
+import { isRunEventsPage, isRunInfo } from './run-events.js';
 import type {
   Envelope,
   ErrorBody,
@@ -5,6 +6,8 @@ import type {
   ProjectSnapshotData,
   SessionData,
   TaskDetailData,
+  RunEventsPage,
+  RunInfoData,
 } from '../../src/api/contract.js';
 
 export interface Failure extends ErrorBody {
@@ -128,4 +131,21 @@ export async function getTask(projectId: string, taskId: string): Promise<Reply<
 
 export function eventsUrl(projectId: string): string {
   return `${projectUrl(projectId)}/events`;
+}
+
+function runUrl(projectId: string, runId: string): string {
+  return `${projectUrl(projectId)}/runs/${encodeURIComponent(runId)}`;
+}
+
+export async function getRunInfo(projectId: string, runId: string): Promise<Reply<RunInfoData>> {
+  return narrow(await call(runUrl(projectId, runId), GET), isRunInfo, 'the run');
+}
+
+export async function getRunEvents(projectId: string, runId: string, after: number, limit: number): Promise<Reply<RunEventsPage>> {
+  return narrow(await call(`${runUrl(projectId, runId)}/events?after=${String(after)}&limit=${String(limit)}`, GET), isRunEventsPage, 'the run events');
+}
+
+/** The stream of a run; `lastIndex` is the index of the last event the page has. */
+export function runStreamUrl(projectId: string, runId: string, lastIndex: number): string {
+  return `${runUrl(projectId, runId)}/stream${lastIndex > 0 ? `?lastEventId=${String(lastIndex)}` : ''}`;
 }

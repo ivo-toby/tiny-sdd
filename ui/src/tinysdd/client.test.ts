@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { makeTempDir } from '../testing.js';
 import { createTinysddClient } from './client.js';
 import type { Failure, Result } from '../result.js';
-import { createStub, fixtureData, type Stub } from './stub-binary.js';
+import { finishRun, readStep, startRun, thinkingStep } from './run-fixtures.js';
+import { createStub, fixtureData, makeFixtureProject, REAL_CLI, type Stub } from './stub-binary.js';
 
 const PROJECT = '/projects/demo';
-const REAL_CLI = fileURLToPath(new URL('../../../bin/tinysdd.mjs', import.meta.url));
 
 function failureOf<T>(result: Result<T>): Failure {
   if (result.ok) {
@@ -208,5 +207,75 @@ describe('client against the real CLI', () => {
     assert.equal(phases.feature, 'feat');
     const report = valueOf(await client.usageReport(project, 'feat'));
     assert.equal(report.accepted, false);
+  });
+});
+
+describe('worker events', () => {
+  const RUN = 'worker-2026-12-01T10-00-05-000Z-abcd1234';
+
+  function projectWithRun(finish: string | null): string {
+    const project = makeFixtureProject();
+    startRun(project, RUN, { events: [...readStep('src/a.ts'), ...thinkingStep('plan', 'Editing now.')] });
+    if (finish !== null) {
+      finishRun(project, RUN, finish);
+    }
+    return project;
+  }
+
+  function passthrough(): Stub {
+    const stub = createStub();
+    stub.set({ passthrough: { 'worker events': REAL_CLI } });
+    return stub;
+  }
+
+  it('reads a page of events with its cursor from the real CLI', async () => {
+    const stub = passthrough();
+    const client = clientFor(stub.path);
+    const page = valueOf(await client.workerEvents(projectWithRun(null), RUN, { after: 0 }));
+    assert.deepEqual(page.events.map((event) => [event.index, event.kind]), [[1, 'tool_call'], [2, 'tool_result'], [3, 'reasoning'], [4, 'assistant_text'], [5, 'usage']]);
+    assert.deepEqual([page.runner, page.nextCursor, page.hasMore, page.complete, page.outcome], ['pi', 5, false, false, null]);
+    const next = valueOf(await client.workerEvents(projectWithRun(null), RUN, { after: 3, limit: 1 }));
+    assert.deepEqual([next.events.map((event) => event.index), next.hasMore], [[4], true]);
+    assert.deepEqual(stub.calls().at(-1)?.slice(3), ['worker', 'events', '--run', RUN, '--after', '3', '--limit', '1']);
+  });
+
+  it('still returns the events of a run that ended with tool_limit, which the CLI prints as WORKER_FAILED', async () => {
+    const client = clientFor(passthrough().path);
+    const page = valueOf(await client.workerEvents(projectWithRun('tool_limit'), RUN, { after: 0 }));
+    assert.deepEqual([page.complete, page.outcome, page.events.at(-1)?.kind], [true, 'tool_limit', 'outcome']);
+  });
+
+  it('keeps RUN_NOT_FOUND and RUN_OUTPUT_MISSING as codes of their own', async () => {
+    const client = clientFor(passthrough().path);
+    const project = projectWithRun(null);
+    assert.equal(failureOf(await client.workerEvents(project, 'worker-2026-12-01T10-00-05-000Z-00000000', { after: 0 })).code, 'RUN_NOT_FOUND');
+    unlinkSync(join(project, '.tinysdd', 'runs', RUN, 'stdout.jsonl'));
+    assert.equal(failureOf(await client.workerEvents(project, RUN, { after: 0 })).code, 'RUN_OUTPUT_MISSING');
+  });
+
+  it('refuses a run id of another shape without calling the CLI', async () => {
+    const stub = passthrough();
+    const client = clientFor(stub.path);
+    for (const id of ['', '../x', 'launch-1', 'worker-a/b', 'worker-a b', 'worker-']) {
+      assert.equal(failureOf(await client.workerEvents(PROJECT, id, { after: 0 })).code, 'INVALID_RUN_ID', id);
+    }
+    assert.deepEqual(stub.calls(), []);
+  });
+
+  it('reports an event list it cannot read as invalid output', async () => {
+    const stub = createStub();
+    const bad = join(stub.directory, 'events-bad.json');
+    writeFileSync(bad, JSON.stringify({ ok: true, data: { runId: RUN, runner: 'pi', events: [{ kind: 'tool_call' }], nextCursor: 0, hasMore: false, complete: false, outcome: null } }));
+    stub.set({ replay: { 'worker events': bad } });
+    assert.equal(failureOf(await clientFor(stub.path).workerEvents(PROJECT, RUN, { after: 0 })).code, 'TINYSDD_INVALID_OUTPUT');
+  });
+
+  it('lists a kind it does not know as other, with the kind as its type', async () => {
+    const stub = createStub();
+    const file = join(stub.directory, 'events-new.json');
+    writeFileSync(file, JSON.stringify({ ok: true, data: { runId: RUN, runner: 'pi', events: [{ index: 1, time: null, kind: 'brand_new' }], nextCursor: 1, hasMore: false, complete: false, outcome: null } }));
+    stub.set({ replay: { 'worker events': file } });
+    const page = valueOf(await clientFor(stub.path).workerEvents(PROJECT, RUN, { after: 0 }));
+    assert.deepEqual(page.events, [{ index: 1, time: null, kind: 'other', type: 'brand_new' }]);
   });
 });

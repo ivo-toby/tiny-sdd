@@ -26,7 +26,7 @@ function describeProject(project: HubProject): ProjectSummary {
 }
 
 /** The project when it exists and is readable; otherwise the error is already sent. */
-function availableProject(hub: ProjectHub, id: string | undefined, response: ServerResponse): Available | undefined {
+export function availableProject(hub: ProjectHub, id: string | undefined, response: ServerResponse): Available | undefined {
   const project = id === undefined ? undefined : hub.get(id);
   if (project === undefined) {
     sendError(response, 'PROJECT_NOT_FOUND', 'No registered project has that id.');
