@@ -1,10 +1,10 @@
 import type { ProjectSnapshotData, ProjectSummary } from '../../../src/api/contract.js';
 import { commandBlock, el, mono, muted } from '../dom.js';
 import { formatClock } from '../format.js';
-import { ADD_PROJECT_COMMAND, unavailableFix } from '../hints.js';
+import { ADD_PROJECT_COMMAND, isRepairable, unavailableFix } from '../hints.js';
 import { isActive } from '../model.js';
 import { Region } from '../region.js';
-import { projectPath } from '../routes.js';
+import { ADD_PATH, projectPath, repairPath } from '../routes.js';
 import type { State } from '../store.js';
 import { turnItems, yourTurnCount } from '../turn.js';
 
@@ -61,7 +61,13 @@ function unavailableRows(project: ProjectSummary): HTMLTableRowElement[] {
       el('td', { class: 'c-name' }, el('span', { class: 'strong' }, project.name)),
       el('td', { class: 'c-path' }, el('span', { class: 'scroll-inline' }, mono(project.path, 'muted'))),
       el('td', { class: 'c-avail', 'data-label': 'State' }, el('span', { class: 'pill pill-blocked' }, 'unavailable')),
-      el('td', { class: 'c-fix', colspan: '3' }, reason === undefined ? null : el('p', { class: 'reason' }, reason.message, ' ', mono(reason.code, 'muted')), fix === null ? null : commandBlock(fix, `fix ${project.name}`)),
+      el(
+        'td',
+        { class: 'c-fix', colspan: '3' },
+        reason === undefined ? null : el('p', { class: 'reason' }, reason.message, ' ', mono(reason.code, 'muted')),
+        reason !== undefined && isRepairable(reason.code) && el('p', {}, el('a', { class: 'button small', href: repairPath(project.id) }, `Repair ${project.name}`)),
+        fix === null ? null : commandBlock(fix, `fix ${project.name}`),
+      ),
     ),
   ];
 }
@@ -77,12 +83,17 @@ function table(state: State, projects: readonly ProjectSummary[]): HTMLElement {
   );
 }
 
+function addLink(): HTMLElement {
+  return el('a', { class: 'button primary', href: ADD_PATH }, 'Add project');
+}
+
 function empty(): HTMLElement {
   return el(
     'div',
     { class: 'panel empty' },
     el('p', {}, 'No project is registered yet.'),
-    el('p', { class: 'muted' }, 'Register a project folder with:'),
+    el('p', {}, addLink()),
+    el('p', { class: 'muted' }, 'Or register a project folder with:'),
     commandBlock(ADD_PROJECT_COMMAND, 'register a project'),
   );
 }
@@ -97,7 +108,7 @@ function body(state: State): Node[] {
 
 export function createProjectsView(): ProjectsView {
   const content = new Region(el('div', { class: 'projects-body' }));
-  const root = el('section', { class: 'page-section' }, el('h1', {}, 'Projects'), content.root);
+  const root = el('section', { class: 'page-section' }, el('div', { class: 'page-head' }, el('h1', {}, 'Projects'), addLink()), content.root);
   return {
     root,
     update(state) {

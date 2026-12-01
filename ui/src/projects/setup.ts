@@ -4,7 +4,7 @@ import type { SetupInitData, SetupInspection, SetupOptionsData, SetupRegisterDat
 import { errnoCode, fail, isRecord, ok, type Result } from '../result.js';
 import type { InitWorker, TinysddClient } from '../tinysdd/client.js';
 import { gitInit, makeDirectory } from './create.js';
-import { addProject, findRegisteredProject, loadRegistry } from './registry.js';
+import { addProject, findRegisteredProject, loadRegistry, type ProjectRef } from './registry.js';
 import { checkInsideRoots } from './roots.js';
 import { checkConfig, checkGit, checkInitialised, TINYSDD_CONFIG } from './validate.js';
 
@@ -91,13 +91,19 @@ async function inspectReal(context: SetupContext, path: string): Promise<Result<
     return found(path, 'not_a_directory', `${path} is not a folder (or a part of the path is a file). Pick the project folder.`);
   }
   const registered = findRegisteredProject(context.dataDir, path);
+  const contents = await inspectContents(path, context.binaryPath);
   if (!registered.ok) {
     return registered;
   }
-  if (registered.value !== undefined) {
-    return found(path, 'registered', `${path} is already registered as "${registered.value.name}".`, { projectId: registered.value.id });
+  return contents.ok && registered.value !== undefined ? ok(withRegistration(contents.value, registered.value)) : contents;
+}
+
+/** A registered folder that is fine is `registered`; one that is not keeps its own state, so the page can repair it. */
+function withRegistration(inspection: SetupInspection, project: ProjectRef): SetupInspection {
+  if (inspection.state === 'ready') {
+    return { ...inspection, state: 'registered', message: `${inspection.path} is already registered as "${project.name}".`, projectId: project.id };
   }
-  return inspectContents(path, context.binaryPath);
+  return { ...inspection, projectId: project.id };
 }
 
 /** What a path is, without changing anything. A path outside the roots is a state, not an error. */

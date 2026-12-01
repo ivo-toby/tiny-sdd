@@ -18,3 +18,10 @@ export function unavailableFix(code: string, projectId: string, path: string): s
 }
 
 export const ADD_PROJECT_COMMAND = 'tiny-sdd-ui project add PATH';
+
+/** Reasons the page can repair itself: it can run git init, init, and check again. */
+const REPAIRABLE = new Set(['PROJECT_NOT_A_GIT_REPO', 'PROJECT_NOT_INITIALISED', 'PROJECT_CONFIG_INVALID']);
+
+export function isRepairable(code: string): boolean {
+  return REPAIRABLE.has(code);
+}

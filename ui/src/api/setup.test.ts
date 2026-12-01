@@ -75,6 +75,12 @@ describe('setup endpoints', () => {
     assert.equal(registered['projectId'], 'alpha');
   });
 
+  it('keeps the real state of a registered project that needs repair, with its id', async () => {
+    const broken = dataOf(await post(h, 'inspect', { path: h.projectPath('bare') }));
+    assert.equal(broken['state'], 'not_initialised');
+    assert.equal(broken['projectId'], 'bare');
+  });
+
   it('reports a config the CLI refuses with the CLI code, and a path outside the roots as a state', async () => {
     const broken = makeProjectDir(area, 'broken');
     h.stub.set({ mode: 'error', errorCode: 'CONFIG_MALFORMED' });

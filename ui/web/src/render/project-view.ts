@@ -1,5 +1,6 @@
 import { commandBlock, el, mono } from '../dom.js';
-import { unavailableFix } from '../hints.js';
+import { isRepairable, unavailableFix } from '../hints.js';
+import { repairPath } from '../routes.js';
 import { Region } from '../region.js';
 import type { State } from '../store.js';
 import { createTaskPanel } from './task-panel.js';
@@ -14,6 +15,10 @@ function titled(id: string, title: string, region: Region, attrs: Record<string,
   return el('section', { class: 'block', 'aria-labelledby': id, ...attrs }, el('h2', { id, class: 'block-title' }, title), region.root);
 }
 
+function repairLink(code: string, projectId: string): Node | null {
+  return isRepairable(code) ? el('p', {}, el('a', { class: 'button small', href: repairPath(projectId) }, 'Repair this project')) : null;
+}
+
 function problemNodes(state: State, projectId: string): Node[] {
   const error = state.snapshotError;
   if (error === null) {
@@ -21,7 +26,15 @@ function problemNodes(state: State, projectId: string): Node[] {
   }
   const reason = state.projects?.find((project) => project.id === projectId)?.reason;
   const fix = reason === undefined ? null : unavailableFix(reason.code, projectId, state.projects?.find((project) => project.id === projectId)?.path ?? '');
-  return [el('div', { class: 'panel' }, el('p', { class: 'file-error' }, `${error.message} `, mono(error.code, 'muted')), fix === null ? null : commandBlock(fix, 'fix the project'))];
+  return [
+    el(
+      'div',
+      { class: 'panel' },
+      el('p', { class: 'file-error' }, `${error.message} `, mono(error.code, 'muted')),
+      reason !== undefined && repairLink(reason.code, projectId),
+      fix === null ? null : commandBlock(fix, 'fix the project'),
+    ),
+  ];
 }
 
 export function createProjectView(): ProjectView {

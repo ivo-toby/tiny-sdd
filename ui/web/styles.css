@@ -1262,3 +1262,125 @@ code,
     font-size: 13px;
   }
 }
+
+/* Add and repair a project */
+
+a.button {
+  display: inline-block;
+  text-decoration: none;
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+
+.page-head > h1 {
+  margin-bottom: 0;
+}
+
+.setup {
+  display: grid;
+  gap: 16px;
+  max-width: 640px;
+  margin-top: 16px;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.step.is-done {
+  color: var(--ok);
+}
+
+.step.is-current {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.setup-body {
+  display: grid;
+  gap: 12px;
+}
+
+.setup-form,
+.setup-fields {
+  display: grid;
+  gap: 8px;
+}
+
+.setup-field {
+  display: grid;
+  gap: 4px;
+}
+
+.setup input[type="text"],
+.setup select {
+  font: inherit;
+  width: 100%;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 8px;
+}
+
+.setup-form .button.primary,
+.setup-body > .button.primary {
+  justify-self: start;
+}
+
+.setup-path {
+  overflow-wrap: anywhere;
+}
+
+.setup-worker {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.setup-worker legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.setup .check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.found {
+  padding: 8px 12px;
+  border-left: 4px solid var(--line);
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+
+.found p {
+  margin: 4px 0;
+}
+
+.found-ok {
+  border-left-color: var(--ok);
+}
+
+.found-bad {
+  border-left-color: var(--bad);
+}

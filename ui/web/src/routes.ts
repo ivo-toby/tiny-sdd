@@ -1,10 +1,10 @@
-const TASK_PARTS = 4;
-
 export type Route =
   | { readonly name: 'projects' }
   | { readonly name: 'project'; readonly projectId: string }
   | { readonly name: 'task'; readonly projectId: string; readonly taskId: string }
   | { readonly name: 'run'; readonly projectId: string; readonly runId: string }
+  | { readonly name: 'add' }
+  | { readonly name: 'repair'; readonly projectId: string }
   | { readonly name: 'not-found' };
 
 function decode(segment: string): string | undefined {
@@ -15,30 +15,48 @@ function decode(segment: string): string | undefined {
   }
 }
 
-/** `/`, `/p/:projectId`, `/p/:projectId/t/:taskId`, `/p/:projectId/r/:runId`. */
-export function parseRoute(pathname: string): Route {
-  const parts = pathname.split('/').filter((part) => part !== '').map(decode);
-  const [first, projectId, marker, taskId, ...rest] = parts;
-  if (parts.length === 0) {
-    return { name: 'projects' };
-  }
-  if (first !== 'p' || projectId === undefined || rest.length > 0) {
-    return { name: 'not-found' };
-  }
-  if (parts.length === 2) {
+const PROJECT_PARTS = 2;
+const REPAIR_PARTS = 3;
+const NOT_FOUND: Route = { name: 'not-found' };
+
+function parseProjectRoute(projectId: string, rest: readonly (string | undefined)[]): Route {
+  const [marker, taskId, ...extra] = rest;
+  if (rest.length === 0) {
     return { name: 'project', projectId };
   }
-  if (taskId === undefined || parts.length !== TASK_PARTS) {
-    return { name: 'not-found' };
+  if (rest.length === REPAIR_PARTS - PROJECT_PARTS && marker === 'repair') {
+    return { name: 'repair', projectId };
+  }
+  if (taskId === undefined || extra.length > 0) {
+    return NOT_FOUND;
   }
   if (marker === 't') {
     return { name: 'task', projectId, taskId };
   }
-  return marker === 'r' ? { name: 'run', projectId, runId: taskId } : { name: 'not-found' };
+  return marker === 'r' ? { name: 'run', projectId, runId: taskId } : NOT_FOUND;
+}
+
+/** `/`, `/add`, `/p/:projectId`, `/p/:projectId/repair`, `/p/:projectId/t/:taskId`, `/p/:projectId/r/:runId`. */
+export function parseRoute(pathname: string): Route {
+  const parts = pathname.split('/').filter((part) => part !== '').map(decode);
+  const [first, projectId, ...rest] = parts;
+  if (parts.length === 0) {
+    return { name: 'projects' };
+  }
+  if (first === 'add') {
+    return parts.length === 1 ? { name: 'add' } : NOT_FOUND;
+  }
+  return first === 'p' && projectId !== undefined ? parseProjectRoute(projectId, rest) : NOT_FOUND;
 }
 
 export function projectPath(projectId: string): string {
   return `/p/${encodeURIComponent(projectId)}`;
+}
+
+export const ADD_PATH = '/add';
+
+export function repairPath(projectId: string): string {
+  return `${projectPath(projectId)}/repair`;
 }
 
 export function taskPath(projectId: string, taskId: string): string {

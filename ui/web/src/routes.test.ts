@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { unavailableFix } from './hints.js';
-import { parseRoute, projectPath, runPath, taskPath } from './routes.js';
+import { ADD_PATH, parseRoute, projectPath, repairPath, runPath, taskPath } from './routes.js';
 
 describe('parseRoute', () => {
   it('knows the views', () => {
     assert.deepEqual(parseRoute('/'), { name: 'projects' });
     assert.deepEqual(parseRoute('/p/alpha'), { name: 'project', projectId: 'alpha' });
+    assert.deepEqual(parseRoute('/add'), { name: 'add' });
+    assert.deepEqual(parseRoute('/add/'), { name: 'add' });
+    assert.deepEqual(parseRoute('/p/alpha/repair'), { name: 'repair', projectId: 'alpha' });
     assert.deepEqual(parseRoute('/p/alpha/t/T-003'), { name: 'task', projectId: 'alpha', taskId: 'T-003' });
     assert.deepEqual(parseRoute('/p/alpha/t/T-003/'), { name: 'task', projectId: 'alpha', taskId: 'T-003' });
     assert.deepEqual(parseRoute('/p/alpha/r/worker-2026-12-01T10-00-05-000Z-abcd1234'), { name: 'run', projectId: 'alpha', runId: 'worker-2026-12-01T10-00-05-000Z-abcd1234' });
@@ -14,7 +17,7 @@ describe('parseRoute', () => {
 
   it('decodes ids and refuses anything else', () => {
     assert.deepEqual(parseRoute('/p/my%20proj/t/a%2Fb'), { name: 'task', projectId: 'my proj', taskId: 'a/b' });
-    for (const path of ['/x', '/p', '/p/a/t', '/p/a/x/b', '/p/a/t/b/c', '/p/a/r', '/p/a/r/b/c', '/p/%E0%A4%A']) {
+    for (const path of ['/x', '/p', '/p/a/t', '/p/a/x/b', '/p/a/t/b/c', '/p/a/r', '/p/a/r/b/c', '/p/%E0%A4%A', '/add/x', '/p/a/repair/x']) {
       assert.deepEqual(parseRoute(path), { name: 'not-found' }, path);
     }
   });
@@ -22,6 +25,8 @@ describe('parseRoute', () => {
   it('builds paths that parse back', () => {
     assert.equal(projectPath('a b'), '/p/a%20b');
     assert.deepEqual(parseRoute(taskPath('a b', 'x/y')), { name: 'task', projectId: 'a b', taskId: 'x/y' });
+    assert.deepEqual(parseRoute(repairPath('a b')), { name: 'repair', projectId: 'a b' });
+    assert.deepEqual(parseRoute(ADD_PATH), { name: 'add' });
     assert.deepEqual(parseRoute(runPath('a b', 'worker-1')), { name: 'run', projectId: 'a b', runId: 'worker-1' });
   });
 });

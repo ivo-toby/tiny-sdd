@@ -8,6 +8,10 @@ import type {
   TaskDetailData,
   RunEventsPage,
   RunInfoData,
+  SetupInitData,
+  SetupInspection,
+  SetupOptionsData,
+  SetupRegisterData,
 } from '../../src/api/contract.js';
 
 export interface Failure extends ErrorBody {
@@ -48,12 +52,30 @@ function isSnapshot(value: unknown): value is ProjectSnapshotData {
   return hasKeys(value, ['id', 'tasks', 'launches', 'usage', 'features', 'refreshedAt', 'lastError', 'eventId']) && Array.isArray(value['tasks']) && Array.isArray(value['launches']);
 }
 
+const INSPECTION_KEYS = ['path', 'state', 'message', 'code', 'projectId', 'suggestedName'];
+
+function isInspection(value: unknown): value is SetupInspection {
+  return hasKeys(value, INSPECTION_KEYS) && typeof value['path'] === 'string' && typeof value['state'] === 'string' && typeof value['message'] === 'string';
+}
+
+function isSetupOptions(value: unknown): value is SetupOptionsData {
+  return hasKeys(value, ['profiles', 'warnings']) && Array.isArray(value['profiles']) && Array.isArray(value['warnings']);
+}
+
+function isSetupInit(value: unknown): value is SetupInitData {
+  return hasKeys(value, ['configCreated', 'profile', 'inspection']) && isInspection(value['inspection']);
+}
+
+function isSetupRegister(value: unknown): value is SetupRegisterData {
+  return hasKeys(value, ['project']) && hasKeys(value['project'], ['id', 'name', 'path']);
+}
+
 function isTaskDetail(value: unknown): value is TaskDetailData {
   return hasKeys(value, ['task', 'files']) && isRecord(value['task']);
 }
 
-function failure(code: string, message: string, retryAfter: number | null = null): Reply<never> {
-  return { ok: false, error: { code, message, retryAfter } };
+function failure(code: string, message: string, retryAfter: number | null = null, cli?: ErrorBody['cli']): Reply<never> {
+  return { ok: false, error: { code, message, retryAfter, ...(cli === undefined ? {} : { cli }) } };
 }
 
 function retryAfterOf(response: Response): number | null {
@@ -84,7 +106,7 @@ async function call(path: string, init: RequestInit): Promise<Reply<unknown>> {
   if (body.ok) {
     return { ok: true, data: body.data };
   }
-  return failure(body.error.code, body.error.message, retryAfterOf(response));
+  return failure(body.error.code, body.error.message, retryAfterOf(response), body.error.cli);
 }
 
 function narrow<T>(reply: Reply<unknown>, accept: (value: unknown) => value is T, what: string): Reply<T> {
@@ -148,4 +170,33 @@ export async function getRunEvents(projectId: string, runId: string, after: numb
 /** The stream of a run; `lastIndex` is the index of the last event the page has. */
 export function runStreamUrl(projectId: string, runId: string, lastIndex: number): string {
   return `${runUrl(projectId, runId)}/stream${lastIndex > 0 ? `?lastEventId=${String(lastIndex)}` : ''}`;
+}
+
+export interface InitWorkerChoice {
+  readonly name: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly profile: string;
+}
+
+/** What the folder is; changes nothing. */
+export async function setupInspect(path: string): Promise<Reply<SetupInspection>> {
+  return narrow(await call('/api/setup/inspect', post({ path })), isInspection, 'the folder state');
+}
+
+export async function setupOptions(path: string): Promise<Reply<SetupOptionsData>> {
+  return narrow(await call('/api/setup/options', post({ path })), isSetupOptions, 'the model profiles');
+}
+
+/** Makes the folder and/or runs `git init`, each only when asked. */
+export async function setupCreate(path: string, what: { readonly createDirectory?: boolean; readonly gitInit?: boolean }): Promise<Reply<SetupInspection>> {
+  return narrow(await call('/api/setup/create', post({ path, ...what })), isInspection, 'the folder state');
+}
+
+export async function setupInit(path: string, worker: InitWorkerChoice | null): Promise<Reply<SetupInitData>> {
+  return narrow(await call('/api/setup/init', post({ path, ...(worker === null ? {} : { worker }) })), isSetupInit, 'the init result');
+}
+
+export async function setupRegister(path: string, name: string): Promise<Reply<SetupRegisterData>> {
+  return narrow(await call('/api/setup/register', post({ path, name })), isSetupRegister, 'the registered project');
 }
