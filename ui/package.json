@@ -1,0 +1,29 @@
+{
+  "name": "tiny-sdd-ui",
+  "version": "0.17.3",
+  "description": "Local daemon for the TinySDD operator UI",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "bin": {
+    "tiny-sdd-ui": "dist/bin.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint --max-warnings 0 .",
+    "test": "npm run build && node --test \"dist/**/*.test.js\"",
+    "gate": "npm run typecheck && npm run lint && npm run build && npm run test"
+  },
+  "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.7",
+    "eslint": "^10.16.0",
+    "eslint-plugin-sonarjs": "^4.2.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

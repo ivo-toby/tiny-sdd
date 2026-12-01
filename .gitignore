@@ -12,6 +12,8 @@ experiments/runs/
 .tinysdd/
 
 node_modules/
+ui/dist/
+ui/node_modules/
 .env
 .env.*
 !.env.example
