@@ -221,10 +221,12 @@ export async function sendMessage(text: string): Promise<boolean> {
   open.sending = true;
   open.actionError = null;
   notify();
+  const seqBefore = open.seq;
   const reply = await conversationApi.postMessage(projectId, conversationId, text);
   open.sending = false;
   if (reply.ok) {
-    open.working = true;
+    // Frames that arrived before this reply already say whether the turn runs (a short turn can settle first).
+    open.working = open.seq === seqBefore ? true : open.working;
     nameAfterFirstMessage(text);
   } else if (!lost(reply.error)) {
     open.actionError = reply.error;
