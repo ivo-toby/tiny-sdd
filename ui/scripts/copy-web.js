@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 
-const FILES = ['index.html', 'styles.css'];
+const FILES = ['index.html', 'styles.css', 'reading.css'];
 const source = fileURLToPath(new URL('../web/', import.meta.url));
 const target = fileURLToPath(new URL('../dist/web/', import.meta.url));
 const contract = fileURLToPath(new URL('../src/api/contract.d.ts', import.meta.url));

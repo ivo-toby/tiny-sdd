@@ -13,6 +13,7 @@ import {
   ROW_MAX,
   rowOf,
   runStatus,
+  tokenLine,
   usedOfLimit,
   widerCap,
   windowFor,
@@ -205,5 +206,11 @@ describe('what the daemon sends is checked', () => {
     }
     assert.equal(isRunEventsPage({ events: [at(good, 0)], nextCursor: 1, complete: false }), true);
     assert.equal(isRunEventsPage({ events: [{ kind: 'x' }], nextCursor: 1, complete: false }), false);
+  });
+});
+
+describe('tokenLine', () => {
+  it('names the total, in and out', () => {
+    assert.equal(tokenLine({ total: 22624, input: 7620, output: 844 }), 'total 22,624 · in 7,620 · out 844');
   });
 });

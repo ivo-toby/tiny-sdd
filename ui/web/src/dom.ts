@@ -1,3 +1,4 @@
+import { copyLabel, copyText } from './clipboard.js';
 import type { Pill } from './rows.js';
 
 export type Child = Node | string | null | undefined | false;
@@ -57,28 +58,6 @@ export function replaceKeepingFocus(container: Element, ...children: Node[]): vo
 
 const COPY_RESET_MS = 2000;
 
-function selectText(node: Element): void {
-  const selection = window.getSelection();
-  if (selection === null) {
-    return;
-  }
-  const range = document.createRange();
-  range.selectNodeContents(node);
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
-
-async function copy(text: string, source: Element): Promise<string> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return 'Copied';
-  } catch {
-    // Browsers only offer the clipboard on https and localhost; select the text so Ctrl+C works.
-    selectText(source);
-    return 'Selected, press Ctrl+C';
-  }
-}
-
 /** The command in its own block with a Copy button. Read-only: it only puts text on the clipboard. */
 /** The command as words; a word never breaks inside, and a quoted part stays one word. */
 function commandWords(command: string): Node[] {
@@ -96,8 +75,8 @@ export function commandBlock(command: string, description: string): HTMLDivEleme
   const code = el('code', { class: 'mono' }, ...commandWords(command));
   const button = el('button', { type: 'button', class: 'button small', 'aria-label': `Copy command: ${description}` }, 'Copy');
   button.addEventListener('click', () => {
-    void copy(command, code).then((outcome) => {
-      button.textContent = outcome;
+    void copyText(command, code).then((outcome) => {
+      button.textContent = copyLabel(outcome);
       window.setTimeout(() => {
         button.textContent = 'Copy';
       }, COPY_RESET_MS);

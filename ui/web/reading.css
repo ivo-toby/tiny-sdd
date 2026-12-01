@@ -1,0 +1,10 @@
+/* tiny-sdd-ui: the task panel, rendered Markdown and help texts (#245). Tokens come from styles.css. */
+
+.offscreen {
+  position: fixed;
+  top: 0;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}

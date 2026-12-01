@@ -5,7 +5,7 @@ import { actionControl } from './action-control.js';
 import { el, elapsedEl, mono, muted, pillEl } from '../dom.js';
 import { formatElapsed, formatTimestamp } from '../format.js';
 import { projectPath, taskPath } from '../routes.js';
-import { formatTokenCount, runStatus, usedOfLimit, type RunStatus } from '../run-rows.js';
+import { runStatus, tokenLine, usedOfLimit, type RunStatus } from '../run-rows.js';
 import type { RunState, State } from '../store.js';
 
 const BAD_NOTICE = 'run-notice run-notice-bad';
@@ -59,7 +59,7 @@ function factNodes(run: RunState): Node[] {
     fact('Check runs', mono(usedOfLimit(run.counts.checkRuns, limits?.maxCheckRuns ?? null))),
   ];
   if (tokens !== null) {
-    nodes.push(fact('Tokens', mono(formatTokenCount(tokens.total)), ' ', muted(`in ${formatTokenCount(tokens.input)} · out ${formatTokenCount(tokens.output)}`)));
+    nodes.push(fact('Tokens', mono(tokenLine(tokens))));
   }
   if (timeout !== null) {
     nodes.push(fact('Time limit', mono(formatElapsed(timeout))));

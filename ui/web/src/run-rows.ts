@@ -154,6 +154,11 @@ export function formatTokenCount(value: number): string {
   return value.toLocaleString(TOKEN_FORMAT);
 }
 
+/** `total 22,624 · in 7,620 · out 844`: every number named. */
+export function tokenLine(tokens: { readonly total: number; readonly input: number; readonly output: number }): string {
+  return `total ${formatTokenCount(tokens.total)} · in ${formatTokenCount(tokens.input)} · out ${formatTokenCount(tokens.output)}`;
+}
+
 export type RunStatus =
   | { readonly kind: 'running'; readonly since: string | null; readonly pill: Pill }
   | { readonly kind: 'finished'; readonly pill: Pill; readonly outcome: string | null; readonly durationMs: number | null }
