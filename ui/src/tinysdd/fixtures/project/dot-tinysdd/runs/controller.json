@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "tasks": {
+    "alpha": {
+      "id": "alpha",
+      "feature": "feat-one",
+      "brief": "brief-a.md",
+      "dependsOn": [],
+      "allow": [
+        "src/a.ts"
+      ],
+      "createdAt": "2026-12-01T14:15:00.129Z",
+      "approval": {
+        "taskId": "alpha",
+        "briefDigest": "f2fc83efbc62e77e9e644273042da555f59bf9a3920436f904d314d72e988790",
+        "context": null,
+        "contextDigest": null,
+        "checks": null,
+        "checksDigest": null,
+        "protect": null,
+        "protectDigest": null,
+        "preparation": null,
+        "preparationDigest": null,
+        "dependsOn": [],
+        "allow": [
+          "src/a.ts"
+        ],
+        "dependencyAcceptances": {},
+        "by": "ivo",
+        "reason": "ok",
+        "approvedAt": "2026-12-01T14:15:00.594Z",
+        "approvalDigest": "deac2614d9dd6d9ee9e4b43e2b004737f08e7d44aca4ec2f6d9bf6097b6173ba"
+      }
+    },
+    "beta": {
+      "id": "beta",
+      "feature": "feat-one",
+      "brief": "brief-b.md",
+      "dependsOn": [
+        "alpha"
+      ],
+      "allow": [
+        "src/b.ts"
+      ],
+      "createdAt": "2026-12-01T14:15:00.347Z",
+      "closure": {
+        "kind": "closed",
+        "by": "ivo",
+        "reason": "dropped",
+        "closedAt": "2026-12-01T14:16:36.835Z"
+      }
+    },
+    "gamma": {
+      "id": "gamma",
+      "feature": "feat-two",
+      "brief": "brief-b.md",
+      "dependsOn": [],
+      "allow": [
+        "src/g.ts"
+      ],
+      "createdAt": "2026-12-01T14:16:36.148Z",
+      "approval": {
+        "taskId": "gamma",
+        "briefDigest": "75233d9d601f8fa00846aa576f76b1a523cfac7dda312255c9731e1048b4ad19",
+        "context": null,
+        "contextDigest": null,
+        "checks": null,
+        "checksDigest": null,
+        "protect": null,
+        "protectDigest": null,
+        "preparation": null,
+        "preparationDigest": null,
+        "dependsOn": [],
+        "allow": [
+          "src/g.ts"
+        ],
+        "dependencyAcceptances": {},
+        "by": "ivo",
+        "reason": "ok",
+        "approvedAt": "2026-12-01T14:16:36.390Z",
+        "approvalDigest": "f164e6aaa579939efd8645f7745250b6971cf54c428de3ac290735bc5097a63d"
+      },
+      "review": {
+        "verdict": "blocked",
+        "by": "ivo",
+        "reviewedAt": "2026-12-01T14:16:36.617Z",
+        "evidence": "ev.md",
+        "evidenceDigest": "7b62626cd1ded1b2403af6d8bd2ad6020be05b85c351001f43fde8b5072f8e2a",
+        "briefDigest": "75233d9d601f8fa00846aa576f76b1a523cfac7dda312255c9731e1048b4ad19",
+        "approvalDigest": "f164e6aaa579939efd8645f7745250b6971cf54c428de3ac290735bc5097a63d",
+        "allowedDigest": "c9b213015c5b1fed2e0ce2d850da4c26d2fbdc5b05923d60381e62a12ca839c6",
+        "candidatePaths": [
+          "src/g.ts"
+        ],
+        "candidateDigest": "c9b213015c5b1fed2e0ce2d850da4c26d2fbdc5b05923d60381e62a12ca839c6"
+      }
+    }
+  },
+  "updatedAt": "2026-12-01T14:16:36.840Z"
+}
