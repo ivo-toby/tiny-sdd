@@ -1,4 +1,6 @@
 import type { Task } from '../../../src/api/contract.js';
+import { actionState } from '../action-state.js';
+import { planFor, stopPlan, type ActionPlan } from '../actions.js';
 import { el, label, mono, muted, pillEl } from '../dom.js';
 import { workerEl } from './overview.js';
 import { activeLaunchOf, launchesOf, modelOf, type ProjectView } from '../model.js';
@@ -7,6 +9,7 @@ import { projectPath } from '../routes.js';
 import { taskPill } from '../rows.js';
 import { detailKey, type State } from '../store.js';
 import { turnItems } from '../turn.js';
+import { actionControl } from './action-control.js';
 import { briefNodes } from './task-files.js';
 import { approvalSection, checksSection, closureSection, dependenciesSection, pathsSection, reviewSection, runsSection } from './task-sections.js';
 
@@ -31,6 +34,30 @@ function header(projectId: string, task: Task, view: ProjectView): Node {
     el('p', { class: 'muted' }, ...(task.feature === null ? ['No feature'] : ['Feature ', mono(task.feature)])),
     workerLine(task, view),
   );
+}
+
+/** What the operator can do with this task now: the actions of its "Your turn" items, and Stop for a working launch. */
+export function taskPlans(task: Task, view: ProjectView): { readonly title: string; readonly plan: ActionPlan }[] {
+  const launch = activeLaunchOf(view, task.id);
+  const fromTurn = turnItems(view)
+    .filter((item) => item.taskId === task.id)
+    .flatMap((item) => {
+      const plan = planFor(view, item);
+      return plan === null ? [] : [{ title: item.title, plan }];
+    });
+  return launch === undefined ? fromTurn : [...fromTurn, { title: `Worker ${launch.worker} is working on ${task.id}`, plan: stopPlan(launch) }];
+}
+
+function plansOf(task: Task | undefined, snapshot: State['snapshot']): { readonly plan: ActionPlan }[] {
+  return task === undefined || snapshot === null ? [] : taskPlans(task, snapshot);
+}
+
+function actionsSection(projectId: string, task: Task, view: ProjectView): Node | null {
+  const plans = taskPlans(task, view);
+  if (plans.length === 0) {
+    return null;
+  }
+  return el('section', { class: 'detail-section', 'aria-label': 'Actions' }, label('Actions'), ...plans.map(({ title, plan }) => el('div', { class: 'task-action' }, el('p', { class: 'task-action-title' }, title), actionControl(projectId, plan))));
 }
 
 function hint(): Node[] {
@@ -68,6 +95,7 @@ export function createTaskPanel(): TaskPanel {
     const brief = el('section', { class: 'detail-section' }, label('Brief'), ...(files === undefined ? [muted('Loading…')] : briefNodes(files.brief, { expanded: expanded.has(key), onToggle })));
     return [
       header(route.projectId, task, snapshot),
+      actionsSection(route.projectId, task, snapshot),
       brief,
       ...pathsSection(task),
       dependenciesSection(route.projectId, task),
@@ -83,7 +111,8 @@ export function createTaskPanel(): TaskPanel {
     update(state) {
       const { route, snapshot } = state;
       const task = route.name === 'task' ? snapshot?.tasks.find((item) => item.id === route.taskId) : undefined;
-      body.set([route, task, snapshot?.launches.filter((launch) => launch.task === task?.id), snapshot?.next, snapshot?.features, snapshot?.workers, task?.title, state.detailFor, state.detail, state.detailError?.code, state.snapshotError?.code, Boolean(snapshot)], () => build(state));
+      const plans = plansOf(task, snapshot);
+      body.set([route, task, snapshot?.launches.filter((launch) => launch.task === task?.id), snapshot?.next, snapshot?.features, snapshot?.workers, task?.title, plans.map(({ plan }) => plan.key), actionState.version, state.detailFor, state.detail, state.detailError?.code, state.snapshotError?.code, Boolean(snapshot)], () => build(state));
     },
   };
 }

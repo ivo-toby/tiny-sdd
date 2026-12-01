@@ -1,6 +1,6 @@
 import type { Launch, Task } from '../../src/api/contract.js';
 import { shellQuote } from './format.js';
-import { activeLaunchOf, appliableLaunchOf, firstDifference, isRetired, type ProjectView } from './model.js';
+import { activeLaunchOf, appliableLaunchOf, firstDifference, isRetired, launchesOf, type ProjectView } from './model.js';
 
 export type TurnKind = 'approve' | 'reapprove' | 'apply' | 'review' | 'stale' | 'start' | 'accept-feature' | 'blocked';
 
@@ -80,6 +80,18 @@ function reviewItem(view: ProjectView, task: Task, stale: boolean): TurnItem {
   };
 }
 
+/** What the newest launch of the task ended with, as the launcher printed it; empty when it went fine or none ended. */
+export function lastLaunchNote(view: ProjectView, task: Task): string {
+  const latest = launchesOf(view, task.id)[0];
+  if (latest?.state !== 'finished') {
+    return '';
+  }
+  if (latest.errorCode !== null) {
+    return ` The last launch ended with ${latest.errorCode}${latest.errorMessage === null ? '' : `: ${latest.errorMessage}`}`;
+  }
+  return latest.outcome === null || latest.outcome === 'completed' ? '' : ` The last run ended with outcome ${latest.outcome}.`;
+}
+
 function startItem(view: ProjectView, task: Task): TurnItem {
   const worker = task.worker === null ? [] : ['--worker', shellQuote(task.worker)];
   return {
@@ -88,7 +100,7 @@ function startItem(view: ProjectView, task: Task): TurnItem {
     taskId: task.id,
     feature: task.feature,
     title: `Start a worker for ${task.id}`,
-    detail: `The controller says ${task.id} is next. ${briefLine(task)}`,
+    detail: `The controller says ${task.id} is next. ${briefLine(task)}${lastLaunchNote(view, task)}`,
     command: tinysdd(view, 'worker', 'start', '--task', shellQuote(task.id), ...worker),
   };
 }

@@ -1,4 +1,6 @@
 import type { Launch, ProjectSnapshotData } from '../../../src/api/contract.js';
+import { actionState } from '../action-state.js';
+import { planFor, type ActionPlan } from '../actions.js';
 import { commandBlock, el, elapsedEl, mono, muted, pillEl, ids } from '../dom.js';
 import { formatElapsed } from '../format.js';
 import type { Region } from '../region.js';
@@ -6,6 +8,7 @@ import { runPath, taskPath } from '../routes.js';
 import { stageSummary, taskRows, type TaskRow } from '../rows.js';
 import { turnItems, type TurnItem } from '../turn.js';
 import { usageRows, type UsageRow } from '../usage.js';
+import { actionControl } from './action-control.js';
 import { usageTable } from './usage-table.js';
 
 export function stageStrip(rows: readonly TaskRow[]): Node[] {
@@ -17,22 +20,23 @@ export function stageStrip(rows: readonly TaskRow[]): Node[] {
   return [el('ul', { class: 'stage-list' }, ...chips)];
 }
 
-function turnItemEl(projectId: string, item: TurnItem, title: string | null): HTMLLIElement {
+function turnItemEl(projectId: string, item: TurnItem, title: string | null, plan: ActionPlan | null): HTMLLIElement {
   return el(
     'li',
     { class: `turn-item turn-${item.kind}` },
     el('div', { class: 'turn-head' }, el('h3', { class: 'turn-title' }, item.title), item.taskId === null ? null : el('a', { class: 'mono small-link', href: taskPath(projectId, item.taskId) }, 'open task')),
     title === null ? null : el('p', { class: 'turn-subject' }, title),
     el('p', { class: 'turn-detail' }, item.detail),
+    plan === null ? null : actionControl(projectId, plan),
     commandBlock(item.command, item.title),
   );
 }
 
-export function turnList(projectId: string, items: readonly TurnItem[], titles: ReadonlyMap<string, string | null>): Node[] {
+export function turnList(projectId: string, items: readonly TurnItem[], titles: ReadonlyMap<string, string | null>, plans: ReadonlyMap<string, ActionPlan | null>): Node[] {
   if (items.length === 0) {
     return [el('p', { class: 'quiet' }, 'Nothing waits for you.')];
   }
-  return [el('ul', { class: 'turn-list' }, ...items.map((item) => turnItemEl(projectId, item, item.taskId === null ? null : (titles.get(item.taskId) ?? null))))];
+  return [el('ul', { class: 'turn-list' }, ...items.map((item) => turnItemEl(projectId, item, item.taskId === null ? null : (titles.get(item.taskId) ?? null), plans.get(item.key) ?? null)))];
 }
 
 export function workerEl(worker: string, model: string | null): HTMLSpanElement {
@@ -121,7 +125,8 @@ export function updateOverview(regions: OverviewRegions, snapshot: ProjectSnapsh
   const rowKey = rows.map((row) => [row.task.id, row.task.status, row.pill, row.waitsFor, row.worker, row.model, row.launch?.id, row.launch?.startedAt, row.launch?.runId, row.task.title, row.task.feature]);
   regions.stage.set(rowKey.map((row) => row[2]), () => stageStrip(rows));
   const titles = new Map(snapshot.tasks.map((task) => [task.id, task.title]));
-  regions.turn.set([items, [...titles]], () => turnList(snapshot.id, items, titles));
+  const plans = new Map(items.map((item) => [item.key, planFor(snapshot, item)]));
+  regions.turn.set([items, [...titles], [...plans], actionState.version], () => turnList(snapshot.id, items, titles, plans));
   regions.tasks.set([rowKey, selected], () => taskTable(snapshot.id, rows, selected));
   regions.usage.set(usage, () => usageTable(usage));
 }

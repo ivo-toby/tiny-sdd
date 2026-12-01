@@ -1384,3 +1384,120 @@ a.button {
 .found-bad {
   border-left-color: var(--bad);
 }
+
+/* Actions: the button of a "Your turn" item, its confirmation form and the notice after it */
+
+.action {
+  margin-top: 4px;
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+}
+
+.action-error {
+  margin: 0;
+  color: var(--bad);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.action-error:empty {
+  display: none;
+}
+
+.action-form {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.action-binds-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.action-binds {
+  display: grid;
+  gap: 2px;
+  padding-left: 20px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.action-field {
+  display: grid;
+  gap: 4px;
+}
+
+.action-field input,
+.action-field select {
+  font: inherit;
+  width: 100%;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+.action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.action-buttons .button.primary {
+  padding: 6px 14px;
+  font-size: 13px;
+}
+
+.action-notices:not(:empty) {
+  max-width: 1200px;
+  margin: 12px auto 0;
+  padding: 0 16px;
+}
+
+.action-notice {
+  padding: 8px 12px;
+  color: var(--ok);
+  background: var(--ok-bg);
+  border: 1px solid var(--ok);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.action-notice p {
+  margin: 0;
+}
+
+.action-warnings {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.task-action-title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.task-action + .task-action {
+  margin-top: 8px;
+}
+
+.launch-message {
+  margin: 4px 0 0;
+  color: var(--bad);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

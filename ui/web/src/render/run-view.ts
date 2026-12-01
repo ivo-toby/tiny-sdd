@@ -1,3 +1,4 @@
+import { actionState } from '../action-state.js';
 import { el } from '../dom.js';
 import { Region } from '../region.js';
 import type { State } from '../store.js';
@@ -29,7 +30,7 @@ export function createRunView(actions: RunViewActions): RunView {
       const { projectId, runId } = route;
       const launch = launchOf(state, runId);
       const panel = problemPanel(run, projectId);
-      head.set([run.info, run.counts, run.complete, launch?.state, launch?.worker, launch?.task], () => headerNodes(state, run, projectId, runId));
+      head.set([run.info, run.counts, run.complete, launch?.state, launch?.worker, launch?.task, launch?.errorCode, launch?.errorMessage, launch?.outcome, actionState.version], () => headerNodes(state, run, projectId, runId));
       notices.set([run.problem, run.stream], () => noticeNodes(run, actions.reconnect));
       failure.set([run.infoError, run.streamError], () => (panel === null ? [] : [panel]));
       list.root.hidden = panel !== null && run.rows.length === 0;

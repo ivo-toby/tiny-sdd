@@ -1,5 +1,6 @@
 import * as api from './api.js';
 import type { Failure } from './api.js';
+import { actionState } from './action-state.js';
 import { coalesced } from './coalesce.js';
 import { openStream, type Stream } from './events.js';
 import { enterRun, leaveRun } from './run-controller.js';
@@ -22,7 +23,7 @@ function authLost(): void {
 }
 
 /** True when the failure was a lost session, which has already switched the page to the login view. */
-function lost(error: Failure): boolean {
+export function lost(error: Failure): boolean {
   if (error.code === UNAUTHENTICATED) {
     authLost();
     return true;
@@ -133,6 +134,7 @@ function enterProject(route: Extract<Route, { name: 'project' | 'task' | 'run' }
   if (!sameProject) {
     state.snapshot = null;
     state.snapshotError = null;
+    actionState.notice = null;
   }
   const key = route.name === 'task' ? detailKey(route.projectId, route.taskId) : null;
   if (route.name === 'run') {

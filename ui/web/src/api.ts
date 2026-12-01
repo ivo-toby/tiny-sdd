@@ -1,5 +1,6 @@
 import { isRunEventsPage, isRunInfo } from './run-events.js';
 import type {
+  ActionData,
   Envelope,
   ErrorBody,
   ProjectListData,
@@ -68,6 +69,10 @@ function isSetupInit(value: unknown): value is SetupInitData {
 
 function isSetupRegister(value: unknown): value is SetupRegisterData {
   return hasKeys(value, ['project']) && hasKeys(value['project'], ['id', 'name', 'path']);
+}
+
+function isActionData(value: unknown): value is ActionData {
+  return hasKeys(value, ['action', 'taskId', 'launchId', 'warnings']) && typeof value['action'] === 'string' && Array.isArray(value['warnings']);
 }
 
 function isTaskDetail(value: unknown): value is TaskDetailData {
@@ -199,4 +204,9 @@ export async function setupInit(path: string, worker: InitWorkerChoice | null): 
 
 export async function setupRegister(path: string, name: string): Promise<Reply<SetupRegisterData>> {
   return narrow(await call('/api/setup/register', post({ path, name })), isSetupRegister, 'the registered project');
+}
+
+/** One state-changing action; `path` is the route under the project (see `ActionPlan`). The CLI decides, the answer says what it said. */
+export async function postAction(projectId: string, path: string, body: object): Promise<Reply<ActionData>> {
+  return narrow(await call(`${projectUrl(projectId)}/${path}`, post(body)), isActionData, 'the action result');
 }

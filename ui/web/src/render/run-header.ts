@@ -1,9 +1,14 @@
 import type { Launch, RunInfoData } from '../../../src/api/contract.js';
+import { stopPlan } from '../actions.js';
+import { isActive } from '../model.js';
+import { actionControl } from './action-control.js';
 import { el, elapsedEl, mono, muted, pillEl } from '../dom.js';
 import { formatElapsed, formatTimestamp } from '../format.js';
 import { projectPath, taskPath } from '../routes.js';
 import { formatTokenCount, runStatus, usedOfLimit, type RunStatus } from '../run-rows.js';
 import type { RunState, State } from '../store.js';
+
+const BAD_NOTICE = 'run-notice run-notice-bad';
 
 export function launchOf(state: State, runId: string): Launch | undefined {
   return state.snapshot?.launches.find((launch) => launch.runId === runId);
@@ -66,6 +71,20 @@ function backLink(projectId: string, taskId: string | null): Node {
   return taskId === null ? el('a', { class: 'back-link', href: projectPath(projectId) }, '← All tasks') : el('a', { class: 'back-link', href: taskPath(projectId, taskId) }, '← Task ', mono(taskId));
 }
 
+/** What the launcher itself reported when it failed, in its own words, with no guess at the cause. */
+function launchProblem(launch: Launch | undefined): Node | null {
+  if (launch?.state !== 'finished' || launch.errorCode === null) {
+    return null;
+  }
+  const message = launch.errorMessage ?? 'The launcher gave no message.';
+  const outcome = launch.outcome === null ? null : el('span', {}, ' Outcome ', mono(launch.outcome), '.');
+  return el('p', { class: BAD_NOTICE, role: 'status' }, 'The launch ended with ', mono(launch.errorCode), `: ${message}`, outcome);
+}
+
+function stopControl(projectId: string, launch: Launch | undefined): Node | null {
+  return launch !== undefined && isActive(launch) ? actionControl(projectId, stopPlan(launch)) : null;
+}
+
 export function headerNodes(state: State, run: RunState, projectId: string, runId: string): Node[] {
   const facts = factsOf(state, runId, run.info);
   const status = runStatus({ info: run.info, complete: run.complete, launchState: launchOf(state, runId)?.state ?? null });
@@ -73,6 +92,7 @@ export function headerNodes(state: State, run: RunState, projectId: string, runI
     backLink(projectId, facts.taskId),
     el('h1', { class: 'run-title' }, mono(runId, 'run-id'), el('span', { class: 'run-status' }, ...statusNodes(status))),
     el('p', { class: 'run-who' }, ...whoNodes(projectId, facts, run.info)),
+    ...[launchProblem(launchOf(state, runId)), stopControl(projectId, launchOf(state, runId))].filter((node) => node !== null),
     el('dl', { class: 'facts' }, ...factNodes(run)),
   ];
 }
@@ -80,13 +100,13 @@ export function headerNodes(state: State, run: RunState, projectId: string, runI
 export function noticeNodes(run: RunState, reconnect: () => void): Node[] {
   const nodes: Node[] = [];
   if (run.problem !== null) {
-    nodes.push(el('div', { class: 'run-notice run-notice-bad', role: 'status' }, `The daemon could not read this run's events for a while: ${run.problem.message} `, mono(run.problem.code, 'muted'), ' It keeps trying.'));
+    nodes.push(el('div', { class: BAD_NOTICE, role: 'status' }, `The daemon could not read this run's events for a while: ${run.problem.message} `, mono(run.problem.code, 'muted'), ' It keeps trying.'));
   }
   if (run.stream === 'reconnecting' || run.stream === 'disconnected') {
     const button = el('button', { type: 'button', class: 'button small' }, 'Reconnect now');
     button.addEventListener('click', reconnect);
     const text = run.stream === 'disconnected' ? 'The stream of this run was lost.' : 'The stream of this run was interrupted; the browser is retrying.';
-    nodes.push(el('div', { class: 'run-notice run-notice-bad', role: 'status' }, text, ' ', button));
+    nodes.push(el('div', { class: BAD_NOTICE, role: 'status' }, text, ' ', button));
   }
   return nodes;
 }

@@ -1,0 +1,102 @@
+import { actionState, cancelAction, dismissNotice, entryOf, openAction, setValue, submitAction, type ActionEntry } from '../action-state.js';
+import { fieldLabel, VERDICTS, type ActionPlan, type FieldName } from '../actions.js';
+import { el } from '../dom.js';
+
+const WORKING = 'Working…';
+
+function fieldHelp(field: FieldName): string | null {
+  switch (field) {
+    case 'by':
+      return 'Recorded by TinySDD as the operator. It is a label, not a login.';
+    case 'evidence':
+      return 'A path inside the project, for example docs/reviews/task.md. TinySDD reads it; the page does not.';
+    case 'reason':
+    case 'verdict':
+      return null;
+  }
+}
+
+function input(projectId: string, plan: ActionPlan, entry: ActionEntry, field: FieldName): HTMLElement {
+  const value = entry.values[field] ?? '';
+  const control =
+    field === 'verdict'
+      ? el('select', { name: field, 'data-key': `${plan.key}:${field}` }, el('option', { value: '' }, 'Choose…'), ...VERDICTS.map((verdict) => el('option', { value: verdict }, verdict)))
+      : el('input', { name: field, type: 'text', autocomplete: 'off', spellcheck: 'false', value, 'data-key': `${plan.key}:${field}` });
+  if (control instanceof HTMLSelectElement) {
+    control.value = value;
+  }
+  control.disabled = entry.phase === 'busy';
+  control.addEventListener('input', () => {
+    setValue(projectId, plan, field, control.value);
+  });
+  const help = fieldHelp(field);
+  return el('label', { class: 'action-field' }, el('span', { class: 'field-label' }, fieldLabel(field)), control, help === null ? null : el('span', { class: 'muted help' }, help));
+}
+
+function errorLine(entry: ActionEntry | undefined): HTMLElement {
+  return el('p', { class: 'action-error', role: 'alert' }, entry?.error ?? '');
+}
+
+function runButton(projectId: string, plan: ActionPlan, entry: ActionEntry | undefined): HTMLButtonElement {
+  const busy = entry?.phase === 'busy';
+  const button = el('button', { type: 'button', class: 'button action-button', ...(busy ? { 'aria-busy': 'true' } : {}) }, busy ? WORKING : plan.label);
+  button.disabled = busy;
+  button.addEventListener('click', () => {
+    if (plan.confirm) {
+      openAction(projectId, plan);
+    } else {
+      void submitAction(projectId, plan);
+    }
+  });
+  return button;
+}
+
+function confirmForm(projectId: string, plan: ActionPlan, entry: ActionEntry): HTMLFormElement {
+  const busy = entry.phase === 'busy';
+  const submit = el('button', { type: 'submit', class: 'button primary', ...(busy ? { 'aria-busy': 'true' } : {}) }, busy ? WORKING : plan.confirmLabel);
+  submit.disabled = busy;
+  const cancel = el('button', { type: 'button', class: 'button' }, 'Cancel');
+  cancel.disabled = busy;
+  cancel.addEventListener('click', () => {
+    cancelAction(projectId, plan);
+  });
+  const form = el(
+    'form',
+    { class: 'action-form', 'aria-label': plan.confirmLabel },
+    el('p', { class: 'action-binds-title' }, 'This will:'),
+    el('ul', { class: 'action-binds' }, ...plan.binds.map((line) => el('li', {}, line))),
+    ...plan.fields.map((field) => input(projectId, plan, entry, field)),
+    errorLine(entry),
+    el('div', { class: 'action-buttons' }, submit, cancel),
+  );
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void submitAction(projectId, plan);
+  });
+  return form;
+}
+
+/** The button of an action, which opens its confirmation form; an action without a form runs at the click. */
+export function actionControl(projectId: string, plan: ActionPlan): HTMLElement {
+  const entry = entryOf(projectId, plan);
+  const open = entry !== undefined && entry.phase !== 'closed';
+  return el('div', { class: 'action', 'data-action': plan.kind }, open ? confirmForm(projectId, plan, entry) : el('div', { class: 'action-row' }, runButton(projectId, plan, entry), errorLine(entry)));
+}
+
+/** What the last action did, with the CLI's warnings, until the operator dismisses it. */
+export function noticeNodes(): Node[] {
+  const { notice } = actionState;
+  if (notice === null) {
+    return [];
+  }
+  const dismiss = el('button', { type: 'button', class: 'button small ghost' }, 'Dismiss');
+  dismiss.addEventListener('click', dismissNotice);
+  return [
+    el(
+      'div',
+      { class: 'action-notice', role: 'status' },
+      el('p', {}, notice.text, ' ', dismiss),
+      notice.warnings.length === 0 ? null : el('ul', { class: 'action-warnings' }, ...notice.warnings.map((warning) => el('li', {}, `Warning from tinysdd: ${warning}`))),
+    ),
+  ];
+}

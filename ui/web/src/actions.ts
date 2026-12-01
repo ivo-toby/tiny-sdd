@@ -1,0 +1,246 @@
+import type { ActionName, Launch, Task } from '../../src/api/contract.js';
+import { appliableLaunchOf, type ProjectView } from './model.js';
+import type { TurnItem, TurnKind } from './turn.js';
+
+/** What the operator types into an action's form. */
+export type FieldName = 'by' | 'reason' | 'evidence' | 'verdict';
+
+export type Values = Readonly<Partial<Record<FieldName, string>>>;
+
+export const VERDICTS = ['accepted', 'revision', 'blocked'] as const;
+
+/** One thing the operator can do from the page: the route, the form it needs and what it binds. */
+export interface ActionPlan {
+  /** Stable while the action stays the same; the page keeps its form state under it. */
+  readonly key: string;
+  readonly kind: ActionName;
+  readonly taskId: string | null;
+  /** The button that opens the form, or runs the action when there is no form. */
+  readonly label: string;
+  readonly confirmLabel: string;
+  /** Under `/api/projects/:id/`. */
+  readonly path: string;
+  readonly fields: readonly FieldName[];
+  /** What the action binds or changes, in plain lines; shown before the operator confirms. */
+  readonly binds: readonly string[];
+  /** False runs the action at the click, without a form. */
+  readonly confirm: boolean;
+  /** The JSON body for the route. */
+  body(values: Values): Record<string, string>;
+}
+
+const FIELD_NAMES: Readonly<Record<FieldName, string>> = {
+  by: 'Your name',
+  reason: 'Reason',
+  evidence: 'Review notes file',
+  verdict: 'Verdict',
+};
+
+export function fieldLabel(field: FieldName): string {
+  return FIELD_NAMES[field];
+}
+
+/** The first required field that is blank, as a sentence; null when the form is complete. */
+export function missingField(plan: ActionPlan, values: Values): string | null {
+  const field = plan.fields.find((name) => (values[name] ?? '').trim() === '');
+  if (field === undefined) {
+    return null;
+  }
+  return field === 'verdict' ? 'Choose a verdict.' : `${fieldLabel(field)} is required.`;
+}
+
+function pick(values: Values, ...names: FieldName[]): Record<string, string> {
+  return Object.fromEntries(names.map((name) => [name, (values[name] ?? '').trim()]));
+}
+
+function taskPath(taskId: string, action: string): string {
+  return `tasks/${encodeURIComponent(taskId)}/${action}`;
+}
+
+function listOf(paths: readonly string[]): string {
+  return paths.length === 0 ? 'none' : paths.join(', ');
+}
+
+function named(task: Task, key: string): string | null {
+  const value = task.raw[key];
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+function approveBinds(task: Task): string[] {
+  const context = named(task, 'context');
+  const checks = named(task, 'checks');
+  return [
+    `Task ${task.id}${task.title === null ? '' : `: ${task.title}`}`,
+    `Brief: ${task.brief}`,
+    ...(context === null ? [] : [`Context manifest: ${context}`]),
+    ...(checks === null ? [] : [`Checks manifest: ${checks}`]),
+    `Allowed paths: ${listOf(task.allow)}`,
+    `Protected paths: ${listOf(task.protect)}`,
+    'The approval is recorded with your name and reason. If one of these inputs changes later, the task needs approval again.',
+  ];
+}
+
+function approvePlan(task: Task, again: boolean): ActionPlan {
+  return {
+    key: `${again ? 'reapprove' : 'approve'}:${task.id}`,
+    kind: 'approve',
+    taskId: task.id,
+    label: again ? 'Approve again…' : 'Approve…',
+    confirmLabel: 'Approve task',
+    path: taskPath(task.id, 'approve'),
+    fields: ['by', 'reason'],
+    binds: approveBinds(task),
+    confirm: true,
+    body: (values) => pick(values, 'by', 'reason'),
+  };
+}
+
+function applyPlan(task: Task, launch: Launch): ActionPlan {
+  const run = launch.runId ?? '';
+  return {
+    key: `apply:${task.id}:${run}`,
+    kind: 'apply',
+    taskId: task.id,
+    label: 'Apply run…',
+    confirmLabel: 'Apply run to the project',
+    path: taskPath(task.id, 'apply'),
+    fields: ['by'],
+    binds: [`Task ${task.id}`, `Run ${run} by worker ${launch.worker}`, 'Copies the files this run kept as eligible candidate files into the project folder. Nothing is accepted by applying.'],
+    confirm: true,
+    body: (values) => ({ runId: run, ...pick(values, 'by') }),
+  };
+}
+
+function reviewBinds(task: Task, stale: boolean): string[] {
+  const applied = task.applied;
+  return [
+    `Task ${task.id}`,
+    applied === null ? 'No applied run is recorded for this task.' : `Applied run ${applied.runId} (${String(applied.files)} files, ${applied.appliedAt})`,
+    stale ? 'This task was accepted before; a new verdict replaces that review.' : 'There is no review of this run yet.',
+    'Evidence: the file you name below is read by TinySDD and must exist in the project and not be empty.',
+    `An accepted verdict binds the allowed files as they are now: ${listOf(task.allow)}`,
+  ];
+}
+
+function reviewPlan(task: Task, stale: boolean): ActionPlan {
+  return {
+    key: `${stale ? 'stale' : 'review'}:${task.id}`,
+    kind: 'review',
+    taskId: task.id,
+    label: 'Review…',
+    confirmLabel: 'Record verdict',
+    path: taskPath(task.id, 'review'),
+    fields: ['verdict', 'evidence', 'by'],
+    binds: reviewBinds(task, stale),
+    confirm: true,
+    body: (values) => pick(values, 'verdict', 'evidence', 'by'),
+  };
+}
+
+function startPlan(task: Task): ActionPlan {
+  return {
+    key: `start:${task.id}`,
+    kind: 'start',
+    taskId: task.id,
+    label: task.worker === null ? 'Start worker' : `Start worker ${task.worker}`,
+    confirmLabel: 'Start worker',
+    path: taskPath(task.id, 'start'),
+    fields: [],
+    binds: [],
+    confirm: false,
+    body: () => (task.worker === null ? {} : { worker: task.worker }),
+  };
+}
+
+function featurePlan(feature: string, tasks: readonly Task[]): ActionPlan {
+  const accepted = tasks.filter((task) => task.feature === feature && task.status === 'accepted').map((task) => task.id);
+  return {
+    key: `accept-feature:${feature}`,
+    kind: 'accept-feature',
+    taskId: null,
+    label: 'Accept feature…',
+    confirmLabel: 'Accept feature',
+    path: `features/${encodeURIComponent(feature)}/accept`,
+    fields: ['by', 'reason'],
+    binds: [`Feature ${feature}`, `Accepted tasks: ${listOf(accepted)}`, 'TinySDD runs the configured feature integration check first when it is enabled.'],
+    confirm: true,
+    body: (values) => pick(values, 'by', 'reason'),
+  };
+}
+
+/** Stop is offered for a launch that is working; the run keeps its evidence and candidate. */
+export function stopPlan(launch: Launch): ActionPlan {
+  return {
+    key: `stop:${launch.id}`,
+    kind: 'stop',
+    taskId: launch.task,
+    label: 'Stop worker…',
+    confirmLabel: 'Stop worker',
+    path: `launches/${encodeURIComponent(launch.id)}/stop`,
+    fields: [],
+    binds: [`Task ${launch.task}, worker ${launch.worker}${launch.runId === null ? '' : `, run ${launch.runId}`}`, 'The run ends with the outcome stopped; its evidence and candidate are kept.'],
+    confirm: true,
+    body: () => ({}),
+  };
+}
+
+type Builder = (view: ProjectView, item: TurnItem, task: Task | undefined) => ActionPlan | null;
+
+function withTask(build: (task: Task, view: ProjectView, item: TurnItem) => ActionPlan | null): Builder {
+  return (view, item, task) => (task === undefined ? null : build(task, view, item));
+}
+
+const BUILDERS: Readonly<Record<TurnKind, Builder>> = {
+  approve: withTask((task) => approvePlan(task, false)),
+  reapprove: withTask((task) => approvePlan(task, true)),
+  apply: withTask((task, view) => {
+    const launch = appliableLaunchOf(view, task.id);
+    return launch === undefined ? null : applyPlan(task, launch);
+  }),
+  review: withTask((task) => reviewPlan(task, false)),
+  stale: withTask((task) => reviewPlan(task, true)),
+  start: withTask((task) => startPlan(task)),
+  'accept-feature': (view, item) => (item.feature === null ? null : featurePlan(item.feature, view.tasks)),
+  // A blocked task with no unaccepted dependency lost its approval; with one, there is nothing to confirm.
+  blocked: withTask((task) => (task.blockedBy.length === 0 ? approvePlan(task, true) : null)),
+};
+
+/** The action that resolves a "Your turn" item; null when the item only reports (blocked by a dependency). */
+export function planFor(view: ProjectView, item: TurnItem): ActionPlan | null {
+  return BUILDERS[item.kind](view, item, view.tasks.find((candidate) => candidate.id === item.taskId));
+}
+
+const OPERATOR_KEY = 'tiny-sdd-ui.operator';
+
+/** The name the operator typed last, kept in this browser only; empty when there is none or storage is blocked. */
+export function rememberedOperator(): string {
+  try {
+    return window.localStorage.getItem(OPERATOR_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function rememberOperator(name: string): void {
+  try {
+    window.localStorage.setItem(OPERATOR_KEY, name);
+  } catch {
+    // The name is a convenience; without storage the field simply starts empty.
+  }
+}
+
+const DONE: Readonly<Record<ActionName, string>> = {
+  approve: 'Approved',
+  start: 'Started a worker for',
+  stop: 'Stopped the worker of',
+  apply: 'Applied the run of',
+  review: 'Recorded the review of',
+  'accept-feature': 'Accepted',
+};
+
+/** One sentence for the notice after an action went through. */
+export function doneMessage(plan: ActionPlan, by: string | undefined): string {
+  const subject = plan.kind === 'accept-feature' ? 'the feature' : (plan.taskId ?? 'the task');
+  const who = by === undefined || by === '' ? '' : ` as ${by}`;
+  return `${DONE[plan.kind]} ${subject}${plan.kind === 'start' || plan.kind === 'stop' ? '' : who}.`;
+}

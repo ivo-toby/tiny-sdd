@@ -58,7 +58,7 @@ function runRow(projectId: string, launch: Launch, task: Task, view: ProjectView
     {},
     el('td', { class: 'c-run-id' }, run === null ? muted('no run yet') : el('a', { class: 'mono run-link', href: runPath(projectId, run), title: 'Open the events of this run' }, run), run !== null && task.applied?.runId === run ? el('span', { class: 'tag' }, 'applied') : null),
     el('td', { 'data-label': 'Worker' }, workerEl(launch.worker, modelOf(view, launch.worker))),
-    el('td', { 'data-label': 'Outcome' }, pillEl(launchPill(launch)), launch.errorCode === null ? null : mono(` ${launch.errorCode}`, 'muted')),
+    el('td', { 'data-label': 'Outcome' }, pillEl(launchPill(launch)), launch.errorCode === null ? null : mono(` ${launch.errorCode}`, 'muted'), launch.errorMessage === null ? null : el('p', { class: 'launch-message' }, launch.errorMessage)),
     el('td', { 'data-label': 'Duration' }, duration),
   );
 }
