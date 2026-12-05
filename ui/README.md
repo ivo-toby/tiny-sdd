@@ -381,7 +381,11 @@ reads it and records its digest. The page asks for that path and sends it. It do
 not write the file: the daemon never writes into the project, so create the notes
 first (for example `docs/reviews/<task>.md`). A missing or empty file is the CLI's
 refusal (`PATH_NOT_FOUND`, `INVALID_EVIDENCE`). The three verdicts are the CLI's:
-`accepted`, `revision`, `blocked`.
+`accepted`, `revision`, `blocked`. While you type in the field the page lists
+matching project files (`GET .../files`, a combobox: arrow keys and Enter, or a
+click, choose one), review-loop reports of the task first. When the review loop
+wrote a report for the task, the field starts with the newest one. Any other path
+can still be typed; the list is a help, the CLI is the check.
 
 **Providers and keys.** `worker start` launches a detached worker, and that
 worker inherits the environment of the daemon, because the daemon starts the CLI
@@ -919,6 +923,7 @@ the change at once.
 | `GET /api/projects` | yes | Projects with availability and reason, task counts per status, `refreshedAt`. |
 | `GET /api/projects/:id` | yes | Snapshot: tasks, next action, launches, workers, usage, acceptance per feature, the review loop's settings and state (`review`), `refreshedAt`, `lastError`, `eventId`. |
 | `GET /api/projects/:id/tasks/:taskId` | yes | The task plus the text of its brief, context manifest and checks manifest (256 KiB each, with a `truncated` flag). |
+| `GET /api/projects/:id/files?q=<text>&task=<taskId>` | yes | Suggestions for the review notes field: at most 20 project-relative paths whose path contains `q` (case-insensitive). Order: the task's review-loop reports (`docs/reviews/<task>/round-<n>.md`, newest round first), other files under `docs/reviews/`, then the rest. Also `latestReport` (the newest report of the task, whatever `q`) and `truncated`. Lists regular files only, never follows a symlink, skips `.git`, `node_modules` and `.tinysdd/runs`; the walk is bounded (20,000 entries, 12 levels; 5,000 entries under `docs/reviews`). A `q` with a `..` segment, a NUL or over 200 characters is `INVALID_QUERY`. |
 | `GET /api/projects/:id/events` | yes | Server-sent events: `snapshot` with the names of the changed parts, a heartbeat comment every 20 seconds, replay from `Last-Event-ID` (or `?lastEventId=`), one `resync` event when that id is older than the 256-event buffer. |
 | `GET /api/projects/:id/runs/:runId` | yes | What the run folder retains: task, runner, provider, model, worker, limits, outcome, duration. |
 | `GET /api/projects/:id/runs/:runId/events?after=N&limit=N` | yes | A page of normalized events (`limit` from 1 to 2000). |

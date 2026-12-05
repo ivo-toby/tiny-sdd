@@ -3,6 +3,7 @@ import type {
   ActionData,
   Envelope,
   ErrorBody,
+  FileSuggestionsData,
   PiModelsData,
   ProjectListData,
   ProjectSnapshotData,
@@ -159,6 +160,16 @@ export async function getSnapshot(projectId: string): Promise<Reply<ProjectSnaps
 
 export async function getTask(projectId: string, taskId: string): Promise<Reply<TaskDetailData>> {
   return narrow(await call(`${projectUrl(projectId)}/tasks/${encodeURIComponent(taskId)}`, GET), isTaskDetail, 'the task');
+}
+
+function isFileSuggestions(value: unknown): value is FileSuggestionsData {
+  return hasKeys(value, ['files', 'truncated', 'latestReport']) && Array.isArray(value['files']) && value['files'].every((file) => typeof file === 'string');
+}
+
+/** Project files whose path contains `query`, the review reports of `taskId` first; the daemon bounds the list. */
+export async function getFiles(projectId: string, query: string, taskId: string | null): Promise<Reply<FileSuggestionsData>> {
+  const params = new URLSearchParams({ q: query, ...(taskId === null ? {} : { task: taskId }) });
+  return narrow(await call(`${projectUrl(projectId)}/files?${params.toString()}`, GET), isFileSuggestions, 'the file list');
 }
 
 export function eventsUrl(projectId: string): string {

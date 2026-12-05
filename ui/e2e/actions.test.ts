@@ -199,6 +199,10 @@ describe('task actions in a browser', () => {
 
     // 4. Review: verdict, evidence file and name; an accepted verdict says it binds the files.
     projectBecomes('applied');
+    mkdirSync(join(project(), 'docs', 'reviews', 'T-001'), { recursive: true });
+    for (const name of ['round-1.md', 'round-2.md']) {
+      writeFileSync(join(project(), 'docs', 'reviews', 'T-001', name), `# Review of T-001, ${name}\n`);
+    }
     const review = item(page, 'Review the applied run of T-001');
     await review.waitFor();
     await review.getByRole('button', { name: 'Review…' }).click();
@@ -207,7 +211,27 @@ describe('task actions in a browser', () => {
     await reviewForm.getByRole('button', { name: 'Record verdict' }).click();
     await reviewForm.getByText('Choose a verdict.').waitFor();
     await reviewForm.getByLabel('Verdict').selectOption('accepted');
-    await reviewForm.getByLabel('Review notes file').fill('docs/reviews/T-001.md');
+    const notes = reviewForm.getByLabel('Review notes file');
+    await eventually(async () => (await notes.inputValue()) === 'docs/reviews/T-001/round-2.md');
+    // Typing narrows the suggestions, and choosing one with the keyboard (or a click) fills the field; a path outside the list can still be typed.
+    await notes.fill('');
+    await notes.pressSequentially('round-1');
+    const options = reviewForm.getByRole('listbox', { name: 'Matching project files' }).getByRole('option');
+    await options.first().waitFor();
+    await eventually(async () => (await options.allTextContents()).join() === 'docs/reviews/T-001/round-1.md');
+    await notes.press('ArrowDown');
+    assert.equal(await notes.getAttribute('aria-activedescendant'), await options.first().getAttribute('id'));
+    await notes.press('Enter');
+    assert.equal(await reviewForm.locator('.suggest-option').count(), 1);
+    await options.first().waitFor({ state: 'hidden' });
+    assert.equal(await notes.inputValue(), 'docs/reviews/T-001/round-1.md');
+    await notes.fill('');
+    await notes.pressSequentially('round-2');
+    await options.first().waitFor();
+    await eventually(async () => (await options.allTextContents()).join() === 'docs/reviews/T-001/round-2.md');
+    await options.first().click();
+    assert.equal(await notes.inputValue(), 'docs/reviews/T-001/round-2.md');
+    await notes.fill('docs/reviews/T-001.md');
     await reviewForm.getByRole('button', { name: 'Record verdict' }).click();
     await page.locator('.action-notice', { hasText: 'Recorded the review of T-001 as ivo.' }).waitFor();
     assert.deepEqual(commands('task review'), ['task review --id=T-001 --verdict=accepted --evidence=docs/reviews/T-001.md --by=ivo']);

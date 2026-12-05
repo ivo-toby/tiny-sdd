@@ -2,6 +2,7 @@ import { actionState, cancelAction, dismissNotice, entryOf, openAction, setValue
 import { fieldLabel, VERDICTS, type ActionPlan, type FieldName } from '../actions.js';
 import { el } from '../dom.js';
 import { helpButton } from '../help.js';
+import { attachSuggestions } from './suggest-list.js';
 
 const WORKING = 'Working…';
 
@@ -10,7 +11,7 @@ function fieldHelp(field: FieldName): string | null {
     case 'by':
       return 'Recorded by TinySDD as the operator. It is a label, not a login.';
     case 'evidence':
-      return 'A path inside the project, for example docs/reviews/task.md. TinySDD reads it; the page does not.';
+      return 'A path inside the project, for example docs/reviews/task.md. Matching files are suggested while you type, and the newest review-loop report of this task is filled in when there is one; any other path can still be typed. TinySDD reads the file; the page does not.';
     case 'reason':
     case 'verdict':
       return null;
@@ -31,7 +32,20 @@ function input(projectId: string, plan: ActionPlan, entry: ActionEntry, field: F
     setValue(projectId, plan, field, control.value);
   });
   const help = fieldHelp(field);
-  return el('label', { class: 'action-field' }, el('span', { class: 'field-label' }, fieldLabel(field)), control, help === null ? null : el('span', { class: 'muted help' }, help));
+  const labelled = el('label', { class: 'action-field' }, el('span', { class: 'field-label' }, fieldLabel(field)), control, help === null ? null : el('span', { class: 'muted help' }, help));
+  if (field !== 'evidence' || !(control instanceof HTMLInputElement)) {
+    return labelled;
+  }
+  const choices = attachSuggestions({
+    projectId,
+    taskId: plan.taskId,
+    id: `suggest-${plan.kind}`,
+    control,
+    onChoose: (path) => {
+      setValue(projectId, plan, field, path);
+    },
+  });
+  return el('div', { class: 'action-evidence' }, labelled, ...choices);
 }
 
 function errorLine(entry: ActionEntry | undefined): HTMLElement {

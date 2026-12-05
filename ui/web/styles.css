@@ -1524,6 +1524,40 @@ a.button {
   padding: 6px 8px;
 }
 
+.action-evidence {
+  display: grid;
+  gap: 4px;
+}
+
+.suggest-list {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  max-height: 14em;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.suggest-list[hidden] {
+  display: none;
+}
+
+.suggest-option {
+  padding: 4px 8px;
+  border-radius: 3px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.suggest-option:hover,
+.suggest-option[aria-selected="true"] {
+  background: var(--selected);
+  outline: 1px solid var(--accent);
+}
+
 .action-buttons {
   display: flex;
   flex-wrap: wrap;
