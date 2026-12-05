@@ -221,7 +221,7 @@ changes until you press the button of a step.
    you can change it. Untick **Set up a worker now** to initialise without a
    worker. When the CLI refuses, the page shows its message and code unchanged.
 4. **Register.** **Register project** (name defaults to the folder name) adds
-   the project and opens its overview.
+   the project and opens its inbox.
 
 A registered project that is not a git work tree or not initialised shows a
 **Repair** link in the list (and on its page); it opens the same steps at that
@@ -251,30 +251,54 @@ root that leads out is refused. The root itself is allowed. The refusal is
 
 Open `http://127.0.0.1:4817/` (or the address `status` prints) and log in with
 the access key. The page needs JavaScript. It follows changes without a reload,
-follows the system light or dark theme (with a toggle in the top bar), works by
-keyboard and fits a phone.
+is dark by default (a toggle in the top bar switches to light, and the choice is
+kept in this browser; the system's colour scheme does not pick the theme), works
+by keyboard and fits a phone.
 
 - **Projects** (`/`). One row per registered project: name, path, whether it is
   available, how many items wait for you, how many workers run, and when its
   state was last read. An unavailable project shows its reason, a command to
   fix it, and, when the page can fix it, a **Repair** link. **Add project**
   starts the steps above.
-- **Overview** (`/p/ID`). The stage of the tasks as counts, then **Your turn**,
-  the task table and token usage. **Your turn** lists what waits for you, most
-  urgent first: a task to approve (or to approve again because its inputs
-  changed), a finished run to apply, an applied run to review, a stale task to
-  review again, a task the controller says is next to start, a feature whose
-  tasks are all accepted, and tasks blocked by an unaccepted dependency. Each
-  item has the button that resolves it (see [Actions from the page](#actions-from-the-page)),
-  the exact `tinysdd` command with `<...>` where you fill in a value, and a Copy
-  button; the command stays visible. The task table shows status, worker and model, what each
-  task waits for, and how long a running worker has been going. Usage shows,
-  per feature, what the strong model and the workers used; a number TinySDD did
-  not get from every source shows as unknown, not as zero.
+- **A project** has a shell: a top bar with a monospace trail
+  (`tiny-sdd / project / view`), the connection state, the theme toggle and Log
+  out; a navigation on the left (above the view on a narrow screen) with counts;
+  and a status line at the bottom (project, feature, review loop settings,
+  auto-accept, tokens, when the state was last read). Each entry is a view with
+  its own address:
+  - **Inbox** (`/p/ID`, also `/p/ID/inbox`), the start. A pipeline strip with a
+    chip per task (coloured by status, in task order) and a one-line summary;
+    then what waits for you, most urgent first, each as a card with its badge,
+    one line of facts and the button that resolves it (see
+    [Actions from the page](#actions-from-the-page)): a task to approve (or to
+    approve again because its inputs changed), a finished run to apply, an
+    applied run to review, a stale task to review again, a task the controller
+    says is next to start, a feature whose tasks are all accepted, and tasks
+    blocked by an unaccepted dependency. The exact `tinysdd` command, with
+    `<...>` where you fill in a value and a Copy button, sits behind **show
+    cli** (collapsed by default). Below, one row per running launch links to its
+    run. The count beside **Inbox** (amber) is the number of items that wait for
+    you.
+  - **Tasks** (`/p/ID/tasks`): the task table with status, worker and model,
+    what each task waits for and how long a running worker has been going. The
+    count is accepted over total.
+  - **Runs** (`/p/ID/runs`): every launch, newest first, with its run, task,
+    worker, status, start and duration; a run links to its events.
+  - **Conversations** (`/p/ID/conversations`): the list and **New conversation**.
+  - **Changes** (`/p/ID/changes`): entries to the diff views, one per feature and
+    one per task whose run is applied or accepted.
+  - **Usage** (`/p/ID/usage`): per feature, what the strong model and the
+    workers used; a number TinySDD did not get from every source shows as
+    unknown, not as zero. The count in the navigation is the total, with a `+`
+    when some numbers are unknown.
+  - **Settings** (`/p/ID/settings`): a placeholder; its contents come with #253.
+
+  A task, a run, a conversation and a diff open inside the same shell and keep
+  the navigation entry they belong to (Tasks, Runs, Conversations, Changes).
 - **Task panel** (`/p/ID/t/TASK`). A dialog that slides in from the right over
-  the overview (full screen on a phone; no slide under reduced motion). Focus
+  the tasks view (full screen on a phone; no slide under reduced motion). Focus
   moves in and stays in; Escape, **Close** and a click on the backdrop close it
-  and return focus to the task's row. A link to a task opens the overview with
+  and return focus to the task's row. A link to a task opens the tasks view with
   the panel open, and browser Back closes it. It shows the brief rendered as
   Markdown (a **Source** button shows the raw text), allowed and protected
   paths, dependencies and dependents, the checks manifest, approval, the runs
@@ -289,15 +313,16 @@ keyboard and fits a phone.
 - **Help.** A **?** next to a status, **Your turn**, an action, **Run**,
   **Worker**, **Checks** or the path lists explains it in place. It is a button
   (keyboard and screen reader), not a tooltip; Escape closes it. A first visit
-  shows one hint at the top of the overview; **Got it** hides it for good (kept
+  shows one hint at the top of the inbox; **Got it** hides it for good (kept
   in this browser's localStorage).
 - **Copy** uses the clipboard API where the page is a secure context, and falls
   back to selecting the text and `execCommand('copy')` on plain HTTP. It says
   **Copied** only when it worked; otherwise the text is selected and the button
   says to press Ctrl+C.
 - **Breadcrumb and Back.** Every view below the project list has a breadcrumb
-  (projects, project, task, run), each a link. Navigation uses the history, so
-  Back and Forward work everywhere. The product name links to the project list.
+  (project, then the view, task or run), each a link. Navigation uses the history, so
+  Back and Forward work everywhere. The product name links to the project list
+  (there is no project switcher in the top bar).
 - **Run view** (`/p/ID/r/RUN`). Opened from a run in the task view or from
   "follow" in the task table. It shows the worker, model, runner and start time,
   tool calls and check runs against their limits, tokens, and the run's events
@@ -388,7 +413,7 @@ run's events or run the shown command in a terminal.
 
 ## Conversations with the controlling agent
 
-From the project overview, **New conversation** opens a chat with a controlling
+From the **Conversations** view of a project, **New conversation** opens a chat with a controlling
 agent: [Pi](https://github.com/earendil-works/pi) in RPC mode, one process per
 open conversation, started in the project folder with the `tinysdd` skill and
 nothing else (`--no-extensions --no-mcp --no-prompt-templates --no-skills
@@ -396,13 +421,13 @@ nothing else (`--no-extensions --no-mcp --no-prompt-templates --no-skills
 describe an idea, the agent answers, and the page shows its text as it streams,
 its reasoning (collapsed) and every tool call as a compact row. A `bash` call that
 runs `tinysdd` is marked, so you see what the agent registered; the tasks it
-registers then appear in the overview like any other. While the agent works the
+registers then appear in the tasks view like any other. While the agent works the
 send button reads **Steer** (your message joins the running turn) and **Stop**
 ends the turn. Text is shown as plain text, never as Markdown or HTML.
 
 The agent is told to show its proposed split of the work and wait for your
 go-ahead before it registers tasks, and never to approve, review or accept for
-you. That is a prompt, not a guarantee: you approve and accept in the overview or
+you. That is a prompt, not a guarantee: you approve and accept in the inbox or
 on the command line, as before.
 
 **The controlling agent is not sandboxed.** It runs as the user of the daemon, in
@@ -480,7 +505,7 @@ limit, how long an orderly shutdown takes with a tool running, and whether
 
 Every run, task and feature has a **Changes** page. Entry points: "Changes"
 next to "Events" in the run view, "Changes of the whole task" in the task
-panel, and "Changes by feature" in the overview. The pages are
+panel, and the **Changes** view of the project. The pages are
 `/p/:id/r/:run/changes`, `/p/:id/t/:task/changes` and `/p/:id/f/:feature/changes`;
 the scope (`#scope=run|task`) and the file (`#file=path`, `&task=` for a
 feature) are in the fragment, so a link to a file can be shared.

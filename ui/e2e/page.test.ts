@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
 import { eventually, startHarness, touchTasks, type Harness } from '../dist/api/harness.js';
 import { isRecord } from '../dist/result.js';
 import { makeTempDir } from '../dist/testing.js';
@@ -154,6 +154,9 @@ const STAGE_THREE: RawEvent[] = [...EDIT('src/a.ts', 14_000), ...checkStep(true,
 
 async function openPage(browser: Browser, harness: Harness, options: { width: number; height: number; scheme: 'light' | 'dark' }): Promise<{ context: BrowserContext; page: Page; problems: string[] }> {
   const context = await browser.newContext({ viewport: { width: options.width, height: options.height }, colorScheme: options.scheme, reducedMotion: 'reduce' });
+  await context.addInitScript((theme) => {
+    window.localStorage.setItem('tsui-theme', theme);
+  }, options.scheme);
   const page = await context.newPage();
   const problems: string[] = [];
   page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
@@ -226,6 +229,39 @@ describe('the page in a browser', () => {
     await runShots();
   });
 
+  it('moves between the views of a project by path, shows counts, and starts dark whatever the system prefers', async () => {
+    const context = await browser.newContext({ viewport: DESKTOP, colorScheme: 'light', reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await page.goto(`http://127.0.0.1:${String(harness.port)}/`);
+    assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'dark', 'no stored choice: dark, though the system is light');
+    await logIn(page, harness.key);
+    await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/inbox`);
+    await page.getByRole('heading', { level: 1, name: 'Inbox' }).waitFor();
+    const nav = page.getByRole('navigation', { name: 'Project views' });
+    for (const [name, path, heading] of [['Tasks', '/p/alpha/tasks', 'Tasks'], ['Runs', '/p/alpha/runs', 'Runs'], ['Conversations', '/p/alpha/conversations', 'Conversations'], ['Changes', '/p/alpha/changes', 'Changes'], ['Usage', '/p/alpha/usage', 'Usage'], ['Settings', '/p/alpha/settings', 'Settings'], ['Inbox', '/p/alpha', 'Inbox']] as const) {
+      await nav.getByRole('link', { name: new RegExp(`^${name}`, 'u') }).click();
+      await page.waitForURL(`**${path}`);
+      await page.getByRole('heading', { level: 1, name: heading }).waitFor();
+      assert.equal(await nav.getByRole('link', { name: new RegExp(`^${name}`, 'u') }).getAttribute('aria-current'), 'page', name);
+      assert.equal(await page.locator('.view:not([hidden])').count(), 1, `${name} is the only view shown`);
+    }
+    await nav.getByRole('link', { name: /^Runs/ }).click();
+    const runs = page.locator('table.runs-index');
+    await runs.locator('a.run-link').first().waitFor();
+    assert.match(await runs.innerText(), /T-002[\s\S]*qwen/);
+    await nav.getByRole('link', { name: /^Conversations/ }).click();
+    await page.getByRole('button', { name: 'New conversation' }).waitFor();
+    await nav.getByRole('link', { name: /^Settings/ }).click();
+    await page.getByText('Settings come with #253.').waitFor();
+    await page.goBack();
+    await page.waitForURL('**/p/alpha/conversations');
+    await page.locator('.topbar').getByRole('button', { name: 'Light theme' }).click();
+    assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light');
+    await page.reload();
+    assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light', 'a stored choice wins');
+    await context.close();
+  });
+
   it('starts a project from an empty directory, registers it, and repairs an unavailable one', async () => {
     const { context, page, problems } = await openPage(browser, harness, { ...DESKTOP, scheme: 'light' });
     await logIn(page, harness.key);
@@ -284,7 +320,8 @@ describe('the page in a browser', () => {
     await shoot(page, 'add-register', 'light', 'desktop');
     await page.getByRole('button', { name: 'Register project' }).click();
     await page.waitForURL('**/p/app');
-    await page.getByRole('heading', { level: 1, name: 'app' }).waitFor();
+    await page.getByRole('heading', { level: 1, name: 'Inbox' }).waitFor();
+    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'app' }).waitFor();
   }
 
   /** Provider, then a model of that provider from a filterable list, then the profiles whose route is that model. */
@@ -326,7 +363,7 @@ describe('the page in a browser', () => {
     await shoot(page, 'repair', 'light', 'desktop');
     await page.getByRole('link', { name: 'Open project' }).click();
     await page.waitForURL('**/p/bare');
-    await page.getByRole('heading', { level: 1, name: 'bare' }).waitFor();
+    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'bare' }).waitFor();
     assert.equal(harness.hub.get('bare')?.available, true);
   }
 
@@ -353,14 +390,17 @@ describe('the page in a browser', () => {
     const turn = page.locator('.turn');
     assert.equal(await turn.getAttribute('aria-live'), 'polite');
     await turn.getByText('Approve task T-003').waitFor();
-    assert.match(await turn.innerText(), /tinysdd --project .* task approve --id T-003 --by <you> --reason "<why>"/);
+    await inboxChecks(page);
+    await shoot(page, 'inbox', 'light', 'desktop');
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
+    await page.waitForURL('**/p/alpha/tasks');
     const rows = page.locator('table.task-table tbody tr');
     assert.equal(await rows.count(), 4);
-    const running = page.locator('tr', { hasText: 'T-002' });
+    const running = page.locator('table.task-table tr', { hasText: 'T-002' });
     await running.locator('.pill-running').waitFor();
     const firstTick = await running.locator('.elapsed').innerText();
     await page.waitForFunction((before) => document.querySelector('tr .elapsed')?.textContent !== before, firstTick);
-    await shoot(page, 'overview', 'light', 'desktop');
+    await shoot(page, 'tasks', 'light', 'desktop');
     assert.match(await running.innerText(), /Task T-002: validate reservations/, 'the table shows the title of the brief');
     assert.match(await running.innerText(), /qwen\s+qwen3-coder-30b/, 'and the model next to the worker');
     assert.doesNotMatch(await running.innerText(), /briefs\/T-002\.md/, 'the brief path moved to the task view');
@@ -380,14 +420,17 @@ describe('the page in a browser', () => {
     harness.stub.set({ replay: { next: join(fixtureDirectory, 'after.json') } });
     writeFileSync(join(launchDirectory, 'result.json'), JSON.stringify({ ok: true, data: { schemaVersion: 1, runId: 'worker-2026-12-01T10-00-05-000Z-abcd1234', taskId: 'T-002', outcome: 'completed', changedPaths: [], scopeViolations: [] } }));
     touchTasks(harness.projectPath('alpha'), 1);
-    await turn.getByText('Review the applied run of T-002').waitFor({ timeout: 15_000 });
-    await running.getByText('waits for you').waitFor();
+    await running.getByText('waits for you').waitFor({ timeout: 15_000 });
     assert.equal(await running.locator('.pill-running').count(), 0, 'T-002 no longer shows as running');
     assert.equal(await page.evaluate(() => {
       const marker: unknown = Reflect.get(globalThis, 'noReload');
       return marker;
     }), 1, 'the page did not reload');
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Inbox/ }).click();
+    await turn.getByText('Review the applied run of T-002').waitFor();
+    await showCli(turn.locator('.turn-item', { hasText: 'Review the applied run of T-002' }));
     assert.match(await turn.innerText(), /task review --id T-002 --verdict <accepted\|revision\|blocked> --evidence <path> --by <you>/);
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
 
     await page.locator('a.task-link', { hasText: 'T-002' }).click();
     await page.waitForURL('**/p/alpha/t/T-002');
@@ -403,6 +446,33 @@ describe('the page in a browser', () => {
     await context.close();
   }
 
+  /** Opens the command behind a card: collapsed until "show cli" is pressed. */
+  async function showCli(card: Locator): Promise<void> {
+    const toggle = card.getByRole('button', { name: 'show cli' });
+    assert.equal(await card.locator('.command').isVisible(), false, 'the command starts collapsed');
+    await toggle.click();
+    assert.equal(await card.getByRole('button', { name: 'hide cli' }).getAttribute('aria-expanded'), 'true');
+    await card.locator('.command').waitFor();
+  }
+
+  /** What the inbox shows: cards with their commands behind a toggle, the pipeline strip, the running row. */
+  async function inboxChecks(page: Page): Promise<void> {
+    const card = page.locator('.turn-item', { hasText: 'Approve task T-003' });
+    await showCli(card);
+    assert.match(await card.innerText(), /tinysdd --project .* task approve --id T-003 --by <you> --reason "<why>"/);
+    await card.getByRole('button', { name: 'hide cli' }).click();
+    assert.equal(await card.locator('.command').isVisible(), false, 'hide cli collapses it again');
+    const chips = page.locator('.pipeline .pipe-chip');
+    assert.deepEqual(await chips.allInnerTexts(), ['T-001', 'T-002', 'T-003', 'T-004']);
+    assert.match(await page.locator('.pipeline-summary').innerText(), /1 accepted · 1 running · 1 waiting for you · 1 blocked/);
+    const live = page.locator('.run-rows a.run-row');
+    await live.waitFor();
+    assert.match(await live.innerText(), /T-002\s+qwen · qwen3-coder-30b[\s\S]*follow →/);
+    assert.equal(await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Inbox/ }).getAttribute('aria-current'), 'page');
+    assert.match(await page.getByRole('navigation', { name: 'Project views' }).innerText(), /Inbox\s*1[\s\S]*Tasks\s*1\/4[\s\S]*Runs\s*1 live/);
+    assert.match(await page.locator('.statusline').innerText(), /alpha[\s\S]*feature feat-one/);
+  }
+
   /** A task id with a dot is an id, not a file: a reload of its address still gets the page. */
   async function reloadDotted(page: Page): Promise<void> {
     for (const path of ['/p/alpha/t/T-1.2', `/p/alpha/r/${RUN_ID}`]) {
@@ -410,8 +480,8 @@ describe('the page in a browser', () => {
       assert.equal(response?.status(), 200, path);
       await page.locator('.topbar').waitFor();
     }
-    await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha`);
-    await page.locator('.turn').waitFor();
+    await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/tasks`);
+    await page.locator('table.task-table').waitFor();
   }
 
   /** The commands wrap at spaces only; a word wider than the block scrolls inside the block. */
@@ -429,8 +499,9 @@ describe('the page in a browser', () => {
   /** Opens the run of the running task from the table and watches its output grow, then finish. */
   async function followRun(page: Page, problems: string[]): Promise<void> {
     const project = harness.projectPath('alpha');
-    await page.locator('tr', { hasText: 'T-002' }).getByRole('link', { name: /follow/ }).click();
+    await page.locator('table.task-table tr', { hasText: 'T-002' }).getByRole('link', { name: /follow/ }).click();
     await page.waitForURL(`**/p/alpha/r/${RUN_ID}`);
+    assert.equal(await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Runs/ }).getAttribute('aria-current'), 'page', 'a run belongs to the Runs entry of the navigation');
     const run = page.locator('section.run');
     await run.getByRole('heading', { level: 1 }).getByText(RUN_ID).waitFor();
     await run.locator('.run-who').getByText('qwen', { exact: true }).waitFor();
@@ -487,7 +558,7 @@ describe('the page in a browser', () => {
     await shoot(page, 'run', 'light', 'desktop');
     assert.deepEqual(problems, [], 'no console error, page error or CSP violation on the run view');
     await page.goBack();
-    await page.waitForURL('**/p/alpha');
+    await page.waitForURL('**/p/alpha/tasks');
   }
 
   async function runShots(): Promise<void> {
@@ -517,9 +588,23 @@ describe('the page in a browser', () => {
       assert.ok((await sidewaysScroll(page)) <= 0, 'the project list does not scroll sideways');
       await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha`);
       await page.locator('.turn').getByText('Approve task T-003').waitFor();
-      await shoot(page, 'overview', scheme, 'phone');
-      assert.ok((await sidewaysScroll(page)) <= 0, 'the overview does not scroll sideways');
+      await shoot(page, 'inbox', scheme, 'phone');
+      assert.ok((await sidewaysScroll(page)) <= 0, 'the inbox does not scroll sideways');
+      while ((await page.getByRole('button', { name: 'show cli' }).count()) > 0) {
+        await page.getByRole('button', { name: 'show cli' }).first().click();
+      }
       await checkCommandWrap(page);
+      await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
+      await page.locator('table.task-table').waitFor();
+      await shoot(page, 'tasks', scheme, 'phone');
+      assert.ok((await sidewaysScroll(page)) <= 0, 'the task list does not scroll sideways');
+      for (const view of ['runs', 'conversations', 'changes', 'usage', 'settings']) {
+        await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/${view}`);
+        await page.locator('.view:not([hidden]) h1.view-title').waitFor();
+        await shoot(page, view, scheme, 'phone');
+        assert.ok((await sidewaysScroll(page)) <= 0, `${view} does not scroll sideways`);
+      }
+      await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/tasks`);
       await page.locator('a.task-link', { hasText: 'T-002' }).click();
       await page.waitForURL('**/p/alpha/t/T-002');
       await page.locator('aside.task-dialog').getByText('The worker must keep the public API').waitFor();
@@ -540,7 +625,12 @@ describe('the page in a browser', () => {
     await shoot(page, 'task', 'dark', 'desktop');
     await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha`);
     await page.locator('.turn').getByText('Review the applied run of T-002').waitFor();
-    await shoot(page, 'overview', 'dark', 'desktop');
+    await shoot(page, 'inbox', 'dark', 'desktop');
+    for (const view of ['tasks', 'runs', 'conversations', 'changes', 'usage', 'settings']) {
+      await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/${view}`);
+      await page.locator('.view:not([hidden]) h1.view-title').waitFor();
+      await shoot(page, view, 'dark', 'desktop');
+    }
     await context.close();
   }
 });

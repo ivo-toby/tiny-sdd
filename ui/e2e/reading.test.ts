@@ -109,6 +109,9 @@ describe('reading the page in a browser', () => {
 
   async function open(options: { size?: { width: number; height: number }; scheme?: 'light' | 'dark'; motion?: 'reduce' | 'no-preference'; script?: () => void } = {}): Promise<{ page: Page; problems: string[] }> {
     const context = await browser.newContext({ viewport: options.size ?? DESKTOP, colorScheme: options.scheme ?? 'light', reducedMotion: options.motion ?? 'reduce' });
+    await context.addInitScript((theme) => {
+      window.localStorage.setItem('tsui-theme', theme);
+    }, options.scheme ?? 'light');
     contexts.push(context);
     if (options.script !== undefined) {
       await context.addInitScript(options.script);
@@ -140,8 +143,13 @@ describe('reading the page in a browser', () => {
   const focusedKey = (page: Page): Promise<string | null | undefined> => page.evaluate(() => document.activeElement?.getAttribute('data-key'));
 
   async function openOverview(page: Page): Promise<void> {
-    await page.goto(url('/p/alpha'));
+    await page.goto(url('/p/alpha/tasks'));
     await page.locator('table.task-table').waitFor();
+  }
+
+  async function openInbox(page: Page): Promise<void> {
+    await page.goto(url('/p/alpha'));
+    await page.locator('.turn .turn-item').first().waitFor();
   }
 
   async function openTask(page: Page): Promise<void> {
@@ -179,7 +187,7 @@ describe('reading the page in a browser', () => {
 
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
-    await page.waitForURL('**/p/alpha');
+    await page.waitForURL('**/p/alpha/tasks');
     assert.equal(await focusedKey(page), 'T-002', 'Escape returns focus to the row');
 
     await page.locator('a.task-link', { hasText: 'T-002' }).click();
@@ -197,7 +205,7 @@ describe('reading the page in a browser', () => {
     await dialog.waitFor();
     await page.goBack();
     await dialog.waitFor({ state: 'hidden' });
-    assert.equal(new URL(page.url()).pathname, '/p/alpha', 'Back closes the panel');
+    assert.equal(new URL(page.url()).pathname, '/p/alpha/tasks', 'Back closes the panel');
     await page.goForward();
     await dialog.waitFor();
     assert.equal(new URL(page.url()).pathname, '/p/alpha/t/T-002');
@@ -215,7 +223,7 @@ describe('reading the page in a browser', () => {
     assert.equal(await dialog.evaluate((node) => getComputedStyle(node).animationName), 'task-slide');
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
-    assert.equal(new URL(page.url()).pathname, '/p/alpha');
+    assert.equal(new URL(page.url()).pathname, '/p/alpha/tasks');
     assert.equal(await focusedKey(page), 'T-002');
     await page.goBack();
     assert.notEqual(new URL(page.url()).pathname, '/p/alpha/t/T-002', 'Back left the page it came from, not the closed panel');
@@ -291,14 +299,14 @@ describe('reading the page in a browser', () => {
 
   it('explains terms with a ? that works by keyboard, and shows one hint on the first visit', async () => {
     const { page, problems } = await open();
-    await openOverview(page);
+    await page.goto(url('/p/alpha'));
     const hint = page.locator('.first-hint');
     await hint.waitFor();
-    assert.match(await hint.innerText(), /Only the items under Your turn need you/);
+    assert.match(await hint.innerText(), /Only the items in the Inbox need you/);
     await hint.getByRole('button', { name: 'Got it' }).click();
     await hint.waitFor({ state: 'hidden' });
     await page.reload();
-    await page.locator('table.task-table').waitFor();
+    await page.locator('.turn').waitFor();
     assert.equal(await page.locator('.first-hint').isVisible(), false, 'the dismissal is remembered');
 
     const turnHelp = page.getByRole('button', { name: 'Explain: Your turn' });
@@ -312,6 +320,7 @@ describe('reading the page in a browser', () => {
     assert.equal(await turnHelp.getAttribute('aria-expanded'), 'false');
     assert.equal(await focusedKey(page), 'help:your-turn', 'focus stays on the ? after Escape');
 
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
     await page.getByRole('button', { name: 'Explain: Status' }).click();
     const statuses = page.locator('.help-body:visible');
     for (const word of ['waits for you', 'running', 'ready', 'blocked', 'accepted', 'stale', 'closed', 'superseded']) {
@@ -348,9 +357,10 @@ describe('reading the page in a browser', () => {
       });
     };
     const { page, problems } = await open({ script });
-    await openOverview(page);
+    await openInbox(page);
     assert.equal(await page.evaluate(() => Reflect.get(navigator, 'clipboard')), undefined, 'the clipboard API is gone');
-    const command = page.locator('.turn .command').first();
+    await page.getByRole('button', { name: 'show cli' }).first().click();
+    const command = page.locator('.turn .command:visible').first();
     await command.getByRole('button', { name: /Copy command/ }).click();
     await command.locator('button', { hasText: 'Copied' }).waitFor();
     assert.equal(await command.getByRole('status').innerText(), 'Copied', 'and it is announced');
@@ -361,8 +371,9 @@ describe('reading the page in a browser', () => {
       Object.defineProperty(Navigator.prototype, 'clipboard', { get: () => undefined, configurable: true });
       Reflect.set(document, 'execCommand', () => false);
     } });
-    await openOverview(refused.page);
-    const other = refused.page.locator('.turn .command').first();
+    await openInbox(refused.page);
+    await refused.page.getByRole('button', { name: 'show cli' }).first().click();
+    const other = refused.page.locator('.turn .command:visible').first();
     await other.getByRole('button', { name: /Copy command/ }).click();
     await other.locator('button', { hasText: 'Press ⌘C / Ctrl+C' }).waitFor();
     assert.equal(await other.locator('button', { hasText: 'Copied' }).count(), 0, 'it never says Copied without a copy');
@@ -379,7 +390,7 @@ describe('reading the page in a browser', () => {
     await page.waitForURL(`**/p/alpha/r/${RUN}`);
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
     await crumbs.getByRole('link', { name: 'T-002' }).waitFor();
-    assert.deepEqual(await crumbs.locator('li').allInnerTexts(), ['Projects', 'alpha', 'T-002', RUN]);
+    assert.deepEqual(await crumbs.locator('li').allInnerTexts(), ['alpha', 'T-002', RUN]);
     assert.equal(await crumbs.locator('[aria-current="page"]').innerText(), RUN);
     await page.screenshot({ path: join(SHOTS, 'run-breadcrumb-light-desktop.png') });
 
@@ -397,14 +408,14 @@ describe('reading the page in a browser', () => {
     await page.waitForURL('**/p/alpha/t/T-002');
     await dialogOf(page).waitFor();
     await page.goBack();
-    await page.waitForURL('**/p/alpha');
+    await page.waitForURL('**/p/alpha/tasks');
     await dialogOf(page).waitFor({ state: 'hidden' });
 
     await page.goto(url(`/p/alpha/r/${RUN}`));
-    await page.getByRole('link', { name: 'tiny-sdd-ui' }).click();
+    await page.getByRole('link', { name: 'tiny-sdd', exact: true }).click();
     await page.getByRole('heading', { name: 'Projects' }).waitFor();
     await page.goto(url('/add'));
-    assert.deepEqual(await page.getByRole('navigation', { name: 'Breadcrumb' }).locator('li').allInnerTexts(), ['Projects', 'Add project']);
+    assert.deepEqual(await page.getByRole('navigation', { name: 'Breadcrumb' }).locator('li').allInnerTexts(), ['Add project']);
     assert.deepEqual(problems, []);
   });
 

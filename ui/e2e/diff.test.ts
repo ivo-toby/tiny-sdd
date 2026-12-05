@@ -82,6 +82,9 @@ describe('the diff view in a browser', () => {
 
   async function open(options: { size?: { width: number; height: number }; scheme?: 'light' | 'dark' } = {}): Promise<{ page: Page; problems: string[] }> {
     const context = await browser.newContext({ viewport: options.size ?? DESKTOP, colorScheme: options.scheme ?? 'light', reducedMotion: 'reduce' });
+    await context.addInitScript((theme) => {
+      window.localStorage.setItem('tsui-theme', theme);
+    }, options.scheme ?? 'light');
     contexts.push(context);
     const page = await context.newPage();
     const problems: string[] = [];
@@ -116,7 +119,7 @@ describe('the diff view in a browser', () => {
     assert.equal(new URL(page.url()).pathname, `/p/alpha/r/${SECOND}/changes`);
     assert.deepEqual((await fileNames(page)).sort(), ['big.txt', 'src/a.ts', 'src/stray.txt']);
     const crumbs = await page.getByRole('navigation', { name: 'Breadcrumb' }).innerText();
-    assert.match(crumbs, /Projects[\s\S]*alpha[\s\S]*T-001[\s\S]*Changes/u);
+    assert.match(crumbs, /alpha[\s\S]*T-001[\s\S]*Changes/u);
     assert.match(await page.locator('.diff-facts').innerText(), /Builds on\s+worker-2026-12-01T10-00-05/u);
     const stray = section(page, 'src/stray.txt');
     assert.match(await stray.innerText(), /outside the allowed files/u);
@@ -232,7 +235,7 @@ describe('the diff view in a browser', () => {
 
   it('shows a feature by task and says which paths several tasks changed', async () => {
     const { page, problems } = await open();
-    await page.goto(url('/p/alpha'));
+    await page.goto(url('/p/alpha/changes'));
     await page.getByRole('link', { name: 'feat-one', exact: true }).click();
     await page.locator('.diff-file').first().waitFor();
     assert.equal(new URL(page.url()).pathname, '/p/alpha/f/feat-one/changes');

@@ -15,6 +15,9 @@ const SEEN_MS = 15_000;
 
 async function openPage(browser: Browser, server: TestServer, size: { width: number; height: number }, scheme: 'light' | 'dark'): Promise<{ context: BrowserContext; page: Page; problems: string[] }> {
   const context = await browser.newContext({ viewport: size, colorScheme: scheme, reducedMotion: 'reduce' });
+  await context.addInitScript((theme) => {
+    window.localStorage.setItem('tsui-theme', theme);
+  }, scheme);
   const page = await context.newPage();
   const problems: string[] = [];
   page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
@@ -62,7 +65,8 @@ describe('the conversation in a browser', () => {
     const { context, page, problems } = await openPage(browser, server, DESKTOP, 'light');
     await logIn(page, server.key);
     await page.locator('table.projects-table').getByRole('link', { name: 'alpha' }).click();
-    await page.getByRole('heading', { name: 'Conversations' }).waitFor();
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Conversations/ }).click();
+    await page.getByRole('heading', { level: 1, name: 'Conversations' }).waitFor();
     await page.getByText('No conversations yet.').waitFor();
     await page.getByRole('button', { name: 'New conversation' }).click();
     await page.waitForURL(/\/p\/alpha\/c\/c-[0-9a-f]{12}$/u);
@@ -122,8 +126,8 @@ describe('the conversation in a browser', () => {
     await say(page, 'after the restart');
     await page.locator('.msg-agent', { hasText: 'Hello, you said: after the restart' }).waitFor();
 
-    await page.getByRole('link', { name: /← alpha/u }).click();
-    await page.getByRole('heading', { name: 'Conversations' }).waitFor();
+    await page.getByRole('link', { name: /← All conversations/u }).click();
+    await page.getByRole('heading', { level: 1, name: 'Conversations' }).waitFor();
     await page.locator('.conv-list').getByRole('link', { name: 'hello' }).waitFor();
     assert.deepEqual(problems, [], 'no console error, page error or CSP violation');
     await context.close();
@@ -132,14 +136,14 @@ describe('the conversation in a browser', () => {
   it('fits a phone in the dark theme, and deletes a conversation', async () => {
     const { context, page, problems } = await openPage(browser, server, PHONE, 'dark');
     await logIn(page, server.key);
-    await page.locator('table.projects-table').getByRole('link', { name: 'alpha' }).click();
+    await page.goto(`http://127.0.0.1:${String(server.port)}/p/alpha/conversations`);
     await page.locator('.conv-list').getByRole('link', { name: 'hello' }).click();
     await page.locator('.msg-agent').first().waitFor();
     assert.ok((await sidewaysScroll(page)) <= 0, 'the conversation does not scroll sideways on a phone');
     await page.screenshot({ path: join(SHOTS, 'conversation-dark-phone.png'), fullPage: true });
     await page.getByRole('button', { name: 'Delete conversation' }).click();
     await page.getByRole('button', { name: /Click again/u }).click();
-    await page.getByRole('heading', { name: 'Conversations' }).waitFor();
+    await page.getByRole('heading', { level: 1, name: 'Conversations' }).waitFor();
     await page.getByText('No conversations yet.').waitFor();
     assert.deepEqual(problems, []);
     await context.close();
@@ -150,10 +154,11 @@ describe('the conversation in a browser', () => {
     const { context, page } = await openPage(browser, bare, DESKTOP, 'light');
     await logIn(page, bare.key);
     await page.locator('table.projects-table').getByRole('link', { name: 'alpha' }).click();
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Conversations/ }).click();
     await page.getByRole('button', { name: 'New conversation' }).click();
     await page.getByText(/controller\.provider/u).waitFor();
     await page.getByText('CONTROLLER_NOT_CONFIGURED').waitFor();
-    assert.match(page.url(), /\/p\/alpha$/u);
+    assert.match(page.url(), /\/p\/alpha\/conversations$/u);
     await context.close();
     await bare.close();
   });

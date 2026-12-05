@@ -112,8 +112,10 @@ describe('task actions in a browser', () => {
     await logIn(page);
     const turn = page.locator('.turn');
 
-    // 1. Approve: the form shows what the approval binds, the command stays visible, nothing runs until Confirm.
+    // 1. Approve: the form shows what the approval binds, the command is behind "show cli", nothing runs until Confirm.
     const approve = item(page, 'Approve task T-001');
+    assert.equal(await approve.locator('.command').isVisible(), false, 'the command starts collapsed');
+    await approve.getByRole('button', { name: 'show cli' }).click();
     await approve.getByText('tinysdd --project').waitFor();
     assert.match(await approve.innerText(), /task approve --id T-001 --by <you> --reason "<why>"/);
     await approve.getByRole('button', { name: 'Approve…' }).click();
@@ -165,6 +167,7 @@ describe('task actions in a browser', () => {
     writeLaunch(project(), NEW_LAUNCH, new Date().toISOString(), null);
     touchTasks(project(), (counter += 1));
     await turn.getByText('Nothing waits for you.').waitFor();
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
     await page.locator('a.task-link', { hasText: 'T-001' }).click();
     const detail = page.locator('aside.task-dialog');
     const stop = detail.getByRole('button', { name: 'Stop worker…' });
