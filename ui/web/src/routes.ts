@@ -13,6 +13,7 @@ export type Route =
   | { readonly name: 'conversation'; readonly projectId: string; readonly conversationId: string }
   | { readonly name: 'changes'; readonly projectId: string; readonly subject: DiffSubject }
   | { readonly name: 'add' }
+  | { readonly name: 'settings' }
   | { readonly name: 'repair'; readonly projectId: string }
   | { readonly name: 'not-found' };
 
@@ -65,15 +66,15 @@ function parseProjectRoute(projectId: string, rest: readonly (string | undefined
   return marker === 'r' ? { name: 'run', projectId, runId: taskId } : NOT_FOUND;
 }
 
-/** `/`, `/add`, `/p/:projectId` (the inbox), `/p/:projectId/(inbox|tasks|runs|conversations|changes|usage|settings)`, `/p/:projectId/repair`, `/p/:projectId/t/:taskId`, `/p/:projectId/r/:runId`, `/p/:projectId/c/:conversationId`, and `/p/:projectId/(r|t|f)/:id/changes`. */
+/** `/`, `/add`, `/settings` (the daemon settings), `/p/:projectId` (the inbox), `/p/:projectId/(inbox|tasks|runs|conversations|changes|usage|settings)`, `/p/:projectId/repair`, `/p/:projectId/t/:taskId`, `/p/:projectId/r/:runId`, `/p/:projectId/c/:conversationId`, and `/p/:projectId/(r|t|f)/:id/changes`. */
 export function parseRoute(pathname: string): Route {
   const parts = pathname.split('/').filter((part) => part !== '').map(decode);
   const [first, projectId, ...rest] = parts;
   if (parts.length === 0) {
     return { name: 'projects' };
   }
-  if (first === 'add') {
-    return parts.length === 1 ? { name: 'add' } : NOT_FOUND;
+  if (first === 'add' || first === 'settings') {
+    return parts.length === 1 ? { name: first } : NOT_FOUND;
   }
   return first === 'p' && projectId !== undefined ? parseProjectRoute(projectId, rest) : NOT_FOUND;
 }
@@ -89,43 +90,18 @@ export function viewPath(projectId: string, view: ProjectViewName): string {
 
 /** The project a route belongs to when it shows the project's shell (navigation and status line); null elsewhere. */
 export function shellProjectId(route: Route): string | null {
-  switch (route.name) {
-    case 'project':
-    case 'task':
-    case 'run':
-    case 'conversation':
-    case 'changes':
-      return route.projectId;
-    case 'projects':
-    case 'add':
-    case 'repair':
-    case 'not-found':
-      return null;
-  }
+  return route.name === 'repair' || !('projectId' in route) ? null : route.projectId;
 }
+
+const VIEW_OF_ROUTE: Readonly<Partial<Record<Route['name'], ProjectViewName>>> = { task: 'tasks', run: 'runs', conversation: 'conversations', changes: 'changes' };
 
 /** The navigation entry a route belongs to. */
 export function viewOfRoute(route: Route): ProjectViewName | null {
-  switch (route.name) {
-    case 'project':
-      return route.view;
-    case 'task':
-      return 'tasks';
-    case 'run':
-      return 'runs';
-    case 'conversation':
-      return 'conversations';
-    case 'changes':
-      return 'changes';
-    case 'projects':
-    case 'add':
-    case 'repair':
-    case 'not-found':
-      return null;
-  }
+  return route.name === 'project' ? route.view : (VIEW_OF_ROUTE[route.name] ?? null);
 }
 
 export const ADD_PATH = '/add';
+export const SETTINGS_PATH = '/settings';
 
 export function repairPath(projectId: string): string {
   return `${projectPath(projectId)}/repair`;

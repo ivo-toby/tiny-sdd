@@ -191,7 +191,7 @@ function notConfigured(missing: readonly string[]): Result<never> {
   const names = missing.map((name) => `"${PREFIX}${name}"`).join(' and ');
   return fail(
     'CONTROLLER_NOT_CONFIGURED',
-    `The controlling agent has no ${names}. Set ${names} in the daemon config (for example {"controller": {"provider": "anthropic", "model": "claude-sonnet-4-5"}}), or give this project a "controller" override in projects.json, then restart the daemon.`,
+    `The controlling agent has no ${names}. Set ${names} in the daemon config (for example {"controller": {"provider": "anthropic", "model": "claude-sonnet-4-5"}}), or give this project a "controller" override in projects.json, or set it on the Settings page. A saved value applies to the next conversation; no restart is needed.`,
   );
 }
 

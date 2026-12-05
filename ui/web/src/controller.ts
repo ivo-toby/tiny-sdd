@@ -7,6 +7,7 @@ import { leaveConversations, syncConversations } from './conversation-controller
 import { syncChanges } from './diff/controller.js';
 import { openStream, type Stream } from './events.js';
 import { enterRun, leaveRun } from './run-controller.js';
+import { syncSettings } from './settings-controller.js';
 import { parseRoute, shellProjectId, viewPath, type Route } from './routes.js';
 import { detailKey, notify, state } from './store.js';
 
@@ -203,6 +204,7 @@ export function applyRoute(route: Route): void {
   }
   syncConversations(route, { authLost, navigate });
   syncChanges(route, { authLost });
+  syncSettings(route, { authLost, refreshProject });
   notify();
 }
 

@@ -37,28 +37,44 @@ function changesCrumbs(state: State, route: Extract<State['route'], { name: 'cha
   return [project, ...task, { text: subject.id, href: runPath(projectId, subject.id), code: true }, here];
 }
 
+const PLAIN_PAGES: Readonly<Partial<Record<State['route']['name'], string>>> = { add: 'Add project', settings: 'Settings' };
+
+type ProjectPage = Extract<State['route'], { name: 'task' | 'repair' | 'conversation' | 'project' }>;
+
+function projectCrumbs(state: State, route: ProjectPage): Crumb[] {
+  const project: Crumb = { text: projectName(state, route.projectId), href: projectPath(route.projectId) };
+  switch (route.name) {
+    case 'task':
+      return [project, { text: 'tasks', href: viewPath(route.projectId, 'tasks') }, { text: route.taskId, href: null, code: true }];
+    case 'repair':
+      return [project, { text: 'Repair', href: null }];
+    case 'conversation':
+      return [project, { text: 'conversations', href: viewPath(route.projectId, 'conversations') }, { text: 'Conversation', href: null }];
+    case 'project':
+      return [project, { text: route.view, href: null }];
+  }
+}
+
+const PROJECT_PAGES: readonly string[] = ['task', 'repair', 'conversation', 'project'];
+
+function isProjectPage(route: State['route']): route is ProjectPage {
+  return PROJECT_PAGES.includes(route.name);
+}
+
 /** Where the operator is, from the project down (the brand before it is the link to the project list); every part but the last is a link. */
 export function crumbsOf(state: State): Crumb[] {
   const { route } = state;
-  switch (route.name) {
-    case 'task':
-      return [{ text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: 'tasks', href: viewPath(route.projectId, 'tasks') }, { text: route.taskId, href: null, code: true }];
-    case 'run':
-      return runCrumbs(state, route.projectId, route.runId);
-    case 'changes':
-      return changesCrumbs(state, route);
-    case 'add':
-      return [{ text: 'Add project', href: null }];
-    case 'repair':
-      return [{ text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: 'Repair', href: null }];
-    case 'conversation':
-      return [{ text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: 'conversations', href: viewPath(route.projectId, 'conversations') }, { text: 'Conversation', href: null }];
-    case 'project':
-      return [{ text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: route.view, href: null }];
-    case 'projects':
-    case 'not-found':
-      return [];
+  const plain = PLAIN_PAGES[route.name];
+  if (plain !== undefined) {
+    return [{ text: plain, href: null }];
   }
+  if (route.name === 'run') {
+    return runCrumbs(state, route.projectId, route.runId);
+  }
+  if (route.name === 'changes') {
+    return changesCrumbs(state, route);
+  }
+  return isProjectPage(route) ? projectCrumbs(state, route) : [];
 }
 
 function crumbNode(crumb: Crumb): HTMLElement {

@@ -9,6 +9,8 @@ describe('parseRoute', () => {
     assert.deepEqual(parseRoute('/p/alpha'), { name: 'project', projectId: 'alpha', view: 'inbox' });
     assert.deepEqual(parseRoute('/add'), { name: 'add' });
     assert.deepEqual(parseRoute('/add/'), { name: 'add' });
+    assert.deepEqual(parseRoute('/settings'), { name: 'settings' });
+    assert.deepEqual(parseRoute('/settings/'), { name: 'settings' });
     assert.deepEqual(parseRoute('/p/alpha/repair'), { name: 'repair', projectId: 'alpha' });
     assert.deepEqual(parseRoute('/p/alpha/t/T-003'), { name: 'task', projectId: 'alpha', taskId: 'T-003' });
     assert.deepEqual(parseRoute('/p/alpha/t/T-003/'), { name: 'task', projectId: 'alpha', taskId: 'T-003' });
@@ -34,7 +36,7 @@ describe('parseRoute', () => {
     assert.equal(viewOfRoute(parseRoute('/p/alpha/c/c1')), 'conversations');
     assert.equal(viewOfRoute(parseRoute('/p/alpha/t/T-1/changes')), 'changes');
     assert.equal(viewOfRoute(parseRoute('/p/alpha/usage')), 'usage');
-    for (const path of ['/', '/add', '/p/alpha/repair', '/nothing']) {
+    for (const path of ['/', '/add', '/settings', '/p/alpha/repair', '/nothing']) {
       assert.equal(shellProjectId(parseRoute(path)), null, path);
       assert.equal(viewOfRoute(parseRoute(path)), null, path);
     }
@@ -42,7 +44,7 @@ describe('parseRoute', () => {
 
   it('decodes ids and refuses anything else', () => {
     assert.deepEqual(parseRoute('/p/my%20proj/t/a%2Fb'), { name: 'task', projectId: 'my proj', taskId: 'a/b' });
-    for (const path of ['/x', '/p', '/p/a/t', '/p/a/x/b', '/p/a/t/b/c', '/p/a/r', '/p/a/r/b/c', '/p/%E0%A4%A', '/add/x', '/p/a/repair/x']) {
+    for (const path of ['/x', '/p', '/p/a/t', '/p/a/x/b', '/p/a/t/b/c', '/p/a/r', '/p/a/r/b/c', '/p/%E0%A4%A', '/add/x', '/settings/x', '/p/a/repair/x']) {
       assert.deepEqual(parseRoute(path), { name: 'not-found' }, path);
     }
   });

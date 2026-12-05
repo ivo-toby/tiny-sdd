@@ -4,7 +4,7 @@ import { formatClock } from '../format.js';
 import { ADD_PROJECT_COMMAND, isRepairable, unavailableFix } from '../hints.js';
 import { isActive } from '../model.js';
 import { Region } from '../region.js';
-import { ADD_PATH, projectPath, repairPath } from '../routes.js';
+import { ADD_PATH, SETTINGS_PATH, projectPath, repairPath } from '../routes.js';
 import type { State } from '../store.js';
 import { turnItems, yourTurnCount } from '../turn.js';
 
@@ -108,7 +108,7 @@ function body(state: State): Node[] {
 
 export function createProjectsView(): ProjectsView {
   const content = new Region(el('div', { class: 'projects-body' }));
-  const root = el('section', { class: 'page-section' }, el('div', { class: 'page-head' }, el('h1', {}, 'Projects'), addLink()), content.root);
+  const root = el('section', { class: 'page-section' }, el('div', { class: 'page-head' }, el('h1', {}, 'Projects'), el('span', { class: 'page-head-actions' }, el('a', { class: 'button', href: SETTINGS_PATH }, 'Settings'), addLink())), content.root);
   return {
     root,
     update(state) {

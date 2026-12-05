@@ -13,6 +13,7 @@ import { isRecord } from '../dist/result.js';
 import { makeTempDir } from '../dist/testing.js';
 import { appendEvents, checkStep, finishRun, readStep, startRun, thinkingStep, type RawEvent } from '../dist/tinysdd/run-fixtures.js';
 import { REAL_CLI } from '../dist/tinysdd/stub-binary.js';
+import { createSettingsRig } from './settings-rig.ts';
 
 const WEB_ROOT = fileURLToPath(new URL('../dist/web/', import.meta.url));
 const SHOTS = fileURLToPath(new URL('./screenshots/', import.meta.url));
@@ -162,7 +163,7 @@ async function openPage(browser: Browser, harness: Harness, options: { width: nu
   page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
   page.on('console', (message) => {
     if (message.type() === 'error') {
-      problems.push(`console: ${message.text()}`);
+      problems.push(`console: ${message.text()} ${message.location().url}`);
     }
   });
   await page.goto(`http://127.0.0.1:${String(harness.port)}/`);
@@ -193,7 +194,7 @@ describe('the page in a browser', () => {
     const piDirectory = join(fixtureDirectory, 'pi');
     mkdirSync(piDirectory);
     writeFileSync(join(piDirectory, 'models.json'), JSON.stringify(PI_MODELS));
-    harness = await startHarness({ projects: [{ name: 'alpha' }, { name: 'bare', initialised: false }], next: join(fixtureDirectory, 'before.json'), server: { staticRoot: WEB_ROOT, piAgentDir: piDirectory, runPoll: { pollMs: 100, maxPollMs: 300 } } });
+    harness = await startHarness({ projects: [{ name: 'alpha' }, { name: 'bare', initialised: false }], next: join(fixtureDirectory, 'before.json'), server: { staticRoot: WEB_ROOT, piAgentDir: piDirectory, runPoll: { pollMs: 100, maxPollMs: 300 } }, settings: createSettingsRig().settings });
     harness.stub.set({ passthrough: { 'worker events': REAL_CLI, init: REAL_CLI } });
     const project = harness.projectPath('alpha');
     writeBriefs(project);
@@ -252,7 +253,8 @@ describe('the page in a browser', () => {
     await nav.getByRole('link', { name: /^Conversations/ }).click();
     await page.getByRole('button', { name: 'New conversation' }).waitFor();
     await nav.getByRole('link', { name: /^Settings/ }).click();
-    await page.getByText('Settings come with #253.').waitFor();
+    await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor();
+    await page.getByRole('button', { name: 'all projects' }).waitFor();
     await page.goBack();
     await page.waitForURL('**/p/alpha/conversations');
     await page.locator('.topbar').getByRole('button', { name: 'Light theme' }).click();
@@ -391,6 +393,13 @@ describe('the page in a browser', () => {
     assert.equal(await turn.getAttribute('aria-live'), 'polite');
     await turn.getByText('Approve task T-003').waitFor();
     await inboxChecks(page);
+    // The "show cli" toggle shares the row of the action buttons, at the right.
+    const approve = page.locator('.turn-item', { hasText: 'Approve task T-003' });
+    const button = await approve.getByRole('button', { name: 'Approve…' }).boundingBox();
+    const toggle = await approve.getByRole('button', { name: 'show cli' }).boundingBox();
+    assert.ok(button !== null && toggle !== null);
+    assert.ok(Math.abs(button.y + button.height / 2 - (toggle.y + toggle.height / 2)) < button.height / 2, 'the toggle is on the row of the buttons');
+    assert.ok(toggle.x > button.x + button.width, 'and right of them');
     await shoot(page, 'inbox', 'light', 'desktop');
     await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
     await page.waitForURL('**/p/alpha/tasks');

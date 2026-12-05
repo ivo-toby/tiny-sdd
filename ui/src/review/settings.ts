@@ -192,7 +192,7 @@ export function resolveReviewer(config: ReviewerConfig, override: ReviewerOverri
     const missing = [...(provider === undefined ? ['"reviewer.provider"'] : []), ...(model === undefined ? ['"reviewer.model"'] : [])].join(' and ');
     return fail(
       'REVIEWER_NOT_CONFIGURED',
-      `The reviewer has no ${missing}. Set ${missing} in the daemon config (for example {"reviewer": {"provider": "anthropic", "model": "claude-opus-4-5"}}), or give this project a "reviewer" override in projects.json, then restart the daemon. There is no default model.`,
+      `The reviewer has no ${missing}. Set ${missing} in the daemon config (for example {"reviewer": {"provider": "anthropic", "model": "claude-opus-4-5"}}), or give this project a "reviewer" override in projects.json, or set it on the Settings page. A saved value applies to the next review; no restart is needed. There is no default model.`,
     );
   }
   return ok({
@@ -213,7 +213,7 @@ export function delegatedLabel(operatorName: string): string {
 /** The loop needs an operator to act for, and a reviewer; the refusal names the key to set. */
 export function loopReadiness(review: EffectiveReview, reviewer: Result<EffectiveReviewer>): Result<{ readonly operator: string; readonly reviewer: EffectiveReviewer }> {
   if (review.operator === undefined) {
-    return fail('REVIEW_OPERATOR_MISSING', 'The review loop has no "review.operator". Set "review.operator" in the daemon config to the name the loop acts for (it is recorded as "tiny-sdd-ui review loop, delegated by <operator>"), or give this project a "review" override in projects.json, then restart the daemon.');
+    return fail('REVIEW_OPERATOR_MISSING', 'The review loop has no "review.operator". Set "review.operator" in the daemon config to the name the loop acts for (it is recorded as "tiny-sdd-ui review loop, delegated by <operator>"), or give this project a "review" override in projects.json, or set it on the Settings page. A saved value applies to the next pass of the loop; no restart is needed.');
   }
   return reviewer.ok ? ok({ operator: review.operator, reviewer: reviewer.value }) : reviewer;
 }

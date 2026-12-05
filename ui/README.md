@@ -122,7 +122,7 @@ folder 0700) and a random access key:
 
 The daemon reads the file at start. Change it by hand, then restart, or change
 `controller`, `reviewer`, `review`, `projectRoots`, `host` and `port` through
-the [settings routes](#settings-routes), which write this file and apply what
+the [settings routes](#settings-routes) (or the Settings view of the page), which write this file and apply what
 can be applied without a restart. An unknown
 key, or a value of the wrong type, fails with `CONFIG_INVALID`; the message
 names the key.
@@ -258,6 +258,8 @@ is dark by default (a toggle in the top bar switches to light, and the choice is
 kept in this browser; the system's colour scheme does not pick the theme), works
 by keyboard and fits a phone.
 
+- **Settings** (`/settings`), linked from the project list: the daemon scope of
+  the settings view alone, for when no project is open.
 - **Projects** (`/`). One row per registered project: name, path, whether it is
   available, how many items wait for you, how many workers run, and when its
   state was last read. An unavailable project shows its reason, a command to
@@ -294,7 +296,23 @@ by keyboard and fits a phone.
     workers used; a number TinySDD did not get from every source shows as
     unknown, not as zero. The count in the navigation is the total, with a `+`
     when some numbers are unknown.
-  - **Settings** (`/p/ID/settings`): a placeholder; its contents come with #253.
+  - **Settings** (`/p/ID/settings`): the daemon defaults and this project's
+    overrides, with a switch between **all projects** and the project. Models:
+    provider, model and thinking of the controller and the reviewer, chosen from
+    Pi's list (names only), and the project's worker, read only (changing it needs
+    the `tinysdd` CLI). Review loop: whether it starts after every worker run,
+    the threshold as P0 to P4 buttons, most rounds, the operator name and
+    **Accept without me**. In a project, a field left empty follows the default,
+    shown as "follows default: X"; clearing an override sends `null` and the
+    project follows the default again. The daemon scope also has host, port,
+    the folders that may hold projects and the names of the environment variables
+    passed to the controller and the reviewer, each marked **restart to apply**
+    (a notice stays up while a saved value is not yet in use). **Save** sends only
+    the fields you changed, shows a refusal next to its field and says which
+    changes are live and which need a restart; **Discard** goes back to the saved
+    values. What you typed is kept when the page redraws, and the status line and
+    the inbox follow a saved review setting at once. The access key and the values
+    of environment variables are never on the page.
 
   A task, a run, a conversation and a diff open inside the same shell and keep
   the navigation entry they belong to (Tasks, Runs, Conversations, Changes).
@@ -460,7 +478,7 @@ Add a `controller` object to the daemon config and restart (or save it through [
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `provider`, `model` | none | Pi's `--provider` and `--model`. There is no default: without both (here or in a project override) the page refuses to start a conversation with `CONTROLLER_NOT_CONFIGURED`, naming the missing key. |
+| `provider`, `model` | none | Pi's `--provider` and `--model`. There is no default: without both (here or in a project override) the page refuses to start a conversation with `CONTROLLER_NOT_CONFIGURED`, naming the missing key. Set them on the Settings page (or through `PUT /api/settings`); a saved value applies to the next conversation, with no restart. |
 | `thinking` | Pi's own | `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. |
 | `piBin` | `pi` | The Pi executable: a name found on the daemon's `PATH`, or an absolute path. |
 | `skillPath` | `~/.agents/tinysdd/skills/tinysdd` | The `tinysdd` skill folder that `tinysdd setup` installs. A folder without `SKILL.md` is refused with `CONTROLLER_SKILL_MISSING`. |

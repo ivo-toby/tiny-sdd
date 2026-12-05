@@ -220,6 +220,16 @@ describe('task actions in a browser', () => {
     await options.first().waitFor();
     await eventually(async () => (await options.allTextContents()).join() === 'docs/reviews/T-001/round-1.md');
     await notes.press('ArrowDown');
+    // The open list must belong to the theme and be readable in both; the theme attribute is switched without touching the focus.
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((name) => {
+        document.documentElement.setAttribute('data-theme', name);
+      }, theme);
+      await review.screenshot({ path: join(SHOTS, `actions-suggestions-${theme}.png`) });
+    }
+    await page.evaluate(() => {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    });
     assert.equal(await notes.getAttribute('aria-activedescendant'), await options.first().getAttribute('id'));
     await notes.press('Enter');
     assert.equal(await reviewForm.locator('.suggest-option').count(), 1);
