@@ -6,6 +6,7 @@ import { makeProjectDir } from '../projects/fixtures.js';
 import type { ReviewEngine } from '../review/engine.js';
 import { createProjectHub, type HubOptions, type ProjectHub } from '../projects/hub.js';
 import { registryPath, writeFileAtomic } from '../projects/registry.js';
+import type { SettingsService } from '../settings/service.js';
 import { closeServer, createServer, listen, type ServerOptions } from '../server.js';
 import { makeTempDir, TEST_ACCESS_KEY } from '../testing.js';
 import { createStub, FIXTURE_PROJECT, type Stub } from '../tinysdd/stub-binary.js';
@@ -23,6 +24,10 @@ export interface HarnessOptions {
   /** Absolute path of a `next` fixture; default is the recorded one. */
   readonly next?: string;
   /** Builds the review loop from the harness's hub, data directory and stub; started with the harness, closed with it. */
+  /** More recorded CLI answers by command, for example `{ 'config show': 'config-show.json' }`. */
+  readonly replay?: Readonly<Record<string, string>>;
+  /** Builds the settings service from the harness's hub and data directory. */
+  readonly settings?: (context: { readonly hub: ProjectHub; readonly dataDir: string; readonly root: string }) => SettingsService;
   readonly review?: (context: { readonly hub: ProjectHub; readonly dataDir: string; readonly stub: Stub; readonly root: string }) => ReviewEngine;
 }
 
@@ -92,12 +97,13 @@ async function startHub(root: string, stub: Stub, options: HarnessOptions, annou
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
   const root = makeTempDir();
   const stub = createStub(join(root, 'stub'));
-  stub.set({ replay: { 'config validate': 'config-validate.json', ...(options.next === undefined ? {} : { next: options.next }) } });
+  stub.set({ replay: { 'config validate': 'config-validate.json', ...options.replay, ...(options.next === undefined ? {} : { next: options.next }) } });
   const announced: string[] = [];
   const errors: string[] = [];
   const { hub, dataDir, paths } = await startHub(root, stub, options, announced);
   const review = options.review?.({ hub, dataDir, stub, root });
   review?.start();
+  const settings = options.settings?.({ hub, dataDir, root });
   const server: Server = createServer({
     version: '0.0.0-test',
     tinysdd: { version: '0.0.0-test', path: stub.path },
@@ -111,6 +117,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     staticRoot: join(root, 'web'),
     onError: (line) => errors.push(line),
     ...(review === undefined ? {} : { review }),
+    ...(settings === undefined ? {} : { settings }),
     ...options.server,
   });
   const listening = await listen(server, '127.0.0.1', 0);

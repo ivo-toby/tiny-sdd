@@ -4,6 +4,7 @@ import { makeTempDir } from '../testing.js';
 import { createReviewEngine, type ReviewEngine } from './engine.js';
 import { FakeClient, FakeProject, findingsAnswer, makeClock, makeLaunch, makeTask, scriptedFactory, Starts, writeRun, type Script, type VerifyMode } from './engine-fixtures.js';
 import { pickOr } from './text.js';
+import type { EngineDeps } from './ports.js';
 import type { ReviewConfig, ReviewerConfig, ReviewerOverride } from './settings.js';
 
 export const PROJECT = 'alpha';
@@ -20,6 +21,8 @@ export interface RigOptions {
   /** What the fake `task verify` does; default: it records a pass. */
   readonly verify?: VerifyMode;
   readonly timeoutMs?: number;
+  /** Replaces the static `review` and `reviewer`: an object read at use time, as the daemon's live settings are. */
+  readonly config?: EngineDeps['config'];
   /** Reuse a folder, project and client: a "restart" of the daemon. */
   readonly from?: Rig;
 }
@@ -80,7 +83,7 @@ export function makeRig(options: RigOptions = {}): Rig {
     factory: scriptedFactory(options.script ?? (() => findingsAnswer([])), starts),
     promptFile: '/unused',
     env: {},
-    config: { reviewer: pickOr(REVIEWER, options.reviewer), review: pickOr(ON, options.review) },
+    config: options.config ?? { reviewer: pickOr(REVIEWER, options.reviewer), review: pickOr(ON, options.review) },
     now: clock,
     announce: (line) => announced.push(line),
     ...(options.timeoutMs === undefined ? {} : { reviewTimeoutMs: options.timeoutMs }),

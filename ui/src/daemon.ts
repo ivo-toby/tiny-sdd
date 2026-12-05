@@ -17,6 +17,8 @@ import {
 import { describeError, fail, ok, type Result } from './result.js';
 import type { ReviewEngine } from './review/engine.js';
 import { createReviewService } from './review/wiring.js';
+import { createLiveSettings } from './settings/live-settings.js';
+import { createSettingsService, type SettingsService } from './settings/service.js';
 import { createProjectHub, type ProjectHub } from './projects/hub.js';
 import { closeServer, createServer, listen, type ServerOptions } from './server.js';
 import { connectHost, isRecordedDaemon } from './daemon-verify.js';
@@ -96,7 +98,7 @@ const PROMPT_FILE = fileURLToPath(new URL('./conversations/controller-prompt.md'
 const REVIEW_PROMPT_FILE = fileURLToPath(new URL('./review/reviewer-prompt.md', import.meta.url));
 const ENTRY_FILE = fileURLToPath(new URL('./bin.js', import.meta.url));
 
-function serverOptions(prepared: Prepared, version: string, services: { readonly hub: ProjectHub; readonly conversations: ConversationManager; readonly review: ReviewEngine }, announce: (line: string) => void): ServerOptions {
+function serverOptions(prepared: Prepared, version: string, services: { readonly hub: ProjectHub; readonly conversations: ConversationManager; readonly review: ReviewEngine; readonly settings: SettingsService }, announce: (line: string) => void): ServerOptions {
   const { config, tinysdd } = prepared;
   return {
     version,
@@ -111,7 +113,19 @@ function serverOptions(prepared: Prepared, version: string, services: { readonly
     staticRoot: STATIC_ROOT,
     conversations: services.conversations,
     review: services.review,
+    settings: services.settings,
     onError: announce,
+  };
+}
+
+/** The services that read settings at use time: a saved controller, reviewer or review setting reaches the next conversation or review. */
+function createServices(prepared: Prepared, hub: ProjectHub, announce: (line: string) => void): { readonly conversations: ConversationManager; readonly review: ReviewEngine; readonly settings: SettingsService } {
+  const { config, tinysdd } = prepared;
+  const live = createLiveSettings(config);
+  return {
+    conversations: createConversationManager({ dataDir: config.dataDir, controller: config.controller, controllerSource: live.controller, promptFile: PROMPT_FILE }),
+    review: createReviewService({ hub, dataDir: config.dataDir, binaryPath: tinysdd.path, config: live.reviewConfig, promptFile: REVIEW_PROMPT_FILE, announce }),
+    settings: createSettingsService({ configFile: prepared.configFile, dataDir: config.dataDir, live, hub }),
   };
 }
 
@@ -123,9 +137,8 @@ export async function runForeground(
 ): Promise<Result<void>> {
   const { config, tinysdd, pidFile } = prepared;
   const hub = await createProjectHub({ dataDir: config.dataDir, binaryPath: tinysdd.path, announce });
-  const conversations = createConversationManager({ dataDir: config.dataDir, controller: config.controller, promptFile: PROMPT_FILE });
-  const review = createReviewService({ hub, dataDir: config.dataDir, binaryPath: tinysdd.path, reviewer: config.reviewer, review: config.review, promptFile: REVIEW_PROMPT_FILE, announce });
-  const server = createServer(serverOptions(prepared, version, { hub, conversations, review }, announce));
+  const { conversations, review, settings } = createServices(prepared, hub, announce);
+  const server = createServer(serverOptions(prepared, version, { hub, conversations, review, settings }, announce));
   const listening = await listen(server, config.host, config.port);
   if (!listening.ok) {
     await review.close();

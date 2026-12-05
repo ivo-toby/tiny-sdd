@@ -120,7 +120,10 @@ folder 0700) and a random access key:
 }
 ```
 
-The daemon reads the file once at start. Change it, then restart. An unknown
+The daemon reads the file at start. Change it by hand, then restart, or change
+`controller`, `reviewer`, `review`, `projectRoots`, `host` and `port` through
+the [settings routes](#settings-routes), which write this file and apply what
+can be applied without a restart. An unknown
 key, or a value of the wrong type, fails with `CONFIG_INVALID`; the message
 names the key.
 
@@ -438,7 +441,7 @@ account whose files you would not hand to a coding agent, and read the tool rows
 
 ### Settings
 
-Add a `controller` object to the daemon config and restart:
+Add a `controller` object to the daemon config and restart (or save it through [`PUT /api/settings`](#settings-routes), which applies it to the next conversation without a restart):
 
 ```json
 {
@@ -651,8 +654,8 @@ P3 and P4 muted). Amber is used only where you must act.
 | `review.autoAccept` | `false` | See below. |
 | `review.operator` | none | Who the loop acts for. Recorded as `--by` in the form `tiny-sdd-ui review loop, delegated by <operator>`. **Without it the loop does not start** (`REVIEW_OPERATOR_MISSING`), and the task panel says which key to set. |
 
-A project can override `reviewer.provider`, `reviewer.model`, `reviewer.thinking`
-and every `review` key in its entry of `projects.json`; the override wins over the
+`reviewer` and `review` apply to the next review without a restart when saved through [`PUT /api/settings`](#settings-routes). A project can override `reviewer.provider`, `reviewer.model`, `reviewer.thinking`
+and every `review` key in its entry of `projects.json` (or through `PUT /api/projects/:id/settings`); the override wins over the
 daemon config for that project only:
 
 ```json
@@ -739,6 +742,73 @@ hang) and the stub `tinysdd`, in unit tests and in the browser test. Not verifie
 - loops across several projects at once under real load, and a project with a
   very large diff (the brief given to the reviewer is cut at 64 KiB and the patch at 256 KiB; the bounds were
   not tuned on real runs).
+
+## Settings routes
+
+`GET` and `PUT /api/settings` read and change the daemon config; `GET` and `PUT
+/api/projects/:id/settings` read and change one project's overrides. Every
+route needs a session; the `PUT`s also need the Host and Origin checks. They
+exist for the settings view of the page and answer `{ "ok": true, "data": ... }`
+or `{ "ok": false, "error": { "code", "message" } }`. The wire types are in
+`src/api/settings-contract.d.ts`.
+
+**`GET /api/settings`** answers `host`, `port`, `projectRoots` (the configured
+list or `null`), `effectiveProjectRoots`, `controller`, `reviewer`, `review`
+(each only with the keys that are set), `defaults` (what an unset key means),
+`apply` and `restartPending`. The access key, any other key of the file, and the
+value of any environment variable are never in it; `envPassthrough` is names
+only. `apply` maps each setting (`host`, `port`, `projectRoots`, or
+`section.key`) to `"live"` or `"restart"`. `restartPending` lists the `restart`
+settings whose saved value differs from the one the running daemon uses.
+
+**`PUT /api/settings`** takes an object with any of `controller`, `reviewer`,
+`review`, `projectRoots`, `host`, `port`, and answers like `GET`. A section is
+merged key by key into the saved one: `{ "review": { "threshold": "P1" } }` keeps
+the other `review` keys, a key set to `null` is removed, and a section (or
+`projectRoots`) set to `null` is removed whole. `host` and `port` cannot be
+`null`. Every field is checked by the same loader the daemon reads its config
+with (so a value the daemon would refuse at start is refused here), all fields
+are checked before anything is written, and the file is replaced atomically
+(a temp file in the same folder, then a rename; the file mode is kept). The
+access key and every key this version does not know stay as they are, and
+nothing here can read or change the access key. Errors, all `400` unless noted:
+`SETTINGS_CONTROLLER_INVALID`, `SETTINGS_REVIEWER_INVALID`,
+`SETTINGS_REVIEW_INVALID`, `SETTINGS_PROJECT_ROOTS_INVALID`,
+`SETTINGS_HOST_INVALID` (also for `0.0.0.0` or `::` without `allowedHosts`),
+`SETTINGS_PORT_INVALID`, `SETTINGS_UNKNOWN_FIELD` (any other key, including
+`accessKey` and `dataDir`), `INVALID_BODY`; `409 CONFIG_INVALID` when the file
+on disk is already invalid (nothing is changed), `CONFIG_IO` when it cannot be
+read or written.
+
+| Setting | Applies |
+| --- | --- |
+| `controller.provider`, `model`, `thinking`, `piBin`, `skillPath`, `envPassthrough` | live: the next conversation started uses it; a running agent process keeps its settings |
+| `reviewer.*`, `review.*` | live: the next pass of the loop and the next review use it; a review already running keeps its reviewer |
+| `controller.idleMinutes`, `controller.maxProcesses` | restart |
+| `projectRoots`, `host`, `port` | restart |
+
+**`GET /api/projects/:id/settings`** answers `id`, `name`, `overrides`
+(`controller`, `reviewer`, `review`; each `null` when the project follows the
+default), `effective` (the override merged over the live default: `controller`
+and `reviewer` as `provider`, `model`, `thinking`, with `null` for a missing
+one; `review` with every key resolved, `operator` `null` when unset),
+`available` and `workers` (`[{ name, provider, model }]` from the project's
+TinySDD config, read only; empty while the project is unavailable).
+
+**`PUT /api/projects/:id/settings`** takes `controller` and `reviewer` (each
+with `provider`, `model`, `thinking`) and `review` (the `review` keys), merged
+and cleared exactly as above, validated by the registry's own parsers, written
+into `projects.json` (keys of the file and of the entry that this program does
+not know stay), and followed by the hub before the answer, so the next
+conversation or review of that project uses it. A project that is not
+registered gives `404 PROJECT_NOT_FOUND`. The errors are the `SETTINGS_*` codes
+above for `controller`, `reviewer` and `review`.
+
+**The worker is not changeable from here.** It lives in the project's
+`.tinysdd/config.json`, which only the `tinysdd` CLI may write. `tinysdd init
+--worker NAME --provider ID --model ID [--profile ID|PATH]` is the only CLI
+command that sets a worker, and it refuses a project that already has a config,
+so there is no CLI call to change an existing project's worker model.
 
 ## Reaching it over a VPN
 
@@ -874,6 +944,8 @@ the change at once.
 | `POST /api/projects/:id/conversations/:cid/messages` `{ "text" }`, `POST .../abort` | yes | Send a message (a prompt, or a steer while a turn runs; at most 16,000 characters); stop the turn. |
 | `GET /api/projects/:id/runs/:run/diff?scope=run\|task`, `.../runs/:run/lines?path&from&count`, `.../tasks/:task/diff?scope`, `.../features/:feature/diff` | yes | The diffs described under Changes; session, Host and Origin guarded. |
 | `GET /api/projects/:id/conversations/:cid/stream?after=N` | yes | Server-sent events `conversation` (a numbered frame), `resync` (read the conversation again) and `closed`; replays what follows `after` or `Last-Event-ID`, or the running turn without either. |
+| `GET /api/settings`, `PUT /api/settings` | yes | The daemon settings and how each applies; change `controller`, `reviewer`, `review`, `projectRoots`, `host`, `port`. See [Settings routes](#settings-routes). |
+| `GET /api/projects/:id/settings`, `PUT` | yes | One project's overrides of `controller`, `reviewer` and `review`, the effective values and the read-only workers. |
 
 The daemon keeps each project's snapshot current by watching the project's
 `.tinysdd/` files (150 ms after a change, plus a full read every 30 seconds)
@@ -901,7 +973,7 @@ Where things are:
   `web/tsconfig.json` into `dist/web/`. Logic without a DOM (what is "your
   turn", sorting, status pills, usage with unknown values) is in pure modules
   with tests next to them.
-- `src/api/contract.d.ts`: the wire types shared by daemon and page, imported
+- `src/api/contract.d.ts` (and `settings-contract.d.ts`): the wire types shared by daemon and page, imported
   with `import type` only.
 - `e2e/`: the browser test.
 
