@@ -10,6 +10,7 @@ import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { eventually, startHarness, touchTasks, type Harness } from '../dist/api/harness.js';
+import { isRecord } from '../dist/result.js';
 import { createFakePi } from '../dist/conversations/fake-pi.js';
 import { writeRun } from '../dist/review/engine-fixtures.js';
 import { createReviewService } from '../dist/review/wiring.js';
@@ -84,6 +85,8 @@ interface Rig {
   /** The launch the loop started ends with a completed run built on the previous one. */
   revisionRunFinishes(digit: number, runId: string, base: string): Promise<void>;
   commands(prefix: string): string[];
+  /** The controller state changes in a way the page must redraw for (a new `reviewedAt`), as a background update would. */
+  redraw(): void;
   open(browser: Browser, size?: { width: number; height: number }): Promise<{ page: Page; problems: string[] }>;
 }
 
@@ -138,6 +141,19 @@ async function startRig(marker: string, maxRounds: number, options: { autoAccept
       await eventually(() => existsSync(request), 20_000);
       writeRun(project, runId, 'T-001', { baseRunId: base, brief });
       writeLaunch(digit, runId);
+    },
+    redraw() {
+      const state: unknown = JSON.parse(readFileSync(stateFile, 'utf8'));
+      if (!isRecord(state) || !isRecord(state['data']) || !Array.isArray(state['data']['tasks'])) {
+        throw new Error('unexpected state file');
+      }
+      const task: unknown = state['data']['tasks'][0];
+      if (!isRecord(task) || !isRecord(task['review'])) {
+        throw new Error('the task has no review yet');
+      }
+      task['review']['reviewedAt'] = new Date(Date.now() + 1000).toISOString();
+      writeFileSync(stateFile, JSON.stringify(state));
+      touch();
     },
     commands: (prefix) =>
       harness.stub
@@ -262,6 +278,14 @@ describe('the review loop in a browser', () => {
     await run.getByText('current').waitFor();
     await run.locator('summary', { hasText: '2 checks' }).click();
     await run.getByText('2 passing').waitFor();
+    // A background update redraws the panel: what the operator opened must stay open (this was the flaky part of this test:
+    // the daemon's refresh after the loop's own `task review` could land after the click and close the disclosure).
+    await run.evaluate((node) => {
+      node.setAttribute('data-before-redraw', '1');
+    });
+    rig.redraw();
+    await eventually(async () => (await page.locator('aside.task-dialog tr[data-before-redraw]').count()) === 0, 10_000);
+    await run.getByText('2 passing').waitFor({ timeout: 2000 });
     await page.screenshot({ path: join(SHOTS, 'review-verified.png') });
     assert.deepEqual(problems, []);
   });

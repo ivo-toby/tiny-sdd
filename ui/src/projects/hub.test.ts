@@ -53,6 +53,23 @@ describe('project hub follows the registry while the daemon runs', () => {
     }
   });
 
+  it('revalidate waits for a check that is already underway, and checks again after it', async () => {
+    const h = await startHarness({ projects: [{ name: 'later', initialised: false }] });
+    try {
+      const path = h.projectPath('later');
+      mkdirSync(join(path, '.tinysdd'));
+      cpSync(FIXTURE_PROJECT, join(path, '.tinysdd'), { recursive: true });
+      writeFileSync(join(path, '.tinysdd', 'config.json'), '{"schemaVersion":1}\n');
+      const first = h.hub.revalidate();
+      // The folder watcher or the timer is the usual first caller; the init handler is the second and must not return early.
+      await h.hub.revalidate();
+      assert.equal(h.hub.get('later')?.available, true, 'the second caller returns only once the project is usable');
+      await first;
+    } finally {
+      await h.close();
+    }
+  });
+
   it('keeps what it has while the registry is unreadable and recovers when it is fixed', async () => {
     const h = await startHarness();
     try {

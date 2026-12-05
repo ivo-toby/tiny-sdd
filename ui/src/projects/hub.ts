@@ -38,7 +38,9 @@ export interface HubOptions {
 }
 
 class Slot {
-  checking = false;
+  /** The check underway, so a caller who asks for one while it runs can wait for it. */
+  running: Promise<void> | undefined;
+  private again = false;
 
   constructor(
     public project: HubProject,
@@ -48,6 +50,17 @@ class Slot {
 
   update(project: HubProject): void {
     this.project = project;
+  }
+
+  /** A check was asked for while one ran: that one may have read the folder before the change, so go again. */
+  askAgain(): void {
+    this.again = true;
+  }
+
+  takeAgain(): boolean {
+    const asked = this.again;
+    this.again = false;
+    return asked;
   }
 }
 
@@ -192,25 +205,37 @@ class Hub implements ProjectHub {
     }
   }
 
-  private async recheck(id: string): Promise<void> {
+  private recheck(id: string): Promise<void> {
     const slot = this.slots.get(id);
-    if (slot === undefined || slot.project.available || slot.checking || this.stopped()) {
+    if (slot === undefined || slot.project.available || this.stopped()) {
+      return Promise.resolve();
+    }
+    if (slot.running !== undefined) {
+      slot.askAgain();
+      return slot.running;
+    }
+    slot.running = this.checkUntilQuiet(id, slot).finally(() => {
+      slot.running = undefined;
+    });
+    return slot.running;
+  }
+
+  private async checkUntilQuiet(id: string, slot: Slot): Promise<void> {
+    do {
+      await this.checkOnce(id, slot);
+    } while (slot.takeAgain() && this.slots.get(id) === slot && !slot.project.available && !this.stopped());
+  }
+
+  private async checkOnce(id: string, slot: Slot): Promise<void> {
+    const { ref } = slot.project;
+    const validated = await validateProjectPath(ref.path, this.options.binaryPath);
+    if (this.slots.get(id) !== slot || this.stopped()) {
       return;
     }
-    slot.checking = true;
-    try {
-      const { ref } = slot.project;
-      const validated = await validateProjectPath(ref.path, this.options.binaryPath);
-      if (this.slots.get(id) !== slot || this.stopped()) {
-        return;
-      }
-      if (validated.ok) {
-        await this.activate(ref, slot);
-      } else {
-        this.park(ref, validated.error, slot);
-      }
-    } finally {
-      slot.checking = false;
+    if (validated.ok) {
+      await this.activate(ref, slot);
+    } else {
+      this.park(ref, validated.error, slot);
     }
   }
 

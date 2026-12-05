@@ -28,13 +28,22 @@ function checkRow(check: TaskVerificationCheck): Node {
   );
 }
 
-function resultNodes(verification: TaskVerification): Node[] {
+const toggled = new Map<string, boolean>();
+
+/** The checks of one run as a disclosure; what the operator opened stays open when the panel is redrawn. */
+function resultNodes(projectId: string, taskId: string, verification: TaskVerification): Node[] {
+  const key = `${projectId}/${taskId}/${verification.runId}`;
+  const details = el('details', { class: 'verify-details', ...(toggled.get(key) === true ? { open: '' } : {}) }, el('summary', {}, summaryText(verification)), el('ul', { class: 'verify-checks' }, ...verification.checks.map(checkRow)));
+  details.addEventListener('toggle', () => {
+    toggled.set(key, details.open);
+  });
+  return [el('p', {}, ...verificationPills(verification), ' ', muted(formatTimestamp(verification.verifiedAt))), details];
+}
+
+function summaryText(verification: TaskVerification): string {
   const count = verification.checks.length;
   const noun = count === 1 ? 'check' : 'checks';
-  return [
-    el('p', {}, ...verificationPills(verification), ' ', muted(formatTimestamp(verification.verifiedAt))),
-    el('details', { class: 'verify-details' }, el('summary', {}, `${String(count)} ${noun}`), el('ul', { class: 'verify-checks' }, ...verification.checks.map(checkRow))),
-  ];
+  return `${String(count)} ${noun}`;
 }
 
 /** What the run row says about checks: the result with its per-check output (text only), and the Verify button. */
@@ -45,7 +54,7 @@ export function verificationCell(projectId: string, task: Task, launch: Launch):
   return el(
     'td',
     { 'data-label': 'Checks', class: 'c-verify' },
-    ...(verification === undefined ? [muted(completed ? 'not verified' : '–')] : resultNodes(verification)),
+    ...(verification === undefined ? [muted(completed ? 'not verified' : '–')] : resultNodes(projectId, task.id, verification)),
     completed ? actionControl(projectId, verifyPlan(task, runId, verification !== undefined)) : null,
   );
 }
