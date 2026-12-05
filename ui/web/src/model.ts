@@ -36,6 +36,16 @@ function newestFirst(a: Launch, b: Launch): number {
   return firstDifference(Date.parse(b.startedAt) - Date.parse(a.startedAt), b.id.localeCompare(a.id));
 }
 
+/** Every launch of the project, the newest first. */
+export function newestLaunches(view: Pick<ProjectView, 'launches'>): Launch[] {
+  return view.launches.toSorted(newestFirst);
+}
+
+/** The launches that work now, the newest first. */
+export function activeLaunchesOf(view: Pick<ProjectView, 'launches'>): Launch[] {
+  return newestLaunches(view).filter(isActive);
+}
+
 export function launchesOf(view: ProjectView, taskId: string): Launch[] {
   return view.launches.filter((launch) => launch.task === taskId).toSorted(newestFirst);
 }

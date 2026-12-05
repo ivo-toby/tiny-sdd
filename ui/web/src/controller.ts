@@ -7,7 +7,7 @@ import { leaveConversations, syncConversations } from './conversation-controller
 import { syncChanges } from './diff/controller.js';
 import { openStream, type Stream } from './events.js';
 import { enterRun, leaveRun } from './run-controller.js';
-import { parseRoute, projectPath, type Route } from './routes.js';
+import { parseRoute, shellProjectId, viewPath, type Route } from './routes.js';
 import { detailKey, notify, state } from './store.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -16,6 +16,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const LIST_REFRESH_MS = 15_000;
 const UNAUTHENTICATED = 'UNAUTHENTICATED';
+/** A view of a project, with or without its name: `/p/x`, `/p/x/tasks`; never a task, run or conversation. */
+const PROJECT_VIEW_PATH = /^\/p\/[^/]+(?:\/(?:inbox|tasks|runs|conversations|changes|usage|settings))?\/?$/u;
 
 let stream: Stream | undefined;
 let streamProject: string | undefined;
@@ -72,11 +74,12 @@ async function loadList(withSnapshots: boolean): Promise<void> {
 
 async function loadProject(): Promise<void> {
   const { route } = state;
-  if (route.name !== 'project' && route.name !== 'task' && route.name !== 'run') {
+  const projectId = shellProjectId(route);
+  if (projectId === null) {
     return;
   }
-  const reply = await api.getSnapshot(route.projectId);
-  if (!isOpen(route.projectId)) {
+  const reply = await api.getSnapshot(projectId);
+  if (!isOpen(projectId)) {
     return;
   }
   if (reply.ok) {
@@ -92,7 +95,7 @@ async function loadProject(): Promise<void> {
 }
 
 function isOpen(projectId: string): boolean {
-  return (state.route.name === 'project' || state.route.name === 'task' || state.route.name === 'run') && state.route.projectId === projectId;
+  return shellProjectId(state.route) === projectId;
 }
 
 async function loadDetail(projectId: string, taskId: string): Promise<void> {
@@ -151,16 +154,16 @@ function followProject(projectId: string): void {
   });
 }
 
-function enterProject(route: Extract<Route, { name: 'project' | 'task' | 'run' }>): void {
-  const sameProject = state.snapshot?.id === route.projectId;
+function enterProject(route: Route, projectId: string): void {
+  const sameProject = state.snapshot?.id === projectId;
   if (!sameProject) {
     state.snapshot = null;
     state.snapshotError = null;
     actionState.notice = null;
   }
-  const key = route.name === 'task' ? detailKey(route.projectId, route.taskId) : null;
+  const key = route.name === 'task' ? detailKey(projectId, route.taskId) : null;
   if (route.name === 'run') {
-    enterRun(route.projectId, route.runId, { authLost });
+    enterRun(projectId, route.runId, { authLost });
   } else {
     leaveRun();
   }
@@ -174,7 +177,7 @@ function enterProject(route: Extract<Route, { name: 'project' | 'task' | 'run' }
     state.reviewError = null;
     state.reviewFor = key;
   }
-  followProject(route.projectId);
+  followProject(projectId);
   void loadProject();
 }
 
@@ -190,8 +193,9 @@ export function applyRoute(route: Route): void {
   }
   void loadList(route.name === 'projects');
   listTimer = window.setInterval(() => void loadList(state.route.name === 'projects'), LIST_REFRESH_MS);
-  if (route.name === 'project' || route.name === 'task' || route.name === 'run') {
-    enterProject(route);
+  const projectId = shellProjectId(route);
+  if (projectId !== null) {
+    enterProject(route, projectId);
   } else {
     leaveRun();
     stopStream();
@@ -248,18 +252,19 @@ function cameFrom(): string | null {
 }
 
 /**
- * Closes the task panel. When the overview is the previous entry it steps back, so Back and Close agree;
- * otherwise (a deep link) the address is replaced, so Back still leaves the page the way it came.
+ * Closes the task panel. When a view of the project is the previous entry it steps back, so Back and Close agree;
+ * otherwise (a deep link) the address is replaced by the tasks view, so Back still leaves the page the way it came.
  */
 export function closeTask(): void {
   const { route } = state;
   if (route.name !== 'task') {
     return;
   }
-  const overview = projectPath(route.projectId);
-  if (cameFrom() === overview) {
+  const tasks = viewPath(route.projectId, 'tasks');
+  const origin = cameFrom();
+  if (origin !== null && PROJECT_VIEW_PATH.test(origin)) {
     window.history.back();
   } else {
-    navigate(overview, true);
+    navigate(tasks, true);
   }
 }

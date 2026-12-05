@@ -1,18 +1,43 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { unavailableFix } from './hints.js';
-import { ADD_PATH, parseRoute, projectPath, repairPath, runPath, taskPath } from './routes.js';
+import { ADD_PATH, PROJECT_VIEWS, parseRoute, projectPath, repairPath, runPath, shellProjectId, taskPath, viewOfRoute, viewPath } from './routes.js';
 
 describe('parseRoute', () => {
   it('knows the views', () => {
     assert.deepEqual(parseRoute('/'), { name: 'projects' });
-    assert.deepEqual(parseRoute('/p/alpha'), { name: 'project', projectId: 'alpha' });
+    assert.deepEqual(parseRoute('/p/alpha'), { name: 'project', projectId: 'alpha', view: 'inbox' });
     assert.deepEqual(parseRoute('/add'), { name: 'add' });
     assert.deepEqual(parseRoute('/add/'), { name: 'add' });
     assert.deepEqual(parseRoute('/p/alpha/repair'), { name: 'repair', projectId: 'alpha' });
     assert.deepEqual(parseRoute('/p/alpha/t/T-003'), { name: 'task', projectId: 'alpha', taskId: 'T-003' });
     assert.deepEqual(parseRoute('/p/alpha/t/T-003/'), { name: 'task', projectId: 'alpha', taskId: 'T-003' });
     assert.deepEqual(parseRoute('/p/alpha/r/worker-2026-12-01T10-00-05-000Z-abcd1234'), { name: 'run', projectId: 'alpha', runId: 'worker-2026-12-01T10-00-05-000Z-abcd1234' });
+  });
+
+  it('knows every view of a project by its own path, and the project address is the inbox', () => {
+    for (const view of PROJECT_VIEWS) {
+      assert.deepEqual(parseRoute(`/p/alpha/${view}`), { name: 'project', projectId: 'alpha', view });
+      assert.deepEqual(parseRoute(viewPath('alpha', view)), { name: 'project', projectId: 'alpha', view });
+    }
+    assert.equal(viewPath('alpha', 'inbox'), '/p/alpha');
+    assert.equal(viewPath('a b', 'tasks'), '/p/a%20b/tasks');
+    assert.deepEqual(parseRoute('/p/alpha/tasks/'), { name: 'project', projectId: 'alpha', view: 'tasks' });
+    assert.deepEqual(parseRoute('/p/alpha/settings/x'), { name: 'not-found' });
+  });
+
+  it('places every route of a project under the navigation entry it belongs to', () => {
+    const run = parseRoute('/p/alpha/r/worker-1');
+    assert.equal(shellProjectId(run), 'alpha');
+    assert.equal(viewOfRoute(run), 'runs');
+    assert.equal(viewOfRoute(parseRoute('/p/alpha/t/T-1')), 'tasks');
+    assert.equal(viewOfRoute(parseRoute('/p/alpha/c/c1')), 'conversations');
+    assert.equal(viewOfRoute(parseRoute('/p/alpha/t/T-1/changes')), 'changes');
+    assert.equal(viewOfRoute(parseRoute('/p/alpha/usage')), 'usage');
+    for (const path of ['/', '/add', '/p/alpha/repair', '/nothing']) {
+      assert.equal(shellProjectId(parseRoute(path)), null, path);
+      assert.equal(viewOfRoute(parseRoute(path)), null, path);
+    }
   });
 
   it('decodes ids and refuses anything else', () => {

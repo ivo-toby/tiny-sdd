@@ -5,7 +5,7 @@ import * as conversationApi from './conversation-api.js';
 import { applyEvent } from './conversation-model.js';
 import { openConversationStream, type OpenStream } from './conversation-stream.js';
 import { conversations, emptyList, emptyOpen } from './conversation-store.js';
-import { conversationPath, type Route } from './routes.js';
+import { conversationPath, shellProjectId, viewPath, type Route } from './routes.js';
 import { notify } from './store.js';
 
 const LIST_REFRESH_MS = 15_000;
@@ -161,12 +161,13 @@ async function load(projectId: string, conversationId: string, key: string): Pro
 /** Brings the conversation state in line with a route. */
 export function syncConversations(route: Route, routeHooks: ConversationHooks): void {
   hooks = routeHooks;
-  if (route.name === 'project' || route.name === 'task') {
-    leaveConversation();
-    watchList(route.projectId);
-  } else if (route.name === 'conversation') {
-    stopWatchingList();
+  const projectId = shellProjectId(route);
+  if (route.name === 'conversation') {
     enterConversation(route.projectId, route.conversationId);
+    watchList(route.projectId);
+  } else if (projectId !== null) {
+    leaveConversation();
+    watchList(projectId);
   } else {
     leaveConversations();
   }
@@ -267,7 +268,7 @@ export async function removeConversation(): Promise<void> {
   }
   const reply = await conversationApi.deleteConversation(projectId, conversationId);
   if (reply.ok) {
-    hooks?.navigate(`/p/${encodeURIComponent(projectId)}`);
+    hooks?.navigate(viewPath(projectId, 'conversations'));
   } else if (!lost(reply.error)) {
     open.actionError = reply.error;
     notify();
