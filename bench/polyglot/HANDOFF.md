@@ -146,7 +146,9 @@ RUNBOOK Phase 3. Haiku may only analyze.
 ### Step 3: Qwen4-35B-A3B baseline (prepared 2026-12-05, not run yet)
 
 Key `qwen4` in `models.json`: contextWindow 128000, maxTokens 32768, thinking
-medium, parallel 1, default 10 minute timeout. Same recipe as inkling2sq20.
+high, parallel 1, default 10 minute timeout. Thinking is high, not medium like
+the other baselines, because the Qwen4 chat template rejects `reasoning_effort`
+medium (it accepts low, high and xhigh); operator decision 2026-12-05. Same recipe as inkling2sq20.
 
 LiteLLM (checked 2026-12-05) has three llama.cpp routes: `qwen4-35b-a3b-131k`,
 `-262k` and `-2x131k`. The key uses the single-slot `131k` route; contextWindow
