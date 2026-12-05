@@ -3,7 +3,7 @@ import { removeConversation, sendMessage, stopTurn } from '../conversation-contr
 import { conversations, type ConversationStream, type OpenConversation } from '../conversation-store.js';
 import { el, mono } from '../dom.js';
 import { Region } from '../region.js';
-import { projectPath } from '../routes.js';
+import { viewPath } from '../routes.js';
 import type { State } from '../store.js';
 import { itemNode, patchItem } from './conversation-rows.js';
 
@@ -30,7 +30,7 @@ function stateNodes(open: OpenConversation): Node[] {
 function problemNodes(open: OpenConversation, projectId: string): Node[] {
   const nodes: Node[] = [];
   if (open.loadError !== null) {
-    nodes.push(el('div', { class: 'panel' }, el('p', { class: 'file-error' }, `${open.loadError.message} `, mono(open.loadError.code, 'muted')), el('p', {}, el('a', { href: projectPath(projectId) }, 'Back to the project'))));
+    nodes.push(el('div', { class: 'panel' }, el('p', { class: 'file-error' }, `${open.loadError.message} `, mono(open.loadError.code, 'muted')), el('p', {}, el('a', { href: viewPath(projectId, 'conversations') }, 'Back to the conversations'))));
   }
   const history = open.data?.historyError ?? null;
   if (history !== null) {
@@ -153,9 +153,9 @@ interface Head {
   readonly actions: Region;
 }
 
-function updateHead(head: Head, state: State, open: OpenConversation, projectId: string): void {
-  head.back.setAttribute('href', projectPath(projectId));
-  head.back.replaceChildren(`← ${state.projects?.find((project) => project.id === projectId)?.name ?? projectId}`);
+function updateHead(head: Head, open: OpenConversation, projectId: string): void {
+  head.back.setAttribute('href', viewPath(projectId, 'conversations'));
+  head.back.replaceChildren('← All conversations');
   head.title.replaceChildren(open.data?.conversation.title ?? 'Conversation');
   head.states.set([open.working, open.stream], () => stateNodes(open));
   head.problems.set([open.loadError, open.data?.historyError], () => problemNodes(open, projectId));
@@ -184,7 +184,7 @@ export function createConversationView(): ConversationView {
       if (route.name !== 'conversation' || open.key === null) {
         return;
       }
-      updateHead(parts, state, open, route.projectId);
+      updateHead(parts, open, route.projectId);
       const stick = scrolledFor !== open.key || nearBottom();
       log.sync(open.items);
       empty.hidden = open.items.length > 0 || open.data === null;

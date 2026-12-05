@@ -25,15 +25,12 @@ export function currentTheme(): Theme {
   if (set === 'light' || set === 'dark') {
     return set;
   }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return 'dark';
 }
 
-/** Applies the saved choice; without one the page follows the system. */
+/** Applies the saved choice; without one the page is dark, whatever the system prefers. */
 export function initTheme(): void {
-  const saved = stored();
-  if (saved !== null) {
-    document.documentElement.setAttribute(ATTRIBUTE, saved);
-  }
+  document.documentElement.setAttribute(ATTRIBUTE, stored() ?? 'dark');
 }
 
 export function toggleTheme(): Theme {

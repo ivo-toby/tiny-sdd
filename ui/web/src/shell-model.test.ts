@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { compactNumber, inboxLead, navCounts, pipelineChips, pipelineSummary, statusFacts, tokenText } from './shell-model.js';
+import { launch, metrics, task, view } from './test-fixtures.js';
+
+describe('compactNumber', () => {
+  it('shortens thousands and millions', () => {
+    assert.equal(compactNumber(0), '0');
+    assert.equal(compactNumber(950), '950');
+    assert.equal(compactNumber(4100), '4.1k');
+    assert.equal(compactNumber(4000), '4k');
+    assert.equal(compactNumber(412_000), '412k');
+    assert.equal(compactNumber(1_240_000), '1.2M');
+  });
+});
+
+describe('tokenText', () => {
+  it('sums both sources and never counts UNKNOWN as zero', () => {
+    assert.equal(tokenText(view()), null);
+    const known = { f: { frontier: metrics(1, 1, 300_000), local: metrics(1, 1, 112_000) } };
+    assert.equal(tokenText(view({ usage: known })), '412k');
+    const partial = { f: { frontier: metrics(1, 1, 'UNKNOWN', { totalTokens: 5000 }), local: metrics(1, 1, 1000) } };
+    assert.equal(tokenText(view({ usage: partial })), '6k+');
+    const none = { f: { frontier: metrics(1, 1, 'UNKNOWN'), local: metrics(1, 1, 'UNKNOWN') } };
+    assert.equal(tokenText(view({ usage: none })), 'unknown');
+  });
+});
+
+const PROJECT = view({
+  tasks: [task('a', { status: 'accepted', feature: 'f1' }), task('b', { status: 'pending_approval', feature: 'f1' }), task('c', { status: 'ready', feature: 'f2' })],
+  launches: [launch('c', { state: 'running' }), launch('a', { state: 'finished', outcome: 'completed' })],
+});
+
+describe('navCounts', () => {
+  it('counts what waits, accepted over total, and live runs', () => {
+    const counts = navCounts(PROJECT, 2);
+    assert.deepEqual(counts.inbox, { text: '1', tone: 'turn' });
+    assert.deepEqual(counts.tasks, { text: '1/3', tone: 'quiet' });
+    assert.deepEqual(counts.runs, { text: '1 live', tone: 'live' });
+    assert.deepEqual(counts.conversations, { text: '2', tone: 'quiet' });
+    assert.equal(counts.usage, null);
+  });
+
+  it('leaves out what is empty or not loaded', () => {
+    const counts = navCounts(view(), null);
+    assert.deepEqual(Object.values(counts), [null, null, null, null, null, null]);
+    assert.equal(navCounts(null, 0).conversations?.text, '0');
+  });
+
+  it('shows the number of runs when none is live', () => {
+    const idle = view({ launches: [launch('a', { state: 'finished' })] });
+    assert.deepEqual(navCounts(idle, null).runs, { text: '1', tone: 'quiet' });
+  });
+});
+
+describe('the inbox lead and the pipeline', () => {
+  it('says how many things wait', () => {
+    assert.equal(inboxLead(view()), 'Nothing waits for you.');
+    assert.equal(inboxLead(PROJECT), 'One thing waits for you. Everything else runs by itself.');
+  });
+
+  it('has a chip per task and a one-line summary', () => {
+    assert.deepEqual(pipelineChips(PROJECT).map((chip) => [chip.taskId, chip.tone]), [['a', 'ok'], ['b', 'turn'], ['c', 'running']]);
+    const ordered = view({ tasks: [task('x', { order: 2 }), task('y', { order: 1 })] });
+    assert.deepEqual(pipelineChips(ordered).map((chip) => chip.taskId), ['y', 'x']);
+    assert.equal(pipelineSummary(PROJECT), '1 accepted · 1 running · 1 waiting for you');
+    assert.equal(pipelineSummary(view()), '');
+  });
+});
+
+describe('statusFacts', () => {
+  it('names the feature, the review loop and the tokens', () => {
+    const facts = statusFacts('demo', view({ tasks: [task('a')], review: { settings: { enabled: true, threshold: 'P2', maxRounds: 3, operatorSet: true, autoAccept: { requested: false }, reviewer: null, problem: null, armedAt: null }, loops: {} } }));
+    assert.deepEqual(facts, { project: 'demo', path: '/work/demo', feature: 'feature feat', review: 'review loop on · ≥ P2 · max 3', autoAccept: 'auto-accept off', tokens: null });
+  });
+
+  it('says less when the daemon sent less', () => {
+    assert.deepEqual(statusFacts('demo', PROJECT), { project: 'demo', path: '/work/demo', feature: '2 features', review: null, autoAccept: null, tokens: null });
+  });
+});

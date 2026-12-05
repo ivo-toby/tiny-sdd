@@ -5,7 +5,7 @@ import type { HelpKey } from '../help-texts.js';
 import { el, elapsedEl, ids, label, mono, muted, pillEl } from '../dom.js';
 import { formatElapsed, formatSpan, formatTimestamp } from '../format.js';
 import { isActive, modelOf, type ProjectView } from '../model.js';
-import { workerEl } from './overview.js';
+import { workerEl } from './task-table.js';
 import { runPath, taskPath } from '../routes.js';
 import { launchPill, statusPill } from '../rows.js';
 import { verificationCell } from './verification.js';

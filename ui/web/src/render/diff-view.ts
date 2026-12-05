@@ -6,7 +6,7 @@ import { changes } from '../diff/store.js';
 import { el, mono } from '../dom.js';
 import { noteBox } from './diff-rows.js';
 import { Region } from '../region.js';
-import { projectPath, taskPath } from '../routes.js';
+import { taskPath, viewPath } from '../routes.js';
 import type { State } from '../store.js';
 import { fileSection, openByDefault, type FileView } from './diff-file.js';
 import { failureNotice, featureFacts, featureNotices, runFacts, runNotices, runTabs, toolbar } from './diff-head.js';
@@ -73,7 +73,7 @@ function navNode(projectId: string, subject: DiffSubject): Node {
   if (subject.kind === 'task') {
     return el('a', { class: 'back-link', href: taskPath(projectId, subject.id) }, '\u2190 Task ', mono(subject.id));
   }
-  return el('a', { class: 'back-link', href: projectPath(projectId) }, '\u2190 All tasks');
+  return el('a', { class: 'back-link', href: viewPath(projectId, 'tasks') }, '\u2190 All tasks');
 }
 
 function headNodes(): Node[] {

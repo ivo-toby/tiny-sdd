@@ -4,7 +4,7 @@ import { planFor, stopPlan, type ActionPlan } from '../actions.js';
 import { el, mono, muted, pillEl } from '../dom.js';
 import { helpButton, helpHeading } from '../help.js';
 import { statusHelpKey } from '../help-texts.js';
-import { workerEl } from './overview.js';
+import { workerEl } from './task-table.js';
 import { activeLaunchOf, launchesOf, modelOf, type ProjectView } from '../model.js';
 import { Region } from '../region.js';
 import { taskPill } from '../rows.js';
@@ -82,7 +82,7 @@ function problem(state: State): Node[] {
 }
 
 export interface TaskPanelActions {
-  /** Closes the panel (the route goes back to the project overview). */
+  /** Closes the panel (the route goes back to the tasks view). */
   readonly close: () => void;
 }
 
@@ -94,7 +94,7 @@ function focusables(root: HTMLElement): HTMLElement[] {
 
 function rowOf(taskId: string): HTMLElement | null {
   for (const link of document.querySelectorAll<HTMLElement>('a.task-link')) {
-    if (link.getAttribute('data-key') === taskId) {
+    if (link.getAttribute('data-key') === taskId && link.closest('[hidden]') === null) {
       return link;
     }
   }

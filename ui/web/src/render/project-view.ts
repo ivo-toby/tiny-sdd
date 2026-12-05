@@ -1,23 +1,22 @@
+import type { ProjectSnapshotData } from '../../../src/api/contract.js';
 import { commandBlock, el, mono } from '../dom.js';
-import { helpButton } from '../help.js';
-import type { HelpKey } from '../help-texts.js';
-import { createFirstVisitHint } from './first-visit.js';
 import { isRepairable, unavailableFix } from '../hints.js';
-import { repairPath } from '../routes.js';
 import { Region } from '../region.js';
+import { repairPath, type ProjectViewName } from '../routes.js';
+import { taskRows } from '../rows.js';
 import type { State } from '../store.js';
+import { usageRows } from '../usage.js';
+import { changesNodes } from './changes-list.js';
 import { createConversationsSection } from './conversations-section.js';
-import { featureChangesNodes } from './diff-entries.js';
+import { createInboxView } from './inbox.js';
+import { runsTable } from './runs-view.js';
 import { createTaskPanel } from './task-panel.js';
-import { updateOverview, type OverviewRegions } from './overview.js';
+import { taskTable } from './task-table.js';
+import { usageTable } from './usage-table.js';
 
 export interface ProjectView {
   readonly root: HTMLElement;
   update(state: State): void;
-}
-
-function titled(id: string, title: string, region: Region, help: HelpKey | null = null): HTMLElement {
-  return el('section', { class: 'block', 'aria-labelledby': id }, el('h2', { id, class: 'block-title' }, title, help === null ? null : ' ', help === null ? null : helpButton(help)), region.root);
 }
 
 function repairLink(code: string, projectId: string): Node | null {
@@ -46,23 +45,51 @@ export interface ProjectViewActions {
   readonly closeTask: () => void;
 }
 
+function viewShell(title: string, ...body: Node[]): HTMLElement {
+  return el('div', { class: 'view', hidden: '' }, el('div', { class: 'view-head' }, el('h1', { class: 'view-title' }, title)), ...body);
+}
+
+interface Regions {
+  readonly tasks: Region;
+  readonly runs: Region;
+  readonly changes: Region;
+  readonly usage: Region;
+}
+
+/** Redraws a view's content only when its data changed. */
+function fillRegions(regions: Regions, snapshot: ProjectSnapshotData, selected: string | null): void {
+  const rows = taskRows(snapshot);
+  const rowKey = rows.map((row) => [row.task.id, row.task.status, row.pill, row.waitsFor, row.worker, row.model, row.launch?.id, row.launch?.startedAt, row.launch?.runId, row.task.title, row.task.feature]);
+  const usageList = usageRows(snapshot);
+  regions.tasks.set([rowKey, selected], () => taskTable(snapshot.id, rows, selected));
+  regions.runs.set(snapshot.launches.map((launch) => [launch.id, launch.state, launch.runId, launch.outcome, launch.finishedAt, launch.errorCode, launch.worker]), () => runsTable(snapshot));
+  regions.changes.set(snapshot.tasks.map((task) => [task.id, task.feature, task.applied?.runId, task.review?.appliedFromRun?.runId, task.review?.verdict]), () => changesNodes(snapshot));
+  regions.usage.set(usageList, () => usageTable(usageList));
+}
+
+/** The project's views side by side, one shown at a time; the task panel opens over the tasks view. */
 export function createProjectView(actions: ProjectViewActions): ProjectView {
-  const regions: OverviewRegions = {
-    stage: new Region(el('div', { class: 'stage' })),
-    turn: new Region(el('div', { class: 'turn', 'aria-live': 'polite' })),
-    tasks: new Region(el('div', { class: 'tasks' })),
-    usage: new Region(el('div', { class: 'usage' })),
-  };
-  const notice = new Region(el('div', { class: 'notice' }));
-  const featureChanges = new Region(el('div', { class: 'feature-changes-wrap' }));
-  const heading = el('h1', { class: 'page-title' });
-  const path = el('p', { class: 'project-path' });
-  const content = el('div', { class: 'content' }, createFirstVisitHint(), el('div', { class: 'stage-wrap' }, regions.stage.root), featureChanges.root, titled('turn-title', 'Your turn', regions.turn, 'your-turn'), titled('tasks-title', 'Tasks', regions.tasks), titled('usage-title', 'Usage', regions.usage));
-  const main = el('div', { class: 'main' }, el('header', { class: 'project-head' }, heading, path), notice.root, content);
-  const panel = createTaskPanel({ close: actions.closeTask }, main);
+  const inbox = createInboxView();
+  const tasks = new Region(el('div', { class: 'tasks' }));
+  const runs = new Region(el('div', { class: 'runs' }));
+  const changes = new Region(el('div', { class: 'changes' }));
+  const usage = new Region(el('div', { class: 'usage' }));
   const conversations = createConversationsSection();
-  regions.tasks.root.closest('section')?.before(conversations.root);
+  const tasksView = viewShell('Tasks', tasks.root);
+  const runsView = viewShell('Runs', runs.root);
+  const conversationsView = viewShell('Conversations', conversations.root);
+  const changesView = viewShell('Changes', changes.root);
+  const usageView = viewShell('Usage', usage.root);
+  const settingsView = viewShell('Settings', el('p', { class: 'quiet' }, 'Settings come with #253.'));
+  const views: Readonly<Record<ProjectViewName, HTMLElement>> = { inbox: inbox.root, tasks: tasksView, runs: runsView, conversations: conversationsView, changes: changesView, usage: usageView, settings: settingsView };
+  const notice = new Region(el('div', { class: 'notice' }));
+  const content = el('div', { class: 'content' }, ...Object.values(views));
+  const main = el('div', { class: 'main' }, notice.root, content);
+  const panel = createTaskPanel({ close: actions.closeTask }, main);
   const root = el('div', { class: 'project' }, main, panel.root);
+
+  const regions = { tasks, runs, changes, usage };
+
   return {
     root,
     update(state) {
@@ -70,14 +97,16 @@ export function createProjectView(actions: ProjectViewActions): ProjectView {
       if (route.name !== 'project' && route.name !== 'task') {
         return;
       }
-      root.setAttribute('data-view', route.name === 'task' ? 'task' : 'overview');
-      heading.textContent = snapshot?.name ?? route.projectId;
-      path.replaceChildren(snapshot === null ? '' : mono(snapshot.path, 'muted'));
+      const shown: ProjectViewName = route.name === 'task' ? 'tasks' : route.view;
+      root.setAttribute('data-view', shown);
+      for (const [name, node] of Object.entries(views)) {
+        node.hidden = name !== shown;
+      }
       content.hidden = snapshot === null;
       notice.set(snapshot === null ? [state.snapshotError, state.projects] : null, () => (snapshot === null ? problemNodes(state, route.projectId) : []));
       if (snapshot !== null) {
-        updateOverview(regions, snapshot, route.name === 'task' ? route.taskId : null);
-        featureChanges.set(snapshot.tasks.map((task) => [task.feature, task.applied?.runId, task.review?.appliedFromRun?.runId, task.review?.verdict]), () => featureChangesNodes(snapshot));
+        inbox.update(snapshot);
+        fillRegions(regions, snapshot, route.name === 'task' ? route.taskId : null);
       }
       conversations.update(state);
       panel.update(state);

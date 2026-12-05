@@ -94,4 +94,4 @@ export function statusHelpKey(label: string): HelpKey {
   }
 }
 
-export const FIRST_VISIT_HINT = 'TinySDD works one small task at a time. You approve a task, then start a worker; it edits a copy of the project, not your files. When it finishes, you apply the run and review it, and your verdict binds the files. Only the items under Your turn need you, and every ? button explains the word next to it.';
+export const FIRST_VISIT_HINT = 'TinySDD works one small task at a time. You approve a task, then start a worker; it edits a copy of the project, not your files. When it finishes, you apply the run and review it, and your verdict binds the files. Only the items in the Inbox need you, and every ? button explains the word next to it.';

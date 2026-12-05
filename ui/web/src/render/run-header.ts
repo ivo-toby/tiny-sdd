@@ -4,7 +4,7 @@ import { isActive } from '../model.js';
 import { actionControl } from './action-control.js';
 import { el, elapsedEl, mono, muted, pillEl } from '../dom.js';
 import { formatElapsed, formatTimestamp } from '../format.js';
-import { projectPath, taskPath } from '../routes.js';
+import { projectPath, taskPath, viewPath } from '../routes.js';
 import { runTabs } from './diff-head.js';
 import { runStatus, tokenLine, usedOfLimit, type RunStatus } from '../run-rows.js';
 import type { RunState, State } from '../store.js';
@@ -69,7 +69,7 @@ function factNodes(run: RunState): Node[] {
 }
 
 function backLink(projectId: string, taskId: string | null): Node {
-  return taskId === null ? el('a', { class: 'back-link', href: projectPath(projectId) }, '← All tasks') : el('a', { class: 'back-link', href: taskPath(projectId, taskId) }, '← Task ', mono(taskId));
+  return taskId === null ? el('a', { class: 'back-link', href: viewPath(projectId, 'tasks') }, '← All tasks') : el('a', { class: 'back-link', href: taskPath(projectId, taskId) }, '← Task ', mono(taskId));
 }
 
 /** What the launcher itself reported when it failed, in its own words, with no guess at the cause. */

@@ -39,7 +39,7 @@ function listNodes(list: ConversationList, projectId: string): Node[] {
   return nodes;
 }
 
-/** The "Conversations" block of the project overview: start one, or go back to one. */
+/** The body of the conversations view: start one, or go back to one. */
 export function createConversationsSection(): ConversationsSection {
   const button = el('button', { type: 'button', class: 'button' }, 'New conversation');
   const body = new Region(el('div', { class: 'conv-body', 'aria-live': 'polite' }));
@@ -49,8 +49,7 @@ export function createConversationsSection(): ConversationsSection {
   });
   const root = el(
     'section',
-    { class: 'block conv-section', 'aria-labelledby': 'conv-title-h' },
-    el('h2', { id: 'conv-title-h', class: 'block-title' }, 'Conversations'),
+    { class: 'conv-section', 'aria-label': 'Conversations' },
     el('p', { class: 'muted conv-intro' }, 'Talk an idea through with the controlling agent. It runs on this machine with your permissions and can run shell commands.'),
     el('p', {}, button),
     body.root,
@@ -59,7 +58,7 @@ export function createConversationsSection(): ConversationsSection {
     root,
     update(state) {
       const { route } = state;
-      if (route.name !== 'project' && route.name !== 'task') {
+      if (route.name !== 'project') {
         return;
       }
       projectId = route.projectId;

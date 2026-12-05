@@ -1,6 +1,6 @@
 import { el, mono } from '../dom.js';
 import { changes } from '../diff/store.js';
-import { projectPath, runPath, taskPath } from '../routes.js';
+import { projectPath, runPath, taskPath, viewPath } from '../routes.js';
 import type { State } from '../store.js';
 import { launchOf } from './run-header.js';
 
@@ -16,12 +16,10 @@ export function projectName(state: State, projectId: string): string {
   return known ?? projectId;
 }
 
-const PROJECTS: Crumb = { text: 'Projects', href: '/' };
-
 function runCrumbs(state: State, projectId: string, runId: string): Crumb[] {
   const taskId = state.run.info?.taskId ?? launchOf(state, runId)?.task ?? null;
   const task: Crumb[] = taskId === null ? [] : [{ text: taskId, href: taskPath(projectId, taskId), code: true }];
-  return [PROJECTS, { text: projectName(state, projectId), href: projectPath(projectId) }, ...task, { text: runId, href: null, code: true }];
+  return [{ text: projectName(state, projectId), href: projectPath(projectId) }, ...task, { text: runId, href: null, code: true }];
 }
 
 function changesCrumbs(state: State, route: Extract<State['route'], { name: 'changes' }>): Crumb[] {
@@ -29,34 +27,35 @@ function changesCrumbs(state: State, route: Extract<State['route'], { name: 'cha
   const project: Crumb = { text: projectName(state, projectId), href: projectPath(projectId) };
   const here: Crumb = { text: 'Changes', href: null };
   if (subject.kind === 'feature') {
-    return [PROJECTS, project, { text: `Feature ${subject.id}`, href: projectPath(projectId) }, here];
+    return [project, { text: `Feature ${subject.id}`, href: viewPath(projectId, 'changes') }, here];
   }
   if (subject.kind === 'task') {
-    return [PROJECTS, project, { text: subject.id, href: taskPath(projectId, subject.id), code: true }, here];
+    return [project, { text: subject.id, href: taskPath(projectId, subject.id), code: true }, here];
   }
   const taskId = changes.run?.taskId ?? launchOf(state, subject.id)?.task ?? null;
   const task: Crumb[] = taskId === null ? [] : [{ text: taskId, href: taskPath(projectId, taskId), code: true }];
-  return [PROJECTS, project, ...task, { text: subject.id, href: runPath(projectId, subject.id), code: true }, here];
+  return [project, ...task, { text: subject.id, href: runPath(projectId, subject.id), code: true }, here];
 }
 
-/** Where the operator is, from the project list down; every part but the last is a link. */
+/** Where the operator is, from the project down (the brand before it is the link to the project list); every part but the last is a link. */
 export function crumbsOf(state: State): Crumb[] {
   const { route } = state;
   switch (route.name) {
     case 'task':
-      return [PROJECTS, { text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: route.taskId, href: null, code: true }];
+      return [{ text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: 'tasks', href: viewPath(route.projectId, 'tasks') }, { text: route.taskId, href: null, code: true }];
     case 'run':
       return runCrumbs(state, route.projectId, route.runId);
     case 'changes':
       return changesCrumbs(state, route);
     case 'add':
-      return [PROJECTS, { text: 'Add project', href: null }];
+      return [{ text: 'Add project', href: null }];
     case 'repair':
-      return [PROJECTS, { text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: 'Repair', href: null }];
+      return [{ text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: 'Repair', href: null }];
     case 'conversation':
-      return [PROJECTS, { text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: 'Conversation', href: null }];
-    case 'projects':
+      return [{ text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: 'conversations', href: viewPath(route.projectId, 'conversations') }, { text: 'Conversation', href: null }];
     case 'project':
+      return [{ text: projectName(state, route.projectId), href: projectPath(route.projectId) }, { text: route.view, href: null }];
+    case 'projects':
     case 'not-found':
       return [];
   }
