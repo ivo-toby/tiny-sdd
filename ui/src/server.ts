@@ -7,6 +7,7 @@ import { matchRoute, type Route } from './api/router.js';
 import { serveStatic } from './api/static.js';
 import { createAuthService, type AuthService } from './auth/service.js';
 import { createConversationManager, type ConversationManager } from './conversations/manager.js';
+import type { SettingsService } from './settings/service.js';
 import type { ReviewEngine } from './review/engine.js';
 import { createReviewService } from './review/wiring.js';
 import type { ProjectHub } from './projects/hub.js';
@@ -34,6 +35,8 @@ export interface ServerOptions {
   readonly conversations?: ConversationManager;
   /** The review loop. Without it the project routes report the loop as off. */
   readonly review?: ReviewEngine;
+  /** The settings routes. Without it the daemon does not serve them. */
+  readonly settings?: SettingsService;
   /** Gets the error behind a 500; the message never holds request headers. */
   readonly onError?: (message: string) => void;
 }
@@ -75,6 +78,7 @@ class App {
       ...(options.runPoll === undefined ? {} : { runPoll: options.runPoll }),
       ...(options.piAgentDir === undefined ? {} : { piAgentDir: options.piAgentDir }),
       review: options.review ?? createReviewService({ hub: options.hub, dataDir: options.dataDir, binaryPath: options.tinysdd.path, promptFile: '' }),
+      ...(options.settings === undefined ? {} : { settings: options.settings }),
       conversations: options.conversations ?? createConversationManager({ dataDir: options.dataDir, controller: undefined, promptFile: '' }),
     };
     this.routes = createRoutes(services);
@@ -131,7 +135,7 @@ class App {
     if (match.route.access === 'session' && !this.permit(request, response)) {
       return;
     }
-    const body = request.method === 'POST' ? await readJsonBody(request) : ok(undefined);
+    const body = request.method === 'POST' || request.method === 'PUT' ? await readJsonBody(request) : ok(undefined);
     if (!body.ok) {
       request.resume();
       sendFailure(response, body.error, { connection: 'close' });

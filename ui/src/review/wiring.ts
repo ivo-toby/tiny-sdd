@@ -3,7 +3,7 @@ import type { HarnessFactory } from '../conversations/harness.js';
 import type { HubProject, ProjectHub } from '../projects/hub.js';
 import { createTinysddClient } from '../tinysdd/client.js';
 import { createReviewEngine, type ReviewEngine } from './engine.js';
-import { type LoopClient, type LoopProject, type LoopProjects } from './ports.js';
+import { type EngineDeps, type LoopClient, type LoopProject, type LoopProjects } from './ports.js';
 import type { ReviewConfig, ReviewerConfig } from './settings.js';
 
 const CLIENT_TIMEOUT_MS = 30_000;
@@ -14,6 +14,8 @@ export interface ReviewWiring {
   readonly binaryPath: string;
   readonly reviewer?: ReviewerConfig | undefined;
   readonly review?: ReviewConfig | undefined;
+  /** Read at every use instead of `reviewer` and `review`, so a saved setting applies to the next review. */
+  readonly config?: EngineDeps['config'];
   /** The reviewer's system prompt addition. */
   readonly promptFile: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -69,7 +71,7 @@ export function createReviewService(wiring: ReviewWiring): ReviewEngine {
     factory: wiring.factory ?? createPiHarnessFactory(),
     promptFile: wiring.promptFile,
     env: wiring.env ?? process.env,
-    config: { reviewer: wiring.reviewer ?? {}, review: wiring.review ?? {} },
+    config: wiring.config ?? { reviewer: wiring.reviewer ?? {}, review: wiring.review ?? {} },
     now: wiring.now ?? (() => new Date()),
     announce: wiring.announce ?? (() => undefined),
     ...(wiring.reviewTimeoutMs === undefined ? {} : { reviewTimeoutMs: wiring.reviewTimeoutMs }),

@@ -35,7 +35,7 @@ const ACCESS_KEY_BYTES = 32;
 const MIN_ACCESS_KEY_LENGTH = 32;
 const PRIVATE_FILE_MODE = 0o600;
 const PRIVATE_DIR_MODE = 0o700;
-const KNOWN_KEYS = new Set(['host', 'port', 'dataDir', 'accessKey', 'tinysddBin', 'trustProxy', 'allowedHosts', 'projectRoots', 'controller', 'reviewer', 'review']);
+export const KNOWN_KEYS = new Set(['host', 'port', 'dataDir', 'accessKey', 'tinysddBin', 'trustProxy', 'allowedHosts', 'projectRoots', 'controller', 'reviewer', 'review']);
 
 type Raw = Record<string, unknown>;
 

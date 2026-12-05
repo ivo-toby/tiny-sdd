@@ -21,6 +21,8 @@ export interface ProjectInfo {
 export interface ManagerOptions {
   readonly dataDir: string;
   readonly controller: ControllerConfig | undefined;
+  /** Read at every use instead of `controller`, so a saved setting applies to the next conversation. `maxProcesses` and `idleMinutes` are still read once, at start. */
+  readonly controllerSource?: () => ControllerConfig | undefined;
   /** The system prompt addition shipped with the UI. */
   readonly promptFile: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -216,11 +218,12 @@ class Manager implements ConversationManager {
 
   /** The settings must be complete and the skill present; checked before anything is created or started. */
   private check(project: ProjectInfo): Result<EffectiveController> {
-    const settings = resolveController(this.options.controller, project.controller, this.options.home);
+    const config = this.options.controllerSource === undefined ? this.options.controller : this.options.controllerSource();
+    const settings = resolveController(config, project.controller, this.options.home);
     if (!settings.ok) {
       return settings;
     }
-    const skill = checkSkillPath(settings.value.skillPath, this.options.controller?.skillPath !== undefined);
+    const skill = checkSkillPath(settings.value.skillPath, config?.skillPath !== undefined);
     return skill.ok ? settings : skill;
   }
 

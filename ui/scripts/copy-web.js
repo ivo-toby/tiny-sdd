@@ -28,3 +28,4 @@ copyFileSync(promptSource, promptTarget);
 // The reviewer's system prompt ships next to the compiled review code.
 mkdirSync(fileURLToPath(new URL('../dist/review/', import.meta.url)), { recursive: true });
 copyFileSync(fileURLToPath(new URL('../src/review/reviewer-prompt.md', import.meta.url)), fileURLToPath(new URL('../dist/review/reviewer-prompt.md', import.meta.url)));
+copyFileSync(fileURLToPath(new URL('../src/api/settings-contract.d.ts', import.meta.url)), fileURLToPath(new URL('../dist/api/settings-contract.d.ts', import.meta.url)));

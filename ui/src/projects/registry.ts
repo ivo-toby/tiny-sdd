@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, fchmodSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { parseControllerOverride } from '../conversations/settings.js';
 import { parseReviewConfig, parseReviewerOverride } from '../review/settings.js';
@@ -112,11 +112,12 @@ export function loadRegistry(dataDir: string): Result<Registry> {
 }
 
 /** Temp file in the target directory, fsync, then rename, so readers never see a partial file. */
-export function writeFileAtomic(file: string, text: string, rename: (from: string, to: string) => void = renameSync): void {
+export function writeFileAtomic(file: string, text: string, rename: (from: string, to: string) => void = renameSync, mode: number = PRIVATE_FILE_MODE): void {
   const temp = `${file}.${String(process.pid)}.${randomBytes(TEMP_SUFFIX_BYTES).toString('hex')}.tmp`;
-  const fd = openSync(temp, 'wx', PRIVATE_FILE_MODE);
+  const fd = openSync(temp, 'wx', mode);
   try {
     try {
+      fchmodSync(fd, mode);
       writeSync(fd, text);
       fsyncSync(fd);
     } finally {

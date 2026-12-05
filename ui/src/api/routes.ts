@@ -11,6 +11,8 @@ import type { Route } from './router.js';
 import { runEventsHandler, runInfoHandler, runStreamHandler } from './run-routes.js';
 import { diffRoutes } from './diff-routes.js';
 import { createHandler, initHandler, inspectHandler, optionsHandler, piModelsHandler, registerHandler } from './setup-routes.js';
+import type { SettingsService } from '../settings/service.js';
+import { settingsRoutes } from './settings-routes.js';
 import type { ReviewEngine } from '../review/engine.js';
 import { reviewRoutes } from './review-routes.js';
 import { createRunStreams, RUN_EVENTS_PAGE } from './run-stream.js';
@@ -33,6 +35,8 @@ export interface ApiServices {
   readonly conversations: ConversationManager;
   /** The review loop. */
   readonly review: ReviewEngine;
+  /** The settings routes are served only when this is present. */
+  readonly settings?: SettingsService;
 }
 
 const RUN_CLIENT_TIMEOUT_MS = 30_000;
@@ -63,5 +67,6 @@ export function createRoutes(services: ApiServices): Route[] {
     ...diffRoutes(hub),
     ...conversationRoutes(hub, services.conversations, services.heartbeatMs),
     ...reviewRoutes(hub, services.review, services.heartbeatMs),
+    ...(services.settings === undefined ? [] : settingsRoutes(hub, services.settings)),
   ];
 }
