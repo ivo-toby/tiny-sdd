@@ -10,6 +10,7 @@ import { listHandler, snapshotHandler, taskHandler } from './project-routes.js';
 import type { Route } from './router.js';
 import { runEventsHandler, runInfoHandler, runStreamHandler } from './run-routes.js';
 import { diffRoutes } from './diff-routes.js';
+import { fileRoutes } from './file-routes.js';
 import { createHandler, initHandler, inspectHandler, optionsHandler, piModelsHandler, registerHandler } from './setup-routes.js';
 import type { ReviewEngine } from '../review/engine.js';
 import { reviewRoutes } from './review-routes.js';
@@ -61,6 +62,7 @@ export function createRoutes(services: ApiServices): Route[] {
     { method: 'POST', pattern: '/api/setup/register', access: 'session', handler: registerHandler(setup, hub) },
     ...actionRoutes(hub, client),
     ...diffRoutes(hub),
+    ...fileRoutes(hub),
     ...conversationRoutes(hub, services.conversations, services.heartbeatMs),
     ...reviewRoutes(hub, services.review, services.heartbeatMs),
   ];

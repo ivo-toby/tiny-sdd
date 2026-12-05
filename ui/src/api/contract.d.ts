@@ -408,3 +408,13 @@ export interface PiProvider {
 export interface PiModelsData {
   readonly providers: readonly PiProvider[];
 }
+
+/** The `data` of `GET /api/projects/:id/files`: suggestions for a path field. */
+export interface FileSuggestionsData {
+  /** Project-relative paths, at most 20: the task's review-loop reports (newest round first), other files under `docs/reviews/`, then the rest. */
+  readonly files: readonly string[];
+  /** The walk hit its bound, or more files match than are listed. */
+  readonly truncated: boolean;
+  /** The newest review-loop report of the task given as `task`, whatever the query; null when there is none. */
+  readonly latestReport: string | null;
+}

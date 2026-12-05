@@ -51,6 +51,20 @@ export function openAction(projectId: string, plan: ActionPlan): void {
   const by = rememberedOperator();
   actionState.entries.set(entryKey(projectId, plan), { phase: 'confirm', values: by === '' ? {} : { by }, error: null });
   changed();
+  if (plan.fields.includes('evidence') && plan.taskId !== null) {
+    void prefillEvidence(projectId, plan, plan.taskId);
+  }
+}
+
+/** Fills the review notes field with the newest review-loop report of the task, unless the operator already typed there. */
+async function prefillEvidence(projectId: string, plan: ActionPlan, taskId: string): Promise<void> {
+  const reply = await api.getFiles(projectId, '', taskId);
+  const entry = actionState.entries.get(entryKey(projectId, plan));
+  const report = reply.ok ? reply.data.latestReport : null;
+  if (report !== null && entry?.phase === 'confirm' && (entry.values.evidence ?? '') === '') {
+    entry.values.evidence = report;
+    changed();
+  }
 }
 
 export function cancelAction(projectId: string, plan: ActionPlan): void {
