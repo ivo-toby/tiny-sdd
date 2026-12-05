@@ -9,21 +9,11 @@
   opacity: 0;
 }
 
-:root {
-  --scrim: rgb(8 14 19 / 0.5);
-}
-
 html.dialog-open {
   overflow: hidden;
 }
 
 /* Breadcrumb */
-
-.crumbs:not(:empty) {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 12px 16px 0;
-}
 
 .breadcrumb ol {
   display: flex;
