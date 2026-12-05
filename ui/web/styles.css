@@ -629,9 +629,21 @@ textarea {
   color: var(--muted);
 }
 
-.card-foot {
+/* The action buttons and the "show cli" toggle share a row; the toggle stays at the right and wraps under the buttons on a narrow screen. */
+.card-actions {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+}
+
+.card-actions > .action {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.card-actions > .cli-toggle {
+  margin-left: auto;
 }
 
 .cli-toggle {

@@ -61,8 +61,7 @@ function card(projectId: string, item: TurnItem, title: string | null, plan: Act
     el('div', { class: 'card-head' }, el('span', { class: 'badge mono' }, BADGES[item.kind]), el('h3', { class: 'turn-title' }, item.title), item.taskId === null ? null : el('a', { class: 'mono small-link', href: taskPath(projectId, item.taskId) }, 'open task')),
     title === null ? null : el('p', { class: 'turn-subject' }, title),
     el('p', { class: 'turn-detail mono' }, item.detail),
-    plan === null ? null : actionControl(projectId, plan),
-    el('div', { class: 'card-foot' }, cliToggle(item.key, command)),
+    el('div', { class: 'card-actions' }, plan === null ? null : actionControl(projectId, plan), cliToggle(item.key, command)),
     command,
   );
 }
