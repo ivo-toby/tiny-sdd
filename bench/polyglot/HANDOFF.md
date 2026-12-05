@@ -143,6 +143,34 @@ RUNBOOK Phase 3. Haiku may only analyze.
   6. Record the result with `card ... --into profiles/<that model's registry profile>.json`.
 - Log every transition in `$DATA/runs/main/NOTES.md`, as before.
 
+### Step 3: Qwen4-35B-A3B baseline (prepared 2026-12-05, not run yet)
+
+Key `qwen4` in `models.json`: contextWindow 128000, maxTokens 32768, thinking
+medium, parallel 1, default 10 minute timeout. Same recipe as inkling2sq20.
+
+Before the run (on Titan, by the operator):
+1. The GGUF download is complete.
+2. Choose the backend: llama.cpp build `/opt/llama/llama.cpp-qwen4` (commit
+   c3e91d6), or Strata after an update from 0.2.22 to at least 0.2.26
+   (`strata-q4-lite`). The llama.cpp profile needs `override_tensor` support in
+   `render_router_preset.py`.
+3. Synced to LiteLLM with `bin/sync-inference-models`. The route in
+   `models.json` (`titan/llamacpp/qwen4-35b-a3b-128k`) is provisional: replace it
+   with the real route name, and use `titan/strata/...` for Strata.
+4. One chat request through the gateway answers, and does not hit the cold
+   prefill timeout.
+
+The run itself:
+
+```sh
+$B add-repeat --run main --models qwen4 --repeats 1
+inject_keys "nohup $B run --run main --models qwen4 > $DATA/runs/main/qwen4.log 2>&1 &" HOMELAB_AI_GATEWAY_API_KEY
+$B report --run main
+$B card --run main --model qwen4 --into profiles/titan-qwen4-35b-a3b-128k-v1.json --id titan-qwen4-35b-a3b-128k-v1
+```
+
+The run uses Pi 1.5.2, like inkling2sq20; the older baselines used Pi 1.0.0.
+
 ### Rules that stay in force
 
 - Never look at holdout failures, `cases/` of holdout exercises, or `.meta/` reference solutions.
