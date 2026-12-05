@@ -110,6 +110,18 @@ describe('pi agent dir', () => {
     assert.deepEqual(provider.models, [{ id: model.route, contextWindow: 128000, maxTokens: 16384, input: ['text'], reasoning: true }]);
     assert.ok(!(await readFile(join(dir, 'models.json'), 'utf8')).includes('test-key-not-real'));
   });
+
+  test('uses POLYGLOT_GATEWAY_URL as the base URL when it is set', async () => {
+    const model = { key: 'qwen', route: 'titan/qwen', contextWindow: 128000, maxTokens: 16384 };
+    process.env.POLYGLOT_GATEWAY_URL = 'http://10.0.1.3:4000/v1';
+    try {
+      const dir = await createPiAgentDir({ model, dir: join(await freshDir('agent'), 'qwen') });
+      const config = JSON.parse(await readFile(join(dir, 'models.json'), 'utf8'));
+      assert.equal(config.providers.litellm.baseUrl, 'http://10.0.1.3:4000/v1');
+    } finally {
+      delete process.env.POLYGLOT_GATEWAY_URL;
+    }
+  });
 });
 
 describe('runAttempt', () => {
