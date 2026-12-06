@@ -126,6 +126,67 @@ const COMMANDS = [
     example: 'tinysdd change validate --change changes/reservations/change.json --ready',
   },
   {
+    command: 'change new',
+    group: 'Changes',
+    summary: 'Create changes/ID/ with a skeleton change.json so a feature can exist before its documents do.',
+    usage: 'tinysdd [--json] [--project PATH] change new --id ID --title TEXT',
+    flags: [
+      { flag: '--id ID', description: 'change id (lowercase letters, digits, - and _), also the feature label of its tasks', required: true },
+      { flag: '--title TEXT', description: 'one-line title, kept in changes/ID/title.txt', required: true },
+    ],
+    example: 'tinysdd change new --id reservations --title "Table reservations"',
+  },
+  {
+    command: 'change list',
+    group: 'Changes',
+    summary: 'List changes with stage and per-document state; a broken change is listed as invalid, not an error.',
+    usage: 'tinysdd [--json] [--project PATH] change list',
+    flags: [],
+    example: 'tinysdd --json change list',
+  },
+  {
+    command: 'change status',
+    group: 'Changes',
+    summary: 'Show one change: stage, each document\'s state, digest, approval and whether it can be approved now.',
+    usage: 'tinysdd [--json] [--project PATH] change status --id ID',
+    flags: [{ flag: '--id ID', description: 'change id', required: true }],
+    example: 'tinysdd --json change status --id reservations',
+  },
+  {
+    command: 'change approve',
+    group: 'Changes',
+    summary: 'Approve exactly the bytes of the brief, design or slices; any later edit makes the approval stale.',
+    usage: 'tinysdd [--json] [--project PATH] change approve --id ID --doc brief|design|slices --by LABEL --digest SHA',
+    flags: [
+      { flag: '--id ID', description: 'change id', required: true },
+      { flag: '--doc DOC', description: 'brief (proposal.md), design (design.md + feature-checks.json) or slices (change.json + slices/**)', required: true },
+      { flag: '--by LABEL', description: 'operator label approving', required: true },
+      { flag: '--digest SHA', description: 'the document digest from `change status`; refused when the files no longer match it', required: true },
+    ],
+    example: 'tinysdd change approve --id reservations --doc brief --by operator --digest <digest from change status>',
+  },
+  {
+    command: 'change skip',
+    group: 'Changes',
+    summary: 'Skip the design of a small change. Only the design can be skipped.',
+    usage: 'tinysdd [--json] [--project PATH] change skip --id ID --doc design --by LABEL --reason TEXT',
+    flags: [
+      { flag: '--id ID', description: 'change id', required: true },
+      { flag: '--doc design', description: 'the document to skip; only design is allowed', required: true },
+      { flag: '--by LABEL', description: 'operator label skipping', required: true },
+      { flag: '--reason TEXT', description: 'why no design is needed', required: true },
+    ],
+    example: 'tinysdd change skip --id typo-fix --doc design --by operator --reason "one-line fix"',
+  },
+  {
+    command: 'change register',
+    group: 'Changes',
+    summary: 'Register all slices of a change with approved documents as tasks, dependencies first. Tasks still need `task approve`.',
+    usage: 'tinysdd [--json] [--project PATH] change register --id ID',
+    flags: [{ flag: '--id ID', description: 'change id', required: true }],
+    example: 'tinysdd change register --id reservations',
+  },
+  {
     command: 'change export',
     group: 'Tasks',
     summary: 'Export one slice of a change as a bundle to a directory.',
@@ -573,6 +634,8 @@ const GROUPS = [
 const FLOW = 'setup → init → task add → task approve → worker start → worker status → task apply → task review';
 
 const NOTE = [
+  // The change stage commands carry no top-level row so the overview stays on one screen.
+  'Change stages (brief, design, slices of a feature, approved by the operator): `change new|list|status|approve|skip|register`; run `tinysdd change --help`.',
   'Usage phases: specify, research, plan, slice, write-tests, review, rescue.',
   'Retired (closed or superseded) tasks leave `next`, cannot be approved, reviewed or dispatched, and are refused while open tasks depend on them.',
   '`task update` keeps shape history and requires explicit reapproval after bound inputs change. Accepted tasks cannot be updated; `task supersede` still refuses a current acceptance and open dependents.',
