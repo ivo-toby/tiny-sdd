@@ -51,7 +51,7 @@ export interface WriterMessageInput {
 }
 
 function contextLines(input: WriterMessageInput): string[] {
-  const skipped = input.designSkipped ? ['The design was skipped by the operator. `design.md` is a short stub and `feature-checks.json` holds one placeholder check the daemon wrote only so the change resolves. Plan the slices from the brief. Replace the placeholder with real feature checks when the slices call for them (change.json names the file); leave it alone otherwise.', ''] : [];
+  const skipped = input.designSkipped ? ['The design was skipped by the operator. `design.md` is a short stub and `feature-checks.json` holds one placeholder check with the id `design-skipped-placeholder` that the daemon wrote only so the change resolves. Plan the slices from the brief. The `checkIds` of each integration entry in `change.json` must name checks that `feature-checks.json` declares: use the placeholder, or replace the file with real feature checks when the slices call for them.', ''] : [];
   return [...(input.context.length === 0 ? [] : ['Documents before this one (context, not yours to change):', ...input.context.map((file) => `- ${file}`), '']), ...skipped];
 }
 

@@ -11,7 +11,8 @@ const EXECUTABLE_MODE = 0o755;
  * `<session>.invocation.json`. Used by the unit tests and the browser test; no model is involved.
  */
 const FAKE_PI_SOURCE = String.raw`#!/usr/bin/env node
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, resolve } from 'node:path';
 
 const argv = process.argv.slice(2);
 const flag = (name) => { const at = argv.indexOf(name); return at === -1 ? undefined : argv[at + 1]; };
@@ -151,7 +152,43 @@ async function review(text) {
   await say(answer, [answer.slice(0, 40), answer.slice(40)]);
 }
 
+/**
+ * A scripted writer, reviewer or feedback answer for the document loop, chosen by FAKE_PI_SCRIPT (the path of a JSON file
+ * { steps: [{ when: [substring, ...], answers: [{ copy: [{ from, to }], write: [{ path, text }], text, hang }] }] }).
+ * The first step whose substrings all occur in the message answers; the n-th message that matches a step uses answers[n], the last one
+ * repeating. Counts live in <script>.counts.json, so a restarted Pi continues the sequence. Paths are relative to the working
+ * folder unless absolute (an absolute path outside it is how a test makes a writer misbehave).
+ */
+async function scripted(text) {
+  const file = process.env.FAKE_PI_SCRIPT;
+  const spec = JSON.parse(readFileSync(file, 'utf8'));
+  const countsFile = file + '.counts.json';
+  const counts = existsSync(countsFile) ? JSON.parse(readFileSync(countsFile, 'utf8')) : {};
+  const index = spec.steps.findIndex((step) => step.when.every((part) => text.includes(part)));
+  if (index === -1) return false;
+  const seen = counts[index] ?? 0;
+  counts[index] = seen + 1;
+  writeFileSync(countsFile, JSON.stringify(counts));
+  const answers = spec.steps[index].answers;
+  const answer = answers[Math.min(seen, answers.length - 1)];
+  const target = (path) => (isAbsolute(path) ? path : resolve(process.cwd(), path));
+  for (const item of answer.copy ?? []) { mkdirSync(dirname(target(item.to)), { recursive: true }); copyFileSync(item.from, target(item.to)); }
+  for (const item of answer.write ?? []) { mkdirSync(dirname(target(item.path)), { recursive: true }); writeFileSync(target(item.path), item.text); }
+  if (answer.sleep) await sleep(answer.sleep);
+  if (answer.hang) {
+    while (!aborting) await sleep(50);
+    const stopped = { role: 'assistant', content: [{ type: 'text', text: '' }], stopReason: 'aborted', timestamp: Date.now() };
+    messages.push(stopped);
+    persist();
+    out({ type: 'message_end', message: stopped });
+    return true;
+  }
+  await say(answer.text ?? '', [answer.text ?? '']);
+  return true;
+}
+
 async function script(text) {
+  if (process.env.FAKE_PI_SCRIPT && await scripted(text)) return;
   if (text.startsWith('Review one run of task')) { await review(text); return; }
   if (text.includes('exit')) process.exit(3);
   if (text.includes('stubborn')) { stubborn = true; process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); await say('Ignoring stop signals.', ['Ignoring stop signals.']); return; }
