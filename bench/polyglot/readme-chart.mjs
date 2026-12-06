@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Draws the README benchmark table as docs/assets/polyglot-scores.svg, so the chart
-// and the table cannot disagree. Rerun after editing the table:
+// and the table stay in step. Rerun after editing the table:
 //   node bench/polyglot/readme-chart.mjs
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
