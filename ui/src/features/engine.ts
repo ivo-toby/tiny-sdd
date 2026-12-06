@@ -186,7 +186,12 @@ export class FeatureEngine implements Core {
     }
     const listed = await this.deps.client.changeList(project.ref.path);
     if (listed.ok) {
+      const before = JSON.stringify(this.lists.get(projectId)?.entries);
       this.lists.set(projectId, { entries: listed.value, readAt: this.deps.now().toISOString() });
+      // The snapshot's `documentLoop` is built from this read: tell the page when it changed, or it waits for the next unrelated event.
+      if (before !== JSON.stringify(listed.value)) {
+        project.announce('features');
+      }
     }
     for (const feature of [...this.features.values()].filter((item) => item.projectId === projectId)) {
       this.resume(project, feature);

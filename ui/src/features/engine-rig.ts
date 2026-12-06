@@ -77,7 +77,7 @@ function git(repo: string, ...args: string[]): void {
 }
 
 /** The artifact-format example as a place to copy documents from: the writer of a test copies the files of a finished change. */
-function prepareFixture(root: string): string {
+export function prepareFixture(root: string): string {
   const fixture = join(root, 'fixture');
   cpSync(FIXTURE, fixture, { recursive: true });
   rewrite(fixture);
@@ -167,7 +167,7 @@ export function setScript(rig: FeatureRig, steps: readonly Step[]): void {
 }
 
 /** Every file under a folder of the fixture, as copy entries into the project. */
-export function copyAll(rig: FeatureRig, from: string, to: string): { readonly from: string; readonly to: string }[] {
+export function copyAll(rig: Pick<FeatureRig, 'fixture'>, from: string, to: string): { readonly from: string; readonly to: string }[] {
   const base = join(rig.fixture, from);
   const walk = (directory: string): string[] => readdirSync(directory).flatMap((name) => (statSync(join(directory, name)).isDirectory() ? walk(join(directory, name)) : [join(directory, name)]));
   return walk(base).map((file) => ({ from: file, to: join(to, relative(base, file)) }));
@@ -186,7 +186,7 @@ export function findings(...items: Record<string, unknown>[]): string {
 }
 
 /** The writer and the reviewer of every document of the fixture change, each clean on the first round. */
-export function happyPath(rig: FeatureRig, skippedDesign = false): Step[] {
+export function happyPath(rig: Pick<FeatureRig, 'fixture'>, skippedDesign = false): Step[] {
   const folder = `changes/${ID}`;
   const source = folder;
   const brief = [{ from: join(rig.fixture, source, 'proposal.md'), to: `${folder}/proposal.md` }];

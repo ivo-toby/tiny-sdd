@@ -245,3 +245,18 @@ describe('an older tinysdd CLI', () => {
     await rig.engine.close();
   });
 });
+
+describe('the snapshot part of the document loop', () => {
+  it('is announced when the list the loop read changed, so the page learns what waits without another event', async () => {
+    const rig = makeFeatureRig();
+    value(await createFeature(rig.engine, { projectId: PROJECT, id: ID, title: 'Broker recut' }));
+    const before = rig.project.announced;
+    await until(rig, () => rig.engine.listOf(PROJECT)?.entries.length === 1, 'the list to be read');
+    assert.ok(rig.project.announced > before, 'the first read of a changed list announces');
+    const after = rig.project.announced;
+    rig.engine.request(PROJECT);
+    await rig.engine.idle(PROJECT);
+    assert.equal(rig.project.announced, after, 'a read that finds the same list is quiet');
+    await rig.engine.close();
+  });
+});
