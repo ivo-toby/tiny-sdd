@@ -19,6 +19,8 @@ WDD dependency and no automatic feature acceptance.
 TinySDD measures small models on the [Aider polyglot benchmark](docs/polyglot-benchmark-results-2026-10-28.md):
 207 oracle-checked Exercism exercises in six languages, one attempt plus one revision with the test output, tests in an offline container. pass@1 is the first attempt. pass@2 includes the revision. Each score belongs to the exact configuration in its registry profile, and noise is about ±3 points per run.
 
+![pass@1 and pass@2 per model on the Aider polyglot benchmark](docs/assets/polyglot-scores.svg)
+
 | Model (host) | pass@1 | pass@2 | min/task |
 | --- | ---: | ---: | ---: |
 | qwen38nextflash (randal) | 86.5% | 97.1% | 2.0 |
