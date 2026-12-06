@@ -183,6 +183,15 @@ $B card --run main --model qwen4 --into profiles/titan-qwen4-35b-a3b-131k-v1.jso
 ```
 
 The run uses Pi 1.5.2, like inkling2sq20; the older baselines used Pi 1.0.0.
+### Step 4: caveling baseline (added 2026-12-06)
+
+Caveling-2-Mini (NVFP4, llama.cpp, route `titan/llamacpp/caveling-128k`) as model
+key `caveling`, thinking `medium` like `inkling2sq20`, so the two compare
+directly. Run dir `$DATA/runs/caveling`, start with `runs/caveling/start.sh`
+(Pi 1.5.2, LAN gateway). If the chat template rejects `medium` (400 on every
+request, as with qwen4), switch to `high` and note it. Afterwards: `report`,
+`card --into profiles/<new id>.json`, update the README table and run
+`node bench/polyglot/readme-chart.mjs`.
 
 ### Rules that stay in force
 
