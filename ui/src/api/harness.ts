@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { isRecord } from '../result.js';
 import { makeProjectDir } from '../projects/fixtures.js';
 import type { ReviewEngine } from '../review/engine.js';
+import type { FeatureEngine } from '../features/engine.js';
 import { createProjectHub, type HubOptions, type ProjectHub } from '../projects/hub.js';
 import { registryPath, writeFileAtomic } from '../projects/registry.js';
 import type { SettingsService } from '../settings/service.js';
@@ -29,6 +30,8 @@ export interface HarnessOptions {
   /** Builds the settings service from the harness's hub and data directory. */
   readonly settings?: (context: { readonly hub: ProjectHub; readonly dataDir: string; readonly root: string }) => SettingsService;
   readonly review?: (context: { readonly hub: ProjectHub; readonly dataDir: string; readonly stub: Stub; readonly root: string }) => ReviewEngine;
+  /** Builds the document loop from the harness's hub and data directory; started with the harness, closed with it. */
+  readonly features?: (context: { readonly hub: ProjectHub; readonly dataDir: string; readonly root: string }) => FeatureEngine;
 }
 
 export interface Harness {
@@ -94,6 +97,21 @@ async function startHub(root: string, stub: Stub, options: HarnessOptions, annou
   return { hub, dataDir, paths };
 }
 
+interface Loops {
+  readonly review: ReviewEngine | undefined;
+  readonly features: FeatureEngine | undefined;
+  readonly settings: SettingsService | undefined;
+}
+
+/** The loops and services a test asked for, built from the harness's hub; the review loop and the document loop are started. */
+function buildLoops(options: HarnessOptions, context: { readonly hub: ProjectHub; readonly dataDir: string; readonly stub: Stub; readonly root: string }): Loops {
+  const review = options.review?.(context);
+  review?.start();
+  const features = options.features?.(context);
+  features?.start();
+  return { review, features, settings: options.settings?.(context) };
+}
+
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
   const root = makeTempDir();
   const stub = createStub(join(root, 'stub'));
@@ -101,9 +119,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const announced: string[] = [];
   const errors: string[] = [];
   const { hub, dataDir, paths } = await startHub(root, stub, options, announced);
-  const review = options.review?.({ hub, dataDir, stub, root });
-  review?.start();
-  const settings = options.settings?.({ hub, dataDir, root });
+  const { review, features, settings } = buildLoops(options, { hub, dataDir, stub, root });
   const server: Server = createServer({
     version: '0.0.0-test',
     tinysdd: { version: '0.0.0-test', path: stub.path },
@@ -117,6 +133,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     staticRoot: join(root, 'web'),
     onError: (line) => errors.push(line),
     ...(review === undefined ? {} : { review }),
+    ...(features === undefined ? {} : { features }),
     ...(settings === undefined ? {} : { settings }),
     ...options.server,
   });
@@ -136,6 +153,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     projectPath: (name) => paths[name] ?? '',
     async close() {
       await review?.close();
+      await features?.close();
       await closeServer(server);
       await hub.close();
     },
