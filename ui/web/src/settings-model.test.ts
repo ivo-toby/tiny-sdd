@@ -14,7 +14,8 @@ function global(extra: Partial<SettingsData> = {}): SettingsData {
     controller: { provider: 'litellm', model: 'big', envPassthrough: ['A_KEY'] },
     reviewer: {},
     review: { threshold: 'P1' },
-    defaults: { controller: { piBin: 'pi', idleMinutes: 15, maxProcesses: 4 }, reviewer: { piBin: 'pi', timeoutMinutes: 30 }, review: { enabled: false, threshold: 'P2', maxRounds: 3, autoAccept: false } },
+    documentReviewer: {},
+    defaults: { controller: { piBin: 'pi', idleMinutes: 15, maxProcesses: 4 }, reviewer: { piBin: 'pi', timeoutMinutes: 30 }, documentReviewer: { piBin: 'pi', timeoutMinutes: 30 }, review: { enabled: false, threshold: 'P2', maxRounds: 3, autoAccept: false } },
     apply: APPLY,
     restartPending: [],
     ...extra,
@@ -23,7 +24,7 @@ function global(extra: Partial<SettingsData> = {}): SettingsData {
 
 function project(overrides: ProjectSettingsData['overrides']): ProjectSettingsData {
   const none = { provider: null, model: null, thinking: null };
-  return { id: 'alpha', name: 'alpha', overrides, effective: { controller: none, reviewer: none, review: { enabled: false, threshold: 'P2', maxRounds: 3, autoAccept: false, operator: null } }, available: true, workers: [] };
+  return { id: 'alpha', name: 'alpha', overrides, effective: { controller: none, reviewer: none, documentReviewer: none, review: { enabled: false, threshold: 'P2', maxRounds: 3, autoAccept: false, operator: null } }, available: true, workers: [] };
 }
 
 describe('the drafts', () => {
@@ -40,7 +41,7 @@ describe('the drafts', () => {
   });
 
   it('leaves a project field empty when the project does not override it', () => {
-    const draft = projectDraft(project({ controller: { model: 'small' }, reviewer: null, review: { threshold: 'P0', enabled: true } }));
+    const draft = projectDraft(project({ controller: { model: 'small' }, reviewer: null, documentReviewer: null, review: { threshold: 'P0', enabled: true } }));
     assert.equal(draft['controller.model'], 'small');
     assert.equal(draft['controller.provider'], '');
     assert.equal(draft['reviewer.model'], '');
@@ -74,13 +75,13 @@ describe('buildPatch', () => {
   });
 
   it('sends null for an override that was cleared, so the project follows the default again', () => {
-    const before = projectDraft(project({ controller: { model: 'small', thinking: 'low' }, reviewer: null, review: { threshold: 'P0', autoAccept: true } }));
+    const before = projectDraft(project({ controller: { model: 'small', thinking: 'low' }, reviewer: null, documentReviewer: null, review: { threshold: 'P0', autoAccept: true } }));
     const patch = buildPatch('project', before, { ...before, 'controller.model': '', 'review.autoAccept': '', 'review.threshold': 'P4' });
     assert.deepEqual(patch.body, { controller: { model: null }, review: { autoAccept: null, threshold: 'P4' } });
   });
 
   it('sends a new project override and never a daemon field', () => {
-    const before = projectDraft(project({ controller: null, reviewer: null, review: null }));
+    const before = projectDraft(project({ controller: null, reviewer: null, documentReviewer: null, review: null }));
     const patch = buildPatch('project', before, { ...before, 'reviewer.provider': 'litellm', 'reviewer.model': 'm', host: 'x', port: '1' });
     assert.deepEqual(patch.body, { reviewer: { provider: 'litellm', model: 'm' } });
   });

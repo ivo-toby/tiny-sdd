@@ -25,6 +25,8 @@ export interface Config {
   readonly reviewer?: ReviewerConfig;
   /** The review loop: off unless `enabled`. */
   readonly review?: ReviewConfig;
+  /** The strong model that reviews briefs, designs and slice plans (#257). There is no default model and no fallback to `reviewer`. */
+  readonly documentReviewer?: ReviewerConfig;
 }
 
 export const DEFAULT_HOST = '127.0.0.1';
@@ -35,7 +37,7 @@ const ACCESS_KEY_BYTES = 32;
 const MIN_ACCESS_KEY_LENGTH = 32;
 const PRIVATE_FILE_MODE = 0o600;
 const PRIVATE_DIR_MODE = 0o700;
-export const KNOWN_KEYS = new Set(['host', 'port', 'dataDir', 'accessKey', 'tinysddBin', 'trustProxy', 'allowedHosts', 'projectRoots', 'controller', 'reviewer', 'review']);
+export const KNOWN_KEYS = new Set(['host', 'port', 'dataDir', 'accessKey', 'tinysddBin', 'trustProxy', 'allowedHosts', 'projectRoots', 'controller', 'reviewer', 'review', 'documentReviewer']);
 
 type Raw = Record<string, unknown>;
 
@@ -167,16 +169,24 @@ export function validateConfig(raw: unknown, file: string): Result<Config> {
   return ok({ ...required.value, ...optional.value, ...(controller.value === undefined ? {} : { controller: controller.value }), ...reviewing.value });
 }
 
-function readReviewing(raw: Raw, file: string): Result<Pick<Config, 'reviewer' | 'review'>> {
+function readReviewing(raw: Raw, file: string): Result<Pick<Config, 'reviewer' | 'review' | 'documentReviewer'>> {
   const reviewer = check(parseReviewerConfig(raw['reviewer']), file);
   const review = check(parseReviewConfig(raw['review']), file);
+  const documentReviewer = check(parseReviewerConfig(raw['documentReviewer'], 'documentReviewer'), file);
   if (!reviewer.ok) {
     return reviewer;
   }
   if (!review.ok) {
     return review;
   }
-  return ok({ ...(reviewer.value === undefined ? {} : { reviewer: reviewer.value }), ...(review.value === undefined ? {} : { review: review.value }) });
+  if (!documentReviewer.ok) {
+    return documentReviewer;
+  }
+  return ok({
+    ...(reviewer.value === undefined ? {} : { reviewer: reviewer.value }),
+    ...(review.value === undefined ? {} : { review: review.value }),
+    ...(documentReviewer.value === undefined ? {} : { documentReviewer: documentReviewer.value }),
+  });
 }
 
 function applyOverrides(config: Config, locations: Locations): Config {

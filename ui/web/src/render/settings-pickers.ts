@@ -4,7 +4,7 @@ import { THINKING_LEVELS, defaultFor, type FieldDef } from '../settings-model.js
 import { SOURCE_SENTENCE } from './setup-picker.js';
 import { HINT_CLASS, aField, defaultText, domId, emptyOption, fieldBox, followsLine, register, restartBadge, selectOf, startOf, withCurrent, type Context } from './settings-fields.js';
 
-export type ModelSection = 'controller' | 'reviewer';
+export type ModelSection = 'controller' | 'reviewer' | 'documentReviewer';
 
 export interface TextOptions {
   readonly label?: string;

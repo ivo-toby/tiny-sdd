@@ -5,10 +5,10 @@ import { writeFileAtomic } from '../projects/registry.js';
 import { mergeSection, withKey } from './merge.js';
 
 type Raw = Record<string, unknown>;
-type Field = 'controller' | 'reviewer' | 'review' | 'projectRoots' | 'host' | 'port';
+type Field = 'controller' | 'reviewer' | 'review' | 'documentReviewer' | 'projectRoots' | 'host' | 'port';
 
-const FIELDS: readonly Field[] = ['controller', 'reviewer', 'review', 'projectRoots', 'host', 'port'];
-const SECTIONS = new Set<string>(['controller', 'reviewer', 'review']);
+const FIELDS: readonly Field[] = ['controller', 'reviewer', 'review', 'documentReviewer', 'projectRoots', 'host', 'port'];
+const SECTIONS = new Set<string>(['controller', 'reviewer', 'review', 'documentReviewer']);
 const FILE_LABEL = 'settings';
 
 /** The loader refuses keys it does not know; a file that carries one (written by another version) is checked without it and written back with it. */
@@ -23,6 +23,7 @@ const CODES: Readonly<Record<Field, ErrorCode>> = {
   controller: 'SETTINGS_CONTROLLER_INVALID',
   reviewer: 'SETTINGS_REVIEWER_INVALID',
   review: 'SETTINGS_REVIEW_INVALID',
+  documentReviewer: 'SETTINGS_DOCUMENT_REVIEWER_INVALID',
   projectRoots: 'SETTINGS_PROJECT_ROOTS_INVALID',
   host: 'SETTINGS_HOST_INVALID',
   port: 'SETTINGS_PORT_INVALID',

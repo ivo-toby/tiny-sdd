@@ -17,6 +17,8 @@ export interface ProjectRef {
   readonly reviewer?: ReviewerOverride;
   /** Overrides the daemon's `review` keys for this project. */
   readonly review?: ReviewConfig;
+  /** Overrides the daemon's `documentReviewer` provider, model and thinking level for this project. */
+  readonly documentReviewer?: ReviewerOverride;
 }
 
 export type ProjectStatus =

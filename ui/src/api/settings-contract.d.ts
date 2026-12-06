@@ -53,10 +53,13 @@ export interface SettingsData {
   readonly controller: ControllerSettings;
   readonly reviewer: ReviewerSettings;
   readonly review: ReviewSettings;
+  /** The reviewer for briefs, designs and slice plans (#257). Same keys as `reviewer`; there is no fallback to `reviewer`. */
+  readonly documentReviewer: ReviewerSettings;
   /** What a key that is not set means. */
   readonly defaults: {
     readonly controller: { readonly piBin: string; readonly idleMinutes: number; readonly maxProcesses: number };
     readonly reviewer: { readonly piBin: string; readonly timeoutMinutes: number };
+    readonly documentReviewer: { readonly piBin: string; readonly timeoutMinutes: number };
     readonly review: { readonly enabled: boolean; readonly threshold: string; readonly maxRounds: number; readonly autoAccept: boolean };
   };
   /** Per setting, `section.key` or the top-level key: whether a saved value applies live or needs a restart. */
@@ -93,11 +96,13 @@ export interface ProjectSettingsData {
     readonly controller: ModelOverride | null;
     readonly reviewer: ModelOverride | null;
     readonly review: ReviewSettings | null;
+    readonly documentReviewer: ModelOverride | null;
   };
   /** The override merged over the daemon default. */
   readonly effective: {
     readonly controller: EffectiveModel;
     readonly reviewer: EffectiveModel;
+    readonly documentReviewer: EffectiveModel;
     readonly review: EffectiveReviewSettings;
   };
   /** False when the project cannot be read now; then `workers` is empty. */

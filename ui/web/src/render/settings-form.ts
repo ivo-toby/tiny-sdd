@@ -59,11 +59,12 @@ function agentGroup(ctx: Context, section: ModelSection, text: { readonly title:
 function modelsCard(ctx: Context, errors: CardErrors): HTMLElement {
   const { scope, project } = ctx.input;
   return card(
-    { scope, id: 'models', title: 'MODELS', sections: ['controller', 'reviewer'] },
+    { scope, id: 'models', title: 'MODELS', sections: ['controller', 'reviewer', 'documentReviewer'] },
     errors,
     scope === 'project' ? workersNode(project) : null,
     agentGroup(ctx, 'controller', { title: 'Controller', about: 'The agent you talk to on the Conversations page.' }),
     agentGroup(ctx, 'reviewer', { title: 'Reviewer', about: 'Reviews every finished worker run.' }),
+    agentGroup(ctx, 'documentReviewer', { title: 'Reviewer for specs and plans', about: 'Reviews briefs, designs and slice plans. It must not be the model that writes them (the controller).' }),
     el('p', { class: HINT_CLASS }, 'The lists come from Pi. Only names are read from it.'),
   );
 }
@@ -90,6 +91,7 @@ function daemonCard(ctx: Context, errors: CardErrors): HTMLElement {
     textField(ctx, 'projectRoots', { rows: 2, hint: `One folder per line. When none is set, the folders in force are: ${roots}.` }),
     textField(ctx, 'controller.envPassthrough', names),
     textField(ctx, 'reviewer.envPassthrough', names),
+    textField(ctx, 'documentReviewer.envPassthrough', names),
     el('p', { class: HINT_CLASS }, 'The access key and the values of these variables never show here.'),
   );
 }

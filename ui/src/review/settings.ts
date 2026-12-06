@@ -104,11 +104,11 @@ function open(value: unknown, section: string, known: readonly string[]): Fields
 }
 
 /** Parses `reviewer` of the daemon config. A problem is a message for `CONFIG_INVALID`. */
-export function parseReviewerConfig(value: unknown): ReviewerConfig | undefined | Error {
+export function parseReviewerConfig(value: unknown, section = 'reviewer'): ReviewerConfig | undefined | Error {
   if (value === undefined) {
     return undefined;
   }
-  const fields = open(value, 'reviewer', REVIEWER_KEYS);
+  const fields = open(value, section, REVIEWER_KEYS);
   if (fields instanceof Error) {
     return fields;
   }
@@ -123,11 +123,11 @@ export function parseReviewerConfig(value: unknown): ReviewerConfig | undefined 
   return fields.problem ?? config;
 }
 
-export function parseReviewerOverride(value: unknown): ReviewerOverride | undefined | Error {
+export function parseReviewerOverride(value: unknown, section = 'reviewer'): ReviewerOverride | undefined | Error {
   if (value === undefined) {
     return undefined;
   }
-  const fields = open(value, 'reviewer', REVIEWER_OVERRIDE_KEYS);
+  const fields = open(value, section, REVIEWER_OVERRIDE_KEYS);
   if (fields instanceof Error) {
     return fields;
   }
@@ -185,14 +185,15 @@ export interface EffectiveReviewer {
 }
 
 /** The project's override wins over the daemon config; provider and model have no default. A missing key is named in the refusal. */
-export function resolveReviewer(config: ReviewerConfig, override: ReviewerOverride): Result<EffectiveReviewer> {
+export function resolveReviewer(config: ReviewerConfig, override: ReviewerOverride, section: 'reviewer' | 'documentReviewer' = 'reviewer'): Result<EffectiveReviewer> {
   const provider = pick(override.provider, config.provider);
   const model = pick(override.model, config.model);
   if (provider === undefined || model === undefined) {
-    const missing = [...(provider === undefined ? ['"reviewer.provider"'] : []), ...(model === undefined ? ['"reviewer.model"'] : [])].join(' and ');
+    const missing = [...(provider === undefined ? [`"${section}.provider"`] : []), ...(model === undefined ? [`"${section}.model"`] : [])].join(' and ');
+    const who = section === 'reviewer' ? 'The reviewer' : 'The reviewer for specs and plans';
     return fail(
-      'REVIEWER_NOT_CONFIGURED',
-      `The reviewer has no ${missing}. Set ${missing} in the daemon config (for example {"reviewer": {"provider": "anthropic", "model": "claude-opus-4-5"}}), or give this project a "reviewer" override in projects.json, or set it on the Settings page. A saved value applies to the next review; no restart is needed. There is no default model.`,
+      section === 'reviewer' ? 'REVIEWER_NOT_CONFIGURED' : 'DOCUMENT_REVIEWER_NOT_CONFIGURED',
+      `${who} has no ${missing}. Set ${missing} in the daemon config (for example {"${section}": {"provider": "anthropic", "model": "claude-opus-4-5"}}), or give this project a "${section}" override in projects.json, or set it on the Settings page. A saved value applies to the next review; no restart is needed. There is no default model.`,
     );
   }
   return ok({

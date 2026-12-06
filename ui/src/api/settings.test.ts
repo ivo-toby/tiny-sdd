@@ -124,6 +124,8 @@ describe('global settings routes', () => {
     assert.ok(isRecord(apply));
     assert.equal(apply['controller.model'], 'live');
     assert.equal(apply['reviewer.provider'], 'live');
+    assert.equal(apply['documentReviewer.model'], 'live');
+    assert.deepEqual(settings['documentReviewer'], {});
     assert.equal(apply['review.threshold'], 'live');
     assert.equal(apply['host'], 'restart');
     assert.equal(apply['port'], 'restart');
@@ -141,6 +143,8 @@ describe('global settings routes', () => {
     ['controller flag-like model', { controller: { model: '--evil' } }, 'SETTINGS_CONTROLLER_INVALID'],
     ['reviewer timeout', { reviewer: { timeoutMinutes: 0 } }, 'SETTINGS_REVIEWER_INVALID'],
     ['reviewer not an object', { reviewer: [] }, 'SETTINGS_REVIEWER_INVALID'],
+    ['document reviewer timeout', { documentReviewer: { timeoutMinutes: 0 } }, 'SETTINGS_DOCUMENT_REVIEWER_INVALID'],
+    ['document reviewer unknown key', { documentReviewer: { colour: 'red' } }, 'SETTINGS_DOCUMENT_REVIEWER_INVALID'],
     ['review threshold', { review: { threshold: 'P9' } }, 'SETTINGS_REVIEW_INVALID'],
     ['review rounds', { review: { maxRounds: 99 } }, 'SETTINGS_REVIEW_INVALID'],
     ['review enabled', { review: { enabled: 'yes' } }, 'SETTINGS_REVIEW_INVALID'],
@@ -221,6 +225,20 @@ describe('global settings routes', () => {
     assert.deepEqual(data(reply)['review'], {});
   });
 
+  it('saves the reviewer for specs and plans, applies it live and names its own key in a refusal', async () => {
+    const reply = await put(r.h, '/api/settings', { documentReviewer: { provider: 'openai', model: 'gpt-doc', thinking: 'high', envPassthrough: [ENV_NAME] } });
+    assert.equal(reply.status, HTTP_OK, reply.text);
+    assert.deepEqual(data(reply)['documentReviewer'], { provider: 'openai', model: 'gpt-doc', thinking: 'high', envPassthrough: [ENV_NAME] });
+    assert.equal(r.live.documentConfig.documentReviewer.model, 'gpt-doc');
+    assert.ok(!reply.text.includes(ENV_VALUE));
+    assert.deepEqual(fileOf(r.configFile)['documentReviewer'], { provider: 'openai', model: 'gpt-doc', thinking: 'high', envPassthrough: [ENV_NAME] });
+    const refused = await put(r.h, '/api/settings', { documentReviewer: { thinking: 'bogus' } });
+    assert.equal(errorCode(refused), 'SETTINGS_DOCUMENT_REVIEWER_INVALID');
+    assert.match(refused.text, /documentReviewer\.thinking/u);
+    await put(r.h, '/api/settings', { documentReviewer: null });
+    assert.equal(r.live.documentConfig.documentReviewer.model, undefined);
+  });
+
   it('applies controller, reviewer and review live, and port only after a restart', async () => {
     assert.notEqual(r.live.controller()?.model, 'claude-c');
     const reply = await put(r.h, '/api/settings', { controller: { model: 'claude-c' }, reviewer: { provider: 'p', model: 'm' }, review: { enabled: true }, port: 6000 });
@@ -260,10 +278,11 @@ describe('project settings routes', () => {
     assert.equal(reply.status, HTTP_OK, reply.text);
     assert.ok(!reply.text.includes(ACCESS_KEY));
     const view = data(reply);
-    assert.deepEqual(view['overrides'], { controller: null, reviewer: null, review: null });
+    assert.deepEqual(view['overrides'], { controller: null, reviewer: null, review: null, documentReviewer: null });
     assert.deepEqual(view['effective'], {
       controller: { provider: 'anthropic', model: 'claude-a', thinking: null },
       reviewer: { provider: null, model: null, thinking: null },
+      documentReviewer: { provider: null, model: null, thinking: null },
       review: { enabled: false, threshold: 'P2', maxRounds: 3, autoAccept: false, operator: null },
     });
     assert.equal(view['available'], true);
@@ -277,10 +296,11 @@ describe('project settings routes', () => {
     const reply = await put(r.h, '/api/projects/alpha/settings', { controller: { model: 'claude-z' }, review: { threshold: 'P1', enabled: true }, reviewer: { provider: 'openai', model: 'gpt-y' } });
     assert.equal(reply.status, HTTP_OK, reply.text);
     const view = data(reply);
-    assert.deepEqual(view['overrides'], { controller: { model: 'claude-z' }, reviewer: { provider: 'openai', model: 'gpt-y' }, review: { threshold: 'P1', enabled: true } });
+    assert.deepEqual(view['overrides'], { controller: { model: 'claude-z' }, reviewer: { provider: 'openai', model: 'gpt-y' }, review: { threshold: 'P1', enabled: true }, documentReviewer: null });
     assert.deepEqual(view['effective'], {
       controller: { provider: 'anthropic', model: 'claude-z', thinking: null },
       reviewer: { provider: 'openai', model: 'gpt-y', thinking: null },
+      documentReviewer: { provider: null, model: null, thinking: null },
       review: { enabled: true, threshold: 'P1', maxRounds: 3, autoAccept: false, operator: null },
     });
     const saved = jsonFile(join(r.h.dataDir, 'projects.json'));
@@ -292,7 +312,7 @@ describe('project settings routes', () => {
     assert.equal(beta['note'], 'keep-beta');
     assert.ok(!('controller' in beta));
     const other = data(await get(r.h, '/api/projects/beta/settings'));
-    assert.deepEqual(other['overrides'], { controller: null, reviewer: null, review: null });
+    assert.deepEqual(other['overrides'], { controller: null, reviewer: null, review: null, documentReviewer: null });
     const ref = r.h.hub.get('alpha')?.ref;
     assert.deepEqual(ref?.controller, { model: 'claude-z' });
   });
@@ -300,15 +320,16 @@ describe('project settings routes', () => {
   it('clears an override with null, per key or whole', async () => {
     const reply = await put(r.h, '/api/projects/alpha/settings', { controller: { model: null }, review: { threshold: null }, reviewer: null });
     assert.equal(reply.status, HTTP_OK, reply.text);
-    assert.deepEqual(data(reply)['overrides'], { controller: null, reviewer: null, review: { enabled: true } });
+    assert.deepEqual(data(reply)['overrides'], { controller: null, reviewer: null, review: { enabled: true }, documentReviewer: null });
     const cleared = await put(r.h, '/api/projects/alpha/settings', { review: null });
-    assert.deepEqual(data(cleared)['overrides'], { controller: null, reviewer: null, review: null });
+    assert.deepEqual(data(cleared)['overrides'], { controller: null, reviewer: null, review: null, documentReviewer: null });
   });
 
   const invalid: readonly (readonly [string, unknown, string])[] = [
     ['controller thinking', { controller: { thinking: 'bogus' } }, 'SETTINGS_CONTROLLER_INVALID'],
     ['controller key a project cannot override', { controller: { piBin: '/x' } }, 'SETTINGS_CONTROLLER_INVALID'],
     ['reviewer key a project cannot override', { reviewer: { timeoutMinutes: 5 } }, 'SETTINGS_REVIEWER_INVALID'],
+    ['document reviewer key a project cannot override', { documentReviewer: { piBin: 'x' } }, 'SETTINGS_DOCUMENT_REVIEWER_INVALID'],
     ['review rounds', { review: { maxRounds: 0 } }, 'SETTINGS_REVIEW_INVALID'],
     ['review not an object', { review: 'on' }, 'SETTINGS_REVIEW_INVALID'],
     ['unknown field', { host: 'x' }, 'SETTINGS_UNKNOWN_FIELD'],

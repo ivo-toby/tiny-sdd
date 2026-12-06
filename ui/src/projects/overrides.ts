@@ -3,7 +3,7 @@ import { describeError, fail, isRecord, ok, type Result } from '../result.js';
 import { registryPath, writeFileAtomic } from './registry.js';
 import { withKey } from '../settings/merge.js';
 
-export type OverrideKey = 'controller' | 'reviewer' | 'review';
+export type OverrideKey = 'controller' | 'reviewer' | 'review' | 'documentReviewer';
 
 /** A key set to undefined is removed from the project's entry. */
 export type OverridePatch = Readonly<Partial<Record<OverrideKey, object | undefined>>>;

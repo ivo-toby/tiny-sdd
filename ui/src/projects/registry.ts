@@ -28,14 +28,15 @@ function invalid(file: string, problem: string): Result<never> {
   return fail('REGISTRY_INVALID', `Invalid project registry ${file}: ${problem}`);
 }
 
-type Overrides = Pick<ProjectRef, 'controller' | 'reviewer' | 'review'>;
+type Overrides = Pick<ProjectRef, 'controller' | 'reviewer' | 'review' | 'documentReviewer'>;
 
 /** The optional per-project overrides; the first one that does not parse is the error. */
 function parseOverrides(raw: Record<string, unknown>): Overrides | Error {
   const controller = parseControllerOverride(raw['controller']);
   const reviewer = parseReviewerOverride(raw['reviewer']);
   const review = parseReviewConfig(raw['review']);
-  const problem = [controller, reviewer, review].find((part): part is Error => part instanceof Error);
+  const documentReviewer = parseReviewerOverride(raw['documentReviewer'], 'documentReviewer');
+  const problem = [controller, reviewer, review, documentReviewer].find((part): part is Error => part instanceof Error);
   if (problem !== undefined) {
     return problem;
   }
@@ -43,6 +44,7 @@ function parseOverrides(raw: Record<string, unknown>): Overrides | Error {
     ...(controller instanceof Error || controller === undefined ? {} : { controller }),
     ...(reviewer instanceof Error || reviewer === undefined ? {} : { reviewer }),
     ...(review instanceof Error || review === undefined ? {} : { review }),
+    ...(documentReviewer instanceof Error || documentReviewer === undefined ? {} : { documentReviewer }),
   };
 }
 

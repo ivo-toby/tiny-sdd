@@ -41,6 +41,7 @@ const LIVE_KEYS = [
   ...['piBin', 'provider', 'model', 'thinking', 'skillPath', 'envPassthrough'].map((key) => `controller.${key}`),
   ...['provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'].map((key) => `reviewer.${key}`),
   ...['enabled', 'threshold', 'maxRounds', 'autoAccept', 'operator'].map((key) => `review.${key}`),
+  ...['provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'].map((key) => `documentReviewer.${key}`),
 ];
 const APPLY: Readonly<Record<string, SettingApply>> = Object.fromEntries([
   ...LIVE_KEYS.map((key): [string, SettingApply] => [key, 'live']),
@@ -58,9 +59,11 @@ function globalView(config: Config, started: Readonly<Record<string, string>>): 
     controller: { ...config.controller },
     reviewer: { ...config.reviewer },
     review: { ...config.review },
+    documentReviewer: { ...config.documentReviewer },
     defaults: {
       controller: { piBin: DEFAULT_PI_BIN, idleMinutes: DEFAULT_IDLE_MINUTES, maxProcesses: DEFAULT_MAX_PROCESSES },
       reviewer: { piBin: DEFAULT_PI_BIN, timeoutMinutes: DEFAULT_REVIEW_TIMEOUT_MINUTES },
+      documentReviewer: { piBin: DEFAULT_PI_BIN, timeoutMinutes: DEFAULT_REVIEW_TIMEOUT_MINUTES },
       review: { enabled: false, threshold: DEFAULT_THRESHOLD, maxRounds: DEFAULT_MAX_ROUNDS, autoAccept: false },
     },
     apply: APPLY,
@@ -79,11 +82,12 @@ interface Models {
 interface InForce {
   readonly controller: Models | undefined;
   readonly reviewer: Models;
+  readonly documentReviewer: Models;
   readonly review: ReviewConfig;
 }
 
 function inForce(live: LiveSettings): InForce {
-  return { controller: live.controller(), reviewer: live.reviewConfig.reviewer, review: live.reviewConfig.review };
+  return { controller: live.controller(), reviewer: live.reviewConfig.reviewer, documentReviewer: live.documentConfig.documentReviewer, review: live.reviewConfig.review };
 }
 
 function modelOf(override: Models | undefined, base: Models | undefined): EffectiveModel {
@@ -110,10 +114,11 @@ function projectView(project: HubProject, config: InForce): ProjectSettingsData 
   return {
     id: ref.id,
     name: ref.name,
-    overrides: { controller: models(ref.controller), reviewer: models(ref.reviewer), review: setOrNull(ref.review) },
+    overrides: { controller: models(ref.controller), reviewer: models(ref.reviewer), review: setOrNull(ref.review), documentReviewer: models(ref.documentReviewer) },
     effective: {
       controller: modelOf(ref.controller, config.controller),
       reviewer: modelOf(ref.reviewer, config.reviewer),
+      documentReviewer: modelOf(ref.documentReviewer, config.documentReviewer),
       review: { ...review, operator: review.operator ?? null },
     },
     available: project.available,
@@ -121,17 +126,19 @@ function projectView(project: HubProject, config: InForce): ProjectSettingsData 
   };
 }
 
-const PROJECT_FIELDS = ['controller', 'reviewer', 'review'] as const;
+const PROJECT_FIELDS = ['controller', 'reviewer', 'review', 'documentReviewer'] as const;
 type ProjectField = (typeof PROJECT_FIELDS)[number];
 const PROJECT_CODES: Readonly<Record<ProjectField, ErrorCode>> = {
   controller: 'SETTINGS_CONTROLLER_INVALID',
   reviewer: 'SETTINGS_REVIEWER_INVALID',
   review: 'SETTINGS_REVIEW_INVALID',
+  documentReviewer: 'SETTINGS_DOCUMENT_REVIEWER_INVALID',
 };
 const PARSERS: Readonly<Record<ProjectField, (value: unknown) => object | undefined | Error>> = {
   controller: parseControllerOverride,
   reviewer: parseReviewerOverride,
   review: parseReviewConfig,
+  documentReviewer: (value) => parseReviewerOverride(value, 'documentReviewer'),
 };
 
 function isProjectField(key: string): key is ProjectField {

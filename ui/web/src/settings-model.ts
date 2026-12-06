@@ -4,7 +4,7 @@ import type { ProjectSettingsData, SettingApply, SettingsData } from '../../src/
 
 export type Scope = 'global' | 'project';
 export type FieldKind = 'text' | 'number' | 'bool' | 'enum' | 'list';
-export type Section = 'controller' | 'reviewer' | 'review' | 'daemon';
+export type Section = 'controller' | 'reviewer' | 'documentReviewer' | 'review' | 'daemon';
 
 export interface FieldDef {
   /** `section.key`, or `host`, `port`, `projectRoots`. */
@@ -18,7 +18,7 @@ export interface FieldDef {
   readonly project: boolean;
 }
 
-function model(section: 'controller' | 'reviewer', label: string): FieldDef[] {
+function model(section: 'controller' | 'reviewer' | 'documentReviewer', label: string): FieldDef[] {
   return [
     { id: `${section}.provider`, section, key: 'provider', kind: 'text', label: `${label} provider`, project: true },
     { id: `${section}.model`, section, key: 'model', kind: 'text', label: `${label} model`, project: true },
@@ -32,6 +32,7 @@ export const THRESHOLDS = ['P0', 'P1', 'P2', 'P3', 'P4'] as const;
 export const FIELDS: readonly FieldDef[] = [
   ...model('controller', 'Controller'),
   ...model('reviewer', 'Reviewer'),
+  ...model('documentReviewer', 'Reviewer for specs and plans'),
   { id: 'review.enabled', section: 'review', key: 'enabled', kind: 'bool', label: 'Review loop after every worker run', project: true },
   { id: 'review.threshold', section: 'review', key: 'threshold', kind: 'enum', label: 'Review threshold', project: true },
   { id: 'review.maxRounds', section: 'review', key: 'maxRounds', kind: 'number', label: 'Most review rounds', project: true },
@@ -42,6 +43,7 @@ export const FIELDS: readonly FieldDef[] = [
   { id: 'projectRoots', section: 'daemon', key: 'projectRoots', kind: 'list', label: 'Folders that may hold projects', project: false },
   { id: 'controller.envPassthrough', section: 'controller', key: 'envPassthrough', kind: 'list', label: 'Environment variables for the controller', project: false },
   { id: 'reviewer.envPassthrough', section: 'reviewer', key: 'envPassthrough', kind: 'list', label: 'Environment variables for the reviewer', project: false },
+  { id: 'documentReviewer.envPassthrough', section: 'documentReviewer', key: 'envPassthrough', kind: 'list', label: 'Environment variables for the reviewer for specs and plans', project: false },
 ];
 
 export function fieldsOf(scope: Scope): readonly FieldDef[] {
@@ -92,6 +94,7 @@ export function globalDraft(data: SettingsData): Draft {
   }
   draft['controller.envPassthrough'] = (data.controller.envPassthrough ?? []).join(', ');
   draft['reviewer.envPassthrough'] = (data.reviewer.envPassthrough ?? []).join(', ');
+  draft['documentReviewer.envPassthrough'] = (data.documentReviewer.envPassthrough ?? []).join(', ');
   draft['review.enabled'] = textOf(data.review.enabled ?? data.defaults.review.enabled);
   draft['review.autoAccept'] = textOf(data.review.autoAccept ?? data.defaults.review.autoAccept);
   draft['review.threshold'] = data.review.threshold ?? data.defaults.review.threshold;
@@ -195,13 +198,14 @@ export interface ErrorTarget {
 const SECTION_OF_CODE: Readonly<Record<string, Section>> = {
   SETTINGS_CONTROLLER_INVALID: 'controller',
   SETTINGS_REVIEWER_INVALID: 'reviewer',
+  SETTINGS_DOCUMENT_REVIEWER_INVALID: 'documentReviewer',
   SETTINGS_REVIEW_INVALID: 'review',
   SETTINGS_PROJECT_ROOTS_INVALID: 'daemon',
   SETTINGS_HOST_INVALID: 'daemon',
   SETTINGS_PORT_INVALID: 'daemon',
 };
 const FIELD_OF_CODE: Readonly<Record<string, string>> = { SETTINGS_PROJECT_ROOTS_INVALID: 'projectRoots', SETTINGS_HOST_INVALID: 'host', SETTINGS_PORT_INVALID: 'port' };
-const QUOTED_KEY = /"([a-z]+)\.([A-Za-z]+)"/u;
+const QUOTED_KEY = /"([A-Za-z]+)\.([A-Za-z]+)"/u;
 
 /** Which field a `SETTINGS_*` refusal is about: the code names the section, the quoted `"section.key"` in the message names the key. */
 export function errorTarget(code: string, message: string): ErrorTarget {
