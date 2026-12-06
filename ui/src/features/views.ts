@@ -169,11 +169,11 @@ function startAllowed(input: ActionInput, current: ChangeDocument): Allowed {
   if (loop !== undefined && isActive(loop)) {
     return refuse('FEATURE_BUSY', `The ${input.doc} is in a run (${loop.state}). Stop it first.`);
   }
-  if (loop?.state === 'clean' || loop?.state === 'limit') {
-    return refuse('FEATURE_WAITING', `The ${input.doc} waits for you (${loop.state}). Ask for another round, send a finding to the writer, or approve it.`);
-  }
   if (settled(current.state) && input.reopen !== true) {
     return refuse('FEATURE_DOC_LOCKED', `The ${input.doc} is ${current.state}. Writing changes it and makes an approval stale; send "reopen": true to do that on purpose.`);
+  }
+  if (loop?.state === 'clean' || loop?.state === 'limit') {
+    return refuse('FEATURE_WAITING', `The ${input.doc} waits for you (${loop.state}). Ask for another round, send a finding to the writer, or approve it.`);
   }
   const before = precondition(input.status, input.doc);
   return before.ok ? problem : before;

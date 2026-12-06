@@ -11,7 +11,7 @@ const EXECUTABLE_MODE = 0o755;
  * `<session>.invocation.json`. Used by the unit tests and the browser test; no model is involved.
  */
 const FAKE_PI_SOURCE = String.raw`#!/usr/bin/env node
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 
 const argv = process.argv.slice(2);
@@ -164,6 +164,7 @@ async function scripted(text) {
   const spec = JSON.parse(readFileSync(file, 'utf8'));
   const countsFile = file + '.counts.json';
   const counts = existsSync(countsFile) ? JSON.parse(readFileSync(countsFile, 'utf8')) : {};
+  appendFileSync(file + '.messages.jsonl', JSON.stringify(text) + '\n');
   const index = spec.steps.findIndex((step) => step.when.every((part) => text.includes(part)));
   if (index === -1) return false;
   const seen = counts[index] ?? 0;

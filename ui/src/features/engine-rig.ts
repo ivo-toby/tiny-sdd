@@ -7,7 +7,7 @@ import { createPiHarnessFactory } from '../conversations/pi-harness.js';
 import { FakeProject, makeClock } from '../review/engine-fixtures.js';
 import type { ReviewConfig, ReviewerConfig } from '../review/settings.js';
 import { makeTempDir } from '../testing.js';
-import { createTinysddClient } from '../tinysdd/client.js';
+import { createTinysddClient, type TinysddClient } from '../tinysdd/client.js';
 import { REAL_CLI } from '../tinysdd/stub-binary.js';
 import { FeatureEngine } from './engine.js';
 import type { FeatureClient, FeatureConfig } from './ports.js';
@@ -39,6 +39,8 @@ export interface FeatureRigOptions {
   readonly review?: ReviewConfig;
   readonly client?: (real: FeatureClient) => FeatureClient;
   readonly git?: boolean;
+  /** A stand-in binary for `change --help`, to play an older CLI. */
+  readonly supportBinary?: string;
   readonly runTimeoutMs?: number;
   readonly from?: FeatureRig;
 }
@@ -106,27 +108,45 @@ function configOf(rig: Pick<FeatureRigOptions, 'controller' | 'documentReviewer'
   };
 }
 
-/** One daemon's worth of document loop around a git project, the real CLI of this checkout and the fake Pi driven by a script file. */
-export function makeFeatureRig(options: FeatureRigOptions = {}): FeatureRig {
-  const root = options.from?.root ?? makeTempDir();
-  const fixture = options.from?.fixture ?? prepareFixture(root);
-  const repo = options.from?.repo ?? prepareRepo(root, fixture, options.git !== false);
-  const dataDir = join(root, 'data');
+/** The fake Pi, a skill folder and the script file of a rig; a restart keeps the script. */
+function scaffold(root: string): { readonly piBin: string; readonly skillPath: string; readonly scriptFile: string } {
   const skillPath = join(root, 'skill');
   mkdirSync(skillPath, { recursive: true });
   writeFileSync(join(skillPath, 'SKILL.md'), '---\nname: tinysdd\ndescription: test\n---\n');
-  const piBin = createFakePi(root);
   const scriptFile = join(root, 'script.json');
   if (!existsSync(scriptFile)) {
     writeFileSync(scriptFile, JSON.stringify({ steps: [] }));
   }
+  return { piBin: createFakePi(root), skillPath, scriptFile };
+}
+
+/** Where a rig lives: new folders, or the ones of the rig it restarts. */
+function locations(options: FeatureRigOptions): { readonly root: string; readonly fixture: string; readonly repo: string } {
+  if (options.from !== undefined) {
+    return options.from;
+  }
+  const root = makeTempDir();
+  const fixture = prepareFixture(root);
+  return { root, fixture, repo: prepareRepo(root, fixture, options.git !== false) };
+}
+
+function probeClient(options: FeatureRigOptions, real: TinysddClient): TinysddClient {
+  return options.supportBinary === undefined ? real : createTinysddClient({ binary: options.supportBinary, timeoutMs: 20_000 });
+}
+
+/** One daemon's worth of document loop around a git project, the real CLI of this checkout and the fake Pi driven by a script file. */
+export function makeFeatureRig(options: FeatureRigOptions = {}): FeatureRig {
+  const { root, fixture, repo } = locations(options);
+  const dataDir = join(root, 'data');
+  const { piBin, skillPath, scriptFile } = scaffold(root);
   const project = options.from?.project ?? new FakeProject({ id: PROJECT, name: PROJECT, path: repo, addedAt: '2026-01-01T00:00:00.000Z' }, repo);
+  const timeout = options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs };
   const real = createTinysddClient({ binary: REAL_CLI, timeoutMs: 20_000 });
   const announced: string[] = [];
   const engine = new FeatureEngine({
     dataDir,
-    client: options.client === undefined ? real : options.client(real),
-    support: createSupportProbe({ client: real, binary: { path: REAL_CLI, version: 'test' } }),
+    client: (options.client ?? ((client) => client))(real),
+    support: createSupportProbe({ client: probeClient(options, real), binary: { path: options.supportBinary ?? REAL_CLI, version: 'test' } }),
     projects: { list: () => [project], get: (id) => (id === PROJECT ? project : undefined) },
     factory: createPiHarnessFactory({ graceMs: 300 }),
     writerPromptFile: WRITER_PROMPT,
@@ -136,7 +156,7 @@ export function makeFeatureRig(options: FeatureRigOptions = {}): FeatureRig {
     now: makeClock(),
     announce: (line) => announced.push(line),
     skipSkillCheck: true,
-    ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
+    ...timeout,
   });
   return { root, repo, dataDir, fixture, scriptFile, project, engine, announced, real, options };
 }
@@ -168,7 +188,7 @@ export function findings(...items: Record<string, unknown>[]): string {
 /** The writer and the reviewer of every document of the fixture change, each clean on the first round. */
 export function happyPath(rig: FeatureRig, skippedDesign = false): Step[] {
   const folder = `changes/${ID}`;
-  const source = `${folder}`;
+  const source = folder;
   const brief = [{ from: join(rig.fixture, source, 'proposal.md'), to: `${folder}/proposal.md` }];
   const design = ['design.md', 'feature-checks.json'].map((name) => ({ from: join(rig.fixture, source, name), to: `${folder}/${name}` }));
   const descriptor = readFileSync(join(rig.fixture, source, 'change.json'), 'utf8');
@@ -186,6 +206,7 @@ export function happyPath(rig: FeatureRig, skippedDesign = false): Step[] {
 }
 
 const POLL_MS = 10;
+const MAX_DUMP = 3000;
 const ATTEMPTS = 1000;
 
 /** Runs the engine's passes until the condition holds; a test that never gets there fails with the stored loops. */
@@ -199,7 +220,7 @@ export async function until(rig: FeatureRig, condition: () => boolean, what: str
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
   const feature = rig.engine.get(`${PROJECT}\u0000${ID}`);
-  throw new Error(`gave up waiting for ${what}: ${JSON.stringify(Object.values(feature?.docs ?? {}).map((loop) => ({ doc: loop.doc, state: loop.state, reason: loop.reason, rounds: loop.rounds.map((round) => ({ n: round.n, writer: round.writer.state, wf: round.writer.failure, validation: round.validation, review: round.review.state, rf: round.review.failure })) })), null, 1).slice(0, 3000)}; ${rig.announced.join('; ')}`);
+  throw new Error(`gave up waiting for ${what}: ${JSON.stringify(Object.values(feature?.docs ?? {}).map((loop) => ({ doc: loop.doc, state: loop.state, reason: loop.reason, rounds: loop.rounds.map((round) => ({ n: round.n, writer: round.writer.state, wf: round.writer.failure, validation: round.validation, review: round.review.state, rf: round.review.failure })) })), null, 1).slice(0, MAX_DUMP)}; ${rig.announced.join('; ')}`);
 }
 
 export function loopState(rig: FeatureRig, doc: 'brief' | 'design' | 'slices', id = ID): string {
@@ -208,4 +229,10 @@ export function loopState(rig: FeatureRig, doc: 'brief' | 'design' | 'slices', i
 
 export function target(doc: 'brief' | 'design' | 'slices', id = ID): { readonly projectId: string; readonly featureId: string; readonly doc: 'brief' | 'design' | 'slices' } {
   return { projectId: PROJECT, featureId: id, doc };
+}
+
+/** The messages the scripted Pi received, oldest first. */
+export function receivedMessages(rig: FeatureRig): string[] {
+  const file = `${rig.scriptFile}.messages.jsonl`;
+  return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter((line) => line !== '').map((line): string => String(JSON.parse(line))) : [];
 }

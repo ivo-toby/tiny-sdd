@@ -40,8 +40,9 @@ describe('the document loop, from change new to registered tasks (fake Pi, real 
     assert.equal(detail.documents.brief.state, 'approved');
     assert.equal(detail.registration.complete, true);
     const list = value(await listFeatures(rig.engine, PROJECT));
-    assert.equal(list.features[0]?.id, ID);
-    assert.equal(list.features[0]?.waits.step, 'run_tasks');
+    const [first] = list.features;
+    assert.equal(first?.id, ID);
+    assert.equal(first.waits.step, 'run_tasks');
     await rig.engine.close();
   });
 
