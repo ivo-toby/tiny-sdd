@@ -422,6 +422,7 @@ TinySDD measures small models on the [Aider polyglot benchmark](docs/polyglot-be
 | muselim (Titan, 20 min timeout) | 84.5% | 93.7% | 7.9 |
 | inkling2sq20 (Titan, Pi 1.5.2) | 82.6% | 95.2% | 2.4 |
 | gemma26lim (Titan, 32k tokens, 20 min) | 78.3% | 94.2% | 9.0 |
+| qwen4 (Titan, thinking high, Pi 1.5.2) | 71.5% | 88.4% | 1.3 |
 | qwen38pi (Titan) | 70.0% | 86.5% | 1.6 |
 | qwen36mt32 (Titan, 32k tokens) | 66.7% | 87.0% | 2.7 |
 | north (Titan) | 52.7% | 74.9% | 9.3 |
@@ -432,4 +433,4 @@ What the measurements show:
 - The revision round is the strongest mechanism. It adds 9 to 22 points from pass@1 to pass@2.
 - A fast worker with escalation to a strong worker solves more than the strong worker alone in about half the time (simulated, issue #164).
 
-The full table, the method, the caveats and the cost are in the [results report](docs/polyglot-benchmark-results-2026-10-28.md). Exercism exercises are public and probably in the training data, so absolute scores are inflated and the ranking carries more information than the numbers. The inkling2sq20 run used a newer Pi version than the other rows, so it is not paired with them. The benchmark code is in `bench/polyglot` and is not shipped in the npm package.
+The full table, the method, the caveats and the cost are in the [results report](docs/polyglot-benchmark-results-2026-10-28.md). Exercism exercises are public and probably in the training data, so absolute scores are inflated and the ranking carries more information than the numbers. The inkling2sq20 and qwen4 runs used a newer Pi version than the other rows, so they are not paired with them; qwen4 also ran with thinking high, because its chat template has no medium level. The benchmark code is in `bench/polyglot` and is not shipped in the npm package.

@@ -22,6 +22,7 @@ repeat). Baselines, pass@1 / pass@2 / minutes per task:
 | muse (Glimmer) | titan/llamacpp/muse-glimmer-2x64k | 79.7 | 91.8 | 7.8 |
 | gemma26lim (32k tokens, 20 min timeout) | titan/llamacpp/gemma4-26b-a4b-2x64k | 78.3 | 94.2 | 9.0 |
 | gemma26 | titan/llamacpp/gemma4-26b-a4b-2x64k | 75.8 | 88.4 | 6.0 |
+| qwen4 (2026-12-06, run `qwen4`, Pi 1.5.2, thinking high) | titan/llamacpp/qwen4-35b-a3b-131k | 71.5 | 88.4 | 1.3 |
 | qwen38pi | titan/llamacpp/qwen3.8-pi-q4km-128k | 70.0 | 86.5 | 1.6 |
 | flint (partial, 188/207, no Rust) | titan/llamacpp/flint-ud-q3-256k | 69.7 | 87.8 | 6.2 |
 | qwen38q3 | titan/llamacpp/qwen3.8-q3-2x64k | 69.6 | 84.5 | 3.4 |
@@ -52,6 +53,19 @@ timeout, one repeat.
 - Go and Rust are the weak languages.
 - The run used Pi 1.5.2. The other baselines used Pi 1.0.0, and there is no inkling2sq20 run on 1.0.0. Part of the difference can come from the Pi version.
 - The card is `profiles/titan-inkling2-mini-sq20-128k-v1.json`. No instruction candidates were tried for this model.
+
+**qwen4 (2026-12-06).** Qwen4-35B-A3B on route `titan/llamacpp/qwen4-35b-a3b-131k`
+(llama.cpp build c3e91d6), contextWindow 128000, maxTokens 32768, **thinking
+high**, parallel 1, 10 minute timeout, one repeat.
+- It ran as a separate run `qwen4`, because the copy of `main` on that machine was stale (2026-10-24). Same dataset commit and the same 207 exercises.
+- Pi 1.5.2, from a separate node prefix (the machine's global Pi was 1.7.0).
+- Thinking is high because the Qwen4 chat template rejects `reasoning_effort` medium (it accepts low, high and xhigh).
+- The public gateway route answered 403 from that machine, so the run used the LAN LiteLLM address through `POLYGLOT_GATEWAY_URL=http://10.0.1.3:4000/v1`.
+- pass@1 by language: cpp 76.9, go 55.6, java 84.6, javascript 87.5, python 55.9, rust 58.3.
+- 183 of 207 exercises passed within two attempts. Harness errors: 0.
+- Failure features: 14 tests failed, 5 compile errors, 3 response token limit, 3 no edits, 2 worker timeouts, 2 test timeouts. The token limit hits and the worker timeouts were runaway generation (about 33k output tokens in 8 to 10 minutes), so a longer timeout would not have helped; two-bucket hit the limit in Go and in Java.
+- Compared with qwen36mt32 (the previous Qwen 35B-A3B, 66.7 / 87.0), pass@1 is about 5 points higher and it is twice as fast (1.3 vs 2.7 min/task), but the thinking level and Pi version differ, so the comparison is not paired.
+- The card is `profiles/titan-qwen4-35b-a3b-131k-v1.json`. No instruction candidates were tried.
 
 **Instruction candidates so far (Phase 3):** none was kept.
 - **qwen38nextflash:** 3 rounds, 9 candidates. On holdout, pass@1 improved by +3.8 and +2.9 points. Both were rejected because the improvement was not above 5 points and Go dropped.
@@ -143,7 +157,7 @@ RUNBOOK Phase 3. Haiku may only analyze.
   6. Record the result with `card ... --into profiles/<that model's registry profile>.json`.
 - Log every transition in `$DATA/runs/main/NOTES.md`, as before.
 
-### Step 3: Qwen4-35B-A3B baseline (prepared 2026-12-05, not run yet)
+### Step 3: Qwen4-35B-A3B baseline (done 2026-12-06, see section 1)
 
 Key `qwen4` in `models.json`: contextWindow 128000, maxTokens 32768, thinking
 high, parallel 1, default 10 minute timeout. Thinking is high, not medium like
