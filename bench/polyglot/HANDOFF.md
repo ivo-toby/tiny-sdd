@@ -196,6 +196,25 @@ request, as with qwen4), switch to `high` and note it. Afterwards: `report`,
 `card --into profiles/<new id>.json`, update the README table and run
 `node bench/polyglot/readme-chart.mjs`.
 
+### Step 4: qwen4xh, Qwen4 with reasoning effort xhigh (prepared 2026-12-06)
+
+qwen4 thinks briefly (median about 1,400 output tokens per attempt) and scored
+71.5 / 88.4. The Qwen4 template turns the effort level into one sentence in
+the system prompt; xhigh is the only higher level. TinySDD profiles cannot name
+xhigh, so key `qwen4xh` keeps thinking high and adds
+`"thinkingLevelMap":{"high":"xhigh"}`, which makes Pi send `reasoning_effort`
+xhigh. Everything else matches qwen4. Run `qwen4xh` (207 entries) is
+initialized; start it with `runs/qwen4xh/start.sh` (Pi 1.5.2, LAN gateway).
+
+```sh
+$B report --run qwen4xh
+$B card --run qwen4xh --model qwen4xh --into profiles/titan-qwen4-35b-a3b-131k-xhigh-v1.json --id titan-qwen4-35b-a3b-131k-xhigh-v1
+```
+
+Decision rule: keep the xhigh card only if pass@1 is more than 5 points above
+qwen4 (71.5). The card's settings say thinking high; its note says xhigh was
+sent, so the profile alone does not reproduce the measurement.
+
 ### Rules that stay in force
 
 - Never look at holdout failures, `cases/` of holdout exercises, or `.meta/` reference solutions.

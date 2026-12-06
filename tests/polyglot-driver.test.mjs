@@ -111,6 +111,13 @@ describe('pi agent dir', () => {
     assert.ok(!(await readFile(join(dir, 'models.json'), 'utf8')).includes('test-key-not-real'));
   });
 
+  test('passes a model thinkingLevelMap through to the Pi model entry', async () => {
+    const mapped = { key: 'qwen', route: 'titan/qwen', contextWindow: 128000, maxTokens: 16384, thinkingLevelMap: { high: 'xhigh' } };
+    const dir = await createPiAgentDir({ model: mapped, dir: join(await freshDir('agent'), 'qwen') });
+    const config = JSON.parse(await readFile(join(dir, 'models.json'), 'utf8'));
+    assert.deepEqual(config.providers.litellm.models[0].thinkingLevelMap, { high: 'xhigh' });
+  });
+
   test('uses POLYGLOT_GATEWAY_URL as the base URL when it is set', async () => {
     const model = { key: 'qwen', route: 'titan/qwen', contextWindow: 128000, maxTokens: 16384 };
     process.env.POLYGLOT_GATEWAY_URL = 'http://10.0.1.3:4000/v1';
