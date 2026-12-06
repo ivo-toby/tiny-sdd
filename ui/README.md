@@ -100,7 +100,7 @@ check by hand. A pid file whose process is gone is removed.
 
 A relative `XDG_CONFIG_HOME` or `XDG_STATE_HOME` is ignored.
 
-The data directory holds `projects.json` (the registry), `tiny-sdd-ui.pid` and
+The data directory holds `projects.json` (the registry), `tiny-sdd-ui.pid`, `reviews/` and `features/` (the loops' own state) and
 `daemon.log` (detached runs; it grows and is not rotated). The daemon writes
 only there and to its config file. It never writes a project's `.tinysdd/`.
 
@@ -138,6 +138,7 @@ names the key.
 | `projectRoots` | no | the home directory of the user running the daemon | Non-empty list of absolute folders. The page may only register, create or initialise projects inside one of them. `tiny-sdd-ui project add` on the command line is not limited by it. See [Adding a project from the page](#adding-a-project-from-the-page). |
 | `trustProxy` | no | `false` | `true` when a reverse proxy in front of the daemon terminates TLS. |
 | `reviewer`, `review` | no | not set | The adversarial review loop: the reviewing model and the loop's rules. Off unless `review.enabled`. See [The adversarial review loop](#the-adversarial-review-loop). |
+| `documentReviewer` | no | not set | The reviewer of the [document loop](#the-document-loop-brief-design-slices): a different model than the controller, which writes. Same keys as `reviewer`. |
 | `controller` | no | not set | The controlling agent of the page's conversations: an object with `provider`, `model` and more. Without a provider and a model no conversation can start. See [Conversations with the controlling agent](#conversations-with-the-controlling-agent). |
 
 ## Access key
@@ -765,6 +766,144 @@ hang) and the stub `tinysdd`, in unit tests and in the browser test. Not verifie
   very large diff (the brief given to the reviewer is cut at 64 KiB and the patch at 256 KiB; the bounds were
   not tuned on real runs).
 
+## The document loop (brief, design, slices)
+
+A feature starts as a change (`changes/<id>/`, the `tinysdd change` commands of #256) and reaches registered tasks through three documents: the
+**brief**, the **design** (can be skipped) and the **slices**. For each document a **writer** model writes the files, a **different reviewer**
+model reviews them, the findings go back to the writer for another round, and the loop ends at you: you read the document, comment on passages,
+decide about findings below the threshold, approve the digest you saw, skip the design, and register the tasks. It generalises the
+[adversarial review loop](#the-adversarial-review-loop): the same pump per project (`src/review/project-pump.ts`), the same Pi run with a
+transcript (`ReviewRun`), the same finding format (P0 to P4, the final `tinysddReview` json block), threshold logic, report writing and atomic
+store. What differs is the subject (a document, not a task run) and that there is a writer. The wire types are in
+`src/api/feature-contract.d.ts`; the page for it is built on that file.
+
+The loop needs a `tinysdd` that lists `new`, `list`, `status`, `approve`, `skip` and `register` under `tinysdd change --help` (#256). The
+daemon runs `change --help` once and keeps the answer (a CLI that was found too old is asked again after 30 seconds, so an upgrade needs no
+restart). With an older CLI every route below answers `409 TINYSDD_CHANGE_UNSUPPORTED`, and the message names the missing subcommands, the
+binary and its version, and the upgrade to make (`tinysddBin` in the config or `TINYSDD_BIN`). The daemon never calls an unlisted command and
+never reads `.tinysdd` itself: every stage change, approval, skip and registration is one CLI call, and the CLI's own refusal comes back as
+`422 TINYSDD_ERROR` with its code in `error.cli` (for example `CHANGE_DIGEST_MISMATCH`, `CHANGE_DOC_NOT_APPROVED`).
+
+### Settings
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `controller.*` | as for conversations | The **writer** is the controller model (`provider`, `model`, `thinking`, `piBin`, `skillPath`, `envPassthrough`). It needs the `tinysdd` skill, like a conversation. |
+| `documentReviewer.provider`, `documentReviewer.model` | none | The **reviewer for specs and plans**. There is **no fallback** to `reviewer`: without both, a run is refused with `DOCUMENT_REVIEWER_NOT_CONFIGURED`, naming the key. |
+| `documentReviewer.thinking`, `.piBin`, `.envPassthrough`, `.timeoutMinutes` | as for `reviewer` | Same meaning as there (`timeoutMinutes` 1 to 240, default 30). The process gets only `PATH`, `HOME`, `PI_CODING_AGENT_DIR` and the variables named. |
+| `review.threshold`, `review.maxRounds` | `P2`, 3 | **Reused** from the review loop: findings of class P0 to the threshold go back to the writer; a run takes at most `maxRounds` rounds. `review.enabled`, `review.operator` and `review.autoAccept` have no effect here (the document loop never records a verdict as anyone; you approve). |
+| writer time limit | 30 minutes | A constant (`WRITER_TIMEOUT_MINUTES` in `src/features/settings.ts`), not a setting. One writer turn that takes longer is stopped and the round fails. |
+
+`documentReviewer` is saved and applied live like `reviewer` (`PUT /api/settings`, `PUT /api/projects/:id/settings`, the group **Reviewer for
+specs and plans** of the settings view); a saved value applies to the next run. A project can override `documentReviewer.provider`, `.model` and
+`.thinking`. **The same model for both is refused** (`FEATURE_SAME_MODEL`): `provider/model` of the controller and of `documentReviewer` must differ,
+whatever the thinking level, and the refusal is shown in `settings.problem` of the list and the document view before anything starts.
+
+### Decisions
+
+1. **Which tinysdd, old CLI.** The daemon uses the binary it was started with (`tinysddBin`, `TINYSDD_BIN`, or `PATH`), the same one the
+   other routes use, and runs `tinysdd change --help` against the project. It parses the subcommand names from the help text. An older CLI lists only
+   `validate` and `export`; that is `TINYSDD_CHANGE_UNSUPPORTED` (409) from every feature route, and the snapshot part `documentLoop.support`
+   carries `missing` and the binary. No command that is not listed is called.
+2. **Writer confinement.** The writer gets the tools `read,grep,find,ls,write,edit` (no shell, so it cannot approve, register or accept) and a
+   message that allows `changes/<id>/` only. The check is the daemon's: before a writer turn it fingerprints (a SHA-256 per file) what `git ls-files
+   --modified --deleted --others --exclude-standard` lists outside `changes/<id>/` and `docs/reviews/features/`, and after the turn it compares. Any
+   difference stops the stage with `FEATURE_OUTSIDE_WRITE` and the list of paths (`reason.paths`); nothing is reverted, the reviewer does not run,
+   nothing is approved, and the operator decides. A project that is not a git repository cannot be checked, so no writer is started
+   (`FEATURE_GUARD_UNAVAILABLE`). Limits: files ignored by `.gitignore` are not seen, and a change you make yourself during a turn is listed too.
+3. **Operator feedback is a proposal.** You select text in a file of the document and comment (`file`, `quote`, `text`). A writer process with the read-only
+   tools `read,grep,find,ls` answers with an explanation and optionally one replacement (`file`, `old`, `new`) in a final `tinysddProposal` json block;
+   it edits nothing. The daemon checks that `old` occurs **exactly once** in a file of that document (`FEATURE_QUOTE_NOT_FOUND`,
+   `FEATURE_QUOTE_AMBIGUOUS`, `FEATURE_FILE_INVALID`) and shows it as old and new text with the **digest** of the document the writer saw. *Take it*
+   is accepted only while the document still has that digest (`FEATURE_PROPOSAL_STALE` otherwise), only while no run works on it (`FEATURE_BUSY`), and **at
+   most once**: the thread's proposal is marked taken before the file is written, so a second request is `FEATURE_PROPOSAL_MISSING`; a failed write
+   puts it back. The daemon writes the file atomically inside `changes/<id>/`, never through a link that leaves it. A slice plan spans several files, so a
+   comment names a file path and a quote. A reply asks the writer again; *resolve* ends a thread without a change.
+4. **A skipped design.** `change skip` records the skip; the CLI still needs `design.md` and a parseable `feature-checks.json`. The **daemon** writes
+   a stub of each (a placeholder check with the id `design-skipped-placeholder`) into `changes/<id>/`, **right after the skip** and again before a
+   slices writer turn, but only when the file is missing and never replacing one. The slices writer is told about the stub; real feature tests must be a
+   literal operand of a feature check, so a plan with a feature test replaces the placeholder checks (the validator says so).
+5. **Stop, and a stage at the round limit.** *Stop* ends the run at once (the process is aborted, `stopped`) and a stopped run starts again with
+   *start*. At `review.maxRounds` completed rounds with findings at or above the threshold left, the loop ends `limit` and **waits for you with
+   the findings visible**: send a finding, ask for another round (the limit then rises to what is used plus one), or approve the document as it is. A
+   failed or stopped round costs no round. A clean or limit document is never started again by *start*; use *another round*.
+6. **What is stored and where.** See below. A restart in the middle of a round resumes it.
+
+### What is stored, and what the daemon writes
+
+Its own state is in `features/<project id>/state/<hash>.json` in the data directory (one file per feature, atomic writes; a file that cannot be read
+is reported and left in place), and the Pi sessions in `features/<project id>/sessions/`. A feature file holds the loop of each document (rounds, each with
+the writer turn, the validator's answer, the review and the findings, your decisions), the comment threads with every message and proposal, and the
+document versions (the digests the daemon saw, numbered from 1). A **restart in the middle of a round** reads these files and resumes where the round
+was: a writer turn or a review that has no answer is started again, **at most twice per turn** (then the loop fails with `REVIEW_RUN_FAILED` and
+waits for you); the guard's baseline is stored with the turn, so what the first attempt wrote outside the folder is still found. A comment that was being
+answered is asked again.
+
+In the project the daemon writes only: `docs/reviews/features/<id>/<doc>-round-<n>.md` (the round reports), a taken proposal in a file of `changes/<id>/`, and the two stub
+files of a skipped design. Everything else, including the writer's own files, goes through the writer's process, confined as above. It never writes
+`.tinysdd/`.
+
+### Routes
+
+All need a session; every `POST` also needs the Host and Origin checks. Answers are `{ "ok": true, "data": ... }` or `{ "ok": false, "error": { "code", "message", "cli"? } }`.
+A body takes only the fields shown (another field is `400 INVALID_BODY`). `:feature` is the change id (lowercase letters, digits, `-` and `_`,
+at most 100: `400 FEATURE_INVALID_ID`), `:doc` is `brief`, `design` or `slices` (`404 FEATURE_DOC_UNKNOWN`), an unknown project is `404 PROJECT_NOT_FOUND`, an unknown
+change `404 FEATURE_NOT_FOUND`. Types named here are in `src/api/feature-contract.d.ts`.
+
+| Route | Body | Answer | Purpose |
+| --- | --- | --- | --- |
+| `GET /api/projects/:id/features` | | `FeaturesData`: `support`, `settings`, `features[]` (`FeatureSummary`: id, title, stage, `documents` with state and loop state, `waits` (who: operator, writer, reviewer or nobody; the step and one line), `models`, `rounds` (used and max), `findings` (above, below, below and undecided), `openQuestions`) | The Features list; one `change list` per call. |
+| `POST /api/projects/:id/features` | `{ "id", "title" }` | `FeatureCreated` | `change new`. |
+| `GET /api/projects/:id/features/:feature` | | `FeatureDetail`: the summary, each document's state, digest, version, files and loop, registration, acceptance | One feature. |
+| `GET /api/projects/:id/features/:feature/documents/:doc` | | `DocumentView`: state, **digest**, version, approval, skip, `approvable`, `files` (path, size, sha256 and the **source text**, cut at 256 KiB, per file), `loop` (rounds with writer and review turns, findings, `live`), `below` (findings below the threshold with your decision), `threads` (with proposals as `old`/`new`), `versions`, `changedSinceReview`, `actions`, `settings`, `registration`, `openDecisions` | The Document view. `actions` says per button whether it is allowed and the code and message if not. |
+| `POST .../documents/:doc/start` | `{ "instruction"?, "reviewOnly"?, "reopen"? }` | `{ "loop": DocumentLoopView }` | First run of writer and reviewer, or a fresh run after a failed or stopped one. `instruction` is what you ask for (the idea of a brief). `reviewOnly` skips the writer's first turn. `reopen` allows writing on an approved or skipped document (the approval becomes stale). |
+| `POST .../documents/:doc/rounds` | `{ "note"?, "reviewOnly"?, "reopen"? }` | `{ "loop" }` | Another round. Needs open findings at or above the threshold, a finding you sent, a `note`, or `reviewOnly`. |
+| `POST .../documents/:doc/stop` | `{}` | `{ "stopped": true }` | Stops the run that works. |
+| `POST .../documents/:doc/approve` | `{ "by", "digest" }` | `FeatureActionData` | `change approve` for the digest you were shown; the CLI refuses a digest that no longer matches. Refused with `FEATURE_BUSY` while a run works on the document. |
+| `POST /api/projects/:id/features/:feature/skip-design` | `{ "by", "reason" }` | `FeatureActionData` | `change skip` (design only), then the two stub files. |
+| `POST /api/projects/:id/features/:feature/register` | `{}` | `FeatureActionData` with `registered`, `alreadyRegistered`, `warnings` | `change register`; it approves no task. |
+| `POST .../documents/:doc/findings/:findingId` | `{ "decision": "send" \| "leave", "reopen"? }` | `{ "loop" }` | For one finding below the threshold in the newest reviewed round. *Send* queues it for the writer; when no run works, it starts another round at once. *Leave* records it. A finding at or above the threshold goes to the writer anyway; a sent finding cannot be left. |
+| `POST .../documents/:doc/threads` | `{ "file", "quote", "text" }` | `ThreadView` | A comment on a selection; the writer is asked in the background. |
+| `POST .../threads/:thread/replies` | `{ "text" }` | `ThreadView` | Answers the writer; it is asked again. |
+| `POST .../threads/:thread/proposals/:proposal/take` | `{}` | `ThreadView` | Applies the proposal, once. |
+| `POST .../threads/:thread/proposals/:proposal/reject` | `{}` | `ThreadView` | Rejects it; no file changes. |
+| `POST .../threads/:thread/resolve` | `{}` | `ThreadView` | Ends the thread. |
+| `GET .../documents/:doc/rounds/:n/stream` | | Server-sent events | The live writer or reviewer of round `n`: `conversation` frames, `resync`, `closed` (like the review loop's round stream). |
+
+`GET /api/projects/:id` also carries `documentLoop` (`FeatureSnapshotData`: `support`, what `waiting` for you, from the daemon's store and its last
+read of `change list`, no CLI call), and the project's event stream names `features` among the changed parts whenever a loop, a thread or a round
+changed.
+
+### API errors
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `TINYSDD_CHANGE_UNSUPPORTED` | 409 | The CLI has no `change` commands (or not all six). |
+| `DOCUMENT_REVIEWER_NOT_CONFIGURED`, `CONTROLLER_NOT_CONFIGURED`, `CONTROLLER_SKILL_MISSING` | 409 | The named setting is missing. |
+| `FEATURE_SAME_MODEL` | 409 | Writer and reviewer are the same `provider/model`. |
+| `TINYSDD_ERROR` | 422 | The CLI refused; its code and message are in `error.cli`. |
+| `FEATURE_NOT_FOUND`, `FEATURE_DOC_UNKNOWN`, `FEATURE_THREAD_NOT_FOUND`, `FEATURE_FINDING_NOT_FOUND` | 404 | No such change, document, thread, or finding in the newest reviewed round. |
+| `FEATURE_INVALID_ID`, `FEATURE_FILE_INVALID` | 400 | Not a change id; not a file of the document. |
+| `FEATURE_BUSY` | 409 | A run works on the document (start, approve, take, skip, register are refused). |
+| `FEATURE_WAITING` | 409 | The document is `clean` or `limit`: use *another round*, send a finding, or approve. |
+| `FEATURE_NO_LOOP`, `FEATURE_NOT_RUNNING` | 409 | There is no run to continue; nothing works to stop. |
+| `FEATURE_DOC_LOCKED` | 409 | The document is approved or skipped; `reopen: true` writes on it on purpose. |
+| `FEATURE_NOT_POSSIBLE` | 409 | The precondition is not met (the brief is not approved, nothing to send, no file to comment on, empty text, ...); the message says which. |
+| `FEATURE_PROPOSAL_MISSING`, `FEATURE_PROPOSAL_STALE` | 409 | The proposal is not the thread's open one (taken already, rejected, replaced); the document changed after the writer saw it. |
+| `FEATURE_QUOTE_NOT_FOUND`, `FEATURE_QUOTE_AMBIGUOUS` | 409 | The quoted text does not occur, or occurs more than once, in the file. Shown on the thread (`failure`) when the writer answers, and as the answer to *take*. |
+| `FEATURE_PROPOSAL_INVALID` | 409 | The writer's answer had no usable block (shown as the thread's `failure`). |
+| `FEATURE_OUTSIDE_WRITE`, `FEATURE_GUARD_UNAVAILABLE` | | Shown as `reason` of a failed loop (and `reason.paths`): the writer wrote outside `changes/<id>/`; the project is not a git repository. |
+| `REVIEW_RUN_FAILED`, `REVIEW_OUTPUT_INVALID`, `ROUND_LIMIT`, `OPERATOR_STOPPED` | | Shown as `reason` or `failure`: the process failed, timed out or was started twice without an answer; the reviewer's block was unusable; the round limit; you stopped it. |
+| `FEATURE_IO` | 500 | A file of the store or of the change could not be read or written. |
+
+### Not verified
+
+Everything above ran against the fake Pi (scripted writer, reviewer and comment answers: `FAKE_PI_SCRIPT`) and the real `tinysdd` CLI of
+this checkout, in unit and engine tests. Not verified: any real model (whether it writes a brief, a design or a slice plan that the validator
+accepts, follows the `tinysddProposal` block, and keeps to `changes/<id>/`; how long a turn takes), the `tinysdd` skill in a live Pi with the writer's
+tools, a very large document (files are shown up to 256 KiB, a proposal is only applied to a file up to 2 MiB), a project whose files change under
+the guard from another process during a turn, and the page for all of this (#258, #259).
+
 ## Settings routes
 
 `GET` and `PUT /api/settings` read and change the daemon config; `GET` and `PUT
@@ -775,7 +914,7 @@ or `{ "ok": false, "error": { "code", "message" } }`. The wire types are in
 `src/api/settings-contract.d.ts`.
 
 **`GET /api/settings`** answers `host`, `port`, `projectRoots` (the configured
-list or `null`), `effectiveProjectRoots`, `controller`, `reviewer`, `review`
+list or `null`), `effectiveProjectRoots`, `controller`, `reviewer`, `documentReviewer`, `review`
 (each only with the keys that are set), `defaults` (what an unset key means),
 `apply` and `restartPending`. The access key, any other key of the file, and the
 value of any environment variable are never in it; `envPassthrough` is names
@@ -784,7 +923,7 @@ only. `apply` maps each setting (`host`, `port`, `projectRoots`, or
 settings whose saved value differs from the one the running daemon uses.
 
 **`PUT /api/settings`** takes an object with any of `controller`, `reviewer`,
-`review`, `projectRoots`, `host`, `port`, and answers like `GET`. A section is
+`documentReviewer`, `review`, `projectRoots`, `host`, `port`, and answers like `GET`. A section is
 merged key by key into the saved one: `{ "review": { "threshold": "P1" } }` keeps
 the other `review` keys, a key set to `null` is removed, and a section (or
 `projectRoots`) set to `null` is removed whole. `host` and `port` cannot be
@@ -795,7 +934,7 @@ are checked before anything is written, and the file is replaced atomically
 access key and every key this version does not know stay as they are, and
 nothing here can read or change the access key. Errors, all `400` unless noted:
 `SETTINGS_CONTROLLER_INVALID`, `SETTINGS_REVIEWER_INVALID`,
-`SETTINGS_REVIEW_INVALID`, `SETTINGS_PROJECT_ROOTS_INVALID`,
+`SETTINGS_DOCUMENT_REVIEWER_INVALID`, `SETTINGS_REVIEW_INVALID`, `SETTINGS_PROJECT_ROOTS_INVALID`,
 `SETTINGS_HOST_INVALID` (also for `0.0.0.0` or `::` without `allowedHosts`),
 `SETTINGS_PORT_INVALID`, `SETTINGS_UNKNOWN_FIELD` (any other key, including
 `accessKey` and `dataDir`), `INVALID_BODY`; `409 CONFIG_INVALID` when the file
@@ -806,18 +945,19 @@ read or written.
 | --- | --- |
 | `controller.provider`, `model`, `thinking`, `piBin`, `skillPath`, `envPassthrough` | live: the next conversation started uses it; a running agent process keeps its settings |
 | `reviewer.*`, `review.*` | live: the next pass of the loop and the next review use it; a review already running keeps its reviewer |
+| `documentReviewer.*` | live: the next run of the document loop uses it |
 | `controller.idleMinutes`, `controller.maxProcesses` | restart |
 | `projectRoots`, `host`, `port` | restart |
 
 **`GET /api/projects/:id/settings`** answers `id`, `name`, `overrides`
-(`controller`, `reviewer`, `review`; each `null` when the project follows the
+(`controller`, `reviewer`, `documentReviewer`, `review`; each `null` when the project follows the
 default), `effective` (the override merged over the live default: `controller`
 and `reviewer` as `provider`, `model`, `thinking`, with `null` for a missing
 one; `review` with every key resolved, `operator` `null` when unset),
 `available` and `workers` (`[{ name, provider, model }]` from the project's
 TinySDD config, read only; empty while the project is unavailable).
 
-**`PUT /api/projects/:id/settings`** takes `controller` and `reviewer` (each
+**`PUT /api/projects/:id/settings`** takes `controller`, `reviewer` and `documentReviewer` (each
 with `provider`, `model`, `thinking`) and `review` (the `review` keys), merged
 and cleared exactly as above, validated by the registry's own parsers, written
 into `projects.json` (keys of the file and of the entry that this program does
@@ -967,6 +1107,7 @@ the change at once.
 | `POST /api/projects/:id/conversations/:cid/messages` `{ "text" }`, `POST .../abort` | yes | Send a message (a prompt, or a steer while a turn runs; at most 16,000 characters); stop the turn. |
 | `GET /api/projects/:id/runs/:run/diff?scope=run\|task`, `.../runs/:run/lines?path&from&count`, `.../tasks/:task/diff?scope`, `.../features/:feature/diff` | yes | The diffs described under Changes; session, Host and Origin guarded. |
 | `GET /api/projects/:id/conversations/:cid/stream?after=N` | yes | Server-sent events `conversation` (a numbered frame), `resync` (read the conversation again) and `closed`; replays what follows `after` or `Last-Event-ID`, or the running turn without either. |
+| `GET/POST /api/projects/:id/features...` | yes | The document loop: the Features list, one feature, the Document view, runs, rounds, findings, comment threads, approve, skip design, register. See [The document loop](#the-document-loop-brief-design-slices). |
 | `GET /api/settings`, `PUT /api/settings` | yes | The daemon settings and how each applies; change `controller`, `reviewer`, `review`, `projectRoots`, `host`, `port`. See [Settings routes](#settings-routes). |
 | `GET /api/projects/:id/settings`, `PUT` | yes | One project's overrides of `controller`, `reviewer` and `review`, the effective values and the read-only workers. |
 

@@ -345,7 +345,12 @@ export interface FeatureInboxItem {
   readonly text: string;
 }
 
-/** The part of the project snapshot that concerns the document loop; from the daemon's own store and its last read of `change list`. */
+/**
+ * The part of the project snapshot that concerns the document loop (`GET /api/projects/:id`, key `documentLoop`; `features` of the same
+ * snapshot is the acceptance state per feature and has nothing to do with it). The project's event stream names `features` among the
+ * changed parts whenever a loop, a thread or a round changed, so the page reads the snapshot or the feature routes again.
+ */
+/** From the daemon's own store and its last read of `change list`; no CLI call is made to answer the snapshot. */
 export interface FeatureSnapshotData {
   readonly support: FeatureSupport | null;
   readonly waiting: readonly FeatureInboxItem[];
