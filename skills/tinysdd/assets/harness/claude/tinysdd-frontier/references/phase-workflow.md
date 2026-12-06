@@ -131,8 +131,10 @@ Plan and slice preparation have no new phase authority in this issue. A label,
 frontmatter value, successful validator run or phase entry cannot approve an
 artifact. Existing task approval, review, apply and feature acceptance retain
 their current meaning.
-Do not invent the #39 plan-level approval meaning or #38 engagement semantics;
-those decisions remain outside this skill.
+#39 is decided only for the brief, design and slices of a change: an approval
+binds the exact bytes and any later change makes it stale (`change approve`).
+Plan-level approval for anything else and the #38 engagement semantics remain
+open; do not invent them.
 
 ## #20 plan and slice contract
 

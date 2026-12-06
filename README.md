@@ -272,11 +272,20 @@ approve tasks.
 ```text
 tinysdd change validate --change PATH [--ready]
 tinysdd change export --change PATH --slice ID --out DIR
+tinysdd change new --id ID --title TEXT
+tinysdd change list
+tinysdd change status --id ID
+tinysdd change approve --id ID --doc brief|design|slices --by LABEL --digest SHA
+tinysdd change skip --id ID --doc design --by LABEL --reason TEXT
+tinysdd change register --id ID
 ```
 
 `validate` checks a portable change/slice artifact and prints its registration
 plan; `--ready` requires it to be ready for registration. `export` writes one
-prepared slice bundle. See the [artifact format](docs/artifact-format.md).
+prepared slice bundle. The other commands track a change through brief, design
+and slices: an approval binds the exact bytes of the document and any later edit
+makes it stale; `register` turns approved slices into tasks. See the
+[artifact format](docs/artifact-format.md) and the quickstart.
 
 ### Task lifecycle
 
