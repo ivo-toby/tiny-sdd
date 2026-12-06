@@ -22,8 +22,8 @@ export interface LoopProject {
   snapshot(): ProjectSnapshot;
   /** Reads the project again; resolves when the snapshot is current. */
   refresh(): Promise<void>;
-  /** Tells whoever follows the project that the loop's state changed. */
-  announce(): void;
+  /** Tells whoever follows the project that the loop's state changed (the review loop by default, or the document loop). */
+  announce(part?: 'reviews' | 'features'): void;
   /** Calls the listener whenever the project's snapshot changed; returns the way to stop. */
   subscribe(listener: () => void): () => void;
 }

@@ -9,7 +9,7 @@ import { describeError, fail, ok, type Result } from '../result.js';
 export type Fingerprint = ReadonlyMap<string, string>;
 
 const GIT_TIMEOUT_MS = 30_000;
-const MAX_BUFFER = 64 * 1024 * 1024;
+const MAX_BUFFER = 67_108_864;
 const GONE = 'gone';
 const NOT_A_FILE = 'not-a-file';
 /** At most this many changed files are hashed; more than that is itself reported as a change. */

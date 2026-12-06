@@ -3,6 +3,9 @@ import type { HubProject, ProjectHub } from '../projects/hub.js';
 import type { Task } from '../tinysdd/types.js';
 import type { ReviewEngine } from '../review/engine.js';
 import type { ProjectSnapshotWithReview } from './review-contract.js';
+import type { ProjectSnapshotWithFeatures } from './feature-contract.js';
+import type { FeatureEngine } from '../features/engine.js';
+import { featureSnapshot } from '../features/queries.js';
 import type { ProjectListData, ProjectSummary, TaskDetailData, TaskFileView } from './contract.js';
 import { readTaskFile } from './task-files.js';
 import { sendData, sendError, sendFailure } from './respond.js';
@@ -48,12 +51,12 @@ export function listHandler(hub: ProjectHub): Handler {
   };
 }
 
-export function snapshotHandler(hub: ProjectHub, review: ReviewEngine): Handler {
+export function snapshotHandler(hub: ProjectHub, review: ReviewEngine, features: FeatureEngine): Handler {
   return ({ response, params }) => {
     const project = availableProject(hub, params['id'], response);
     if (project !== undefined) {
       const { id, name, path } = project.ref;
-      const data: ProjectSnapshotWithReview = { id, name, path, ...project.state.snapshot(), eventId: project.events.latestId(), review: review.snapshotData(id) ?? null };
+      const data: ProjectSnapshotWithReview & ProjectSnapshotWithFeatures = { id, name, path, ...project.state.snapshot(), eventId: project.events.latestId(), review: review.snapshotData(id) ?? null, documentLoop: featureSnapshot(features, id) };
       sendData(response, data);
     }
   };

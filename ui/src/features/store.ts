@@ -22,9 +22,11 @@ export function isActiveDocState(state: DocLoopState): boolean {
 export interface Reason {
   readonly code: string;
   readonly message: string;
+  /** The files the writer changed outside the change's folder (`FEATURE_OUTSIDE_WRITE`). */
+  readonly paths?: readonly string[];
 }
 
-export type TurnState = 'running' | 'done' | 'failed' | 'stopped';
+export type TurnState = 'running' | 'done' | 'failed' | 'stopped' | 'skipped';
 
 export interface StoredWriterTurn {
   readonly state: TurnState;
@@ -38,7 +40,10 @@ export interface StoredWriterTurn {
   readonly digestAfter: string | null;
   /** The files of the document whose bytes the turn changed, project-relative. */
   readonly changed: readonly string[];
-  /** Whether this turn only created the stub files of a skipped design (no model ran). */
+  /** The findings the operator sent that this turn was given. */
+  readonly sent: readonly QueuedFinding[];
+  /** What git saw changed outside the change's folder before the first attempt of this turn, as path to hash; a later attempt compares against it. */
+  readonly guard: Readonly<Record<string, string>> | null;
   readonly failure: Reason | null;
 }
 
@@ -244,11 +249,12 @@ export function saveFeature(dataDir: string, feature: StoredFeature): Result<voi
 }
 
 /** The versions of a document with the digest recorded; the same digest as the newest one adds nothing. */
-export function withVersion(feature: StoredFeature, doc: DocName, digest: string, at: string, cause: StoredVersion['cause']): StoredFeature {
+export function withVersion(feature: StoredFeature, doc: DocName, seen: Omit<StoredVersion, 'n'>): StoredFeature {
+  const { digest } = seen;
   const known = feature.versions[doc] ?? [];
   if (known.at(-1)?.digest === digest) {
     return feature;
   }
-  const next: StoredVersion = { n: (known.at(-1)?.n ?? 0) + 1, digest, at, cause };
+  const next: StoredVersion = { n: (known.at(-1)?.n ?? 0) + 1, ...seen };
   return { ...feature, versions: { ...feature.versions, [doc]: [...known, next].slice(-MAX_VERSIONS) } };
 }

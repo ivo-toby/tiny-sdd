@@ -24,9 +24,11 @@ function where(finding: Finding): string {
   return finding.file === null ? 'the document as a whole' : `${finding.file}${line}`;
 }
 
+const ORIGINS: Readonly<Record<FindingLine['source'], string>> = { reviewer: '', validator: ' (from the validator)', operator: ' (sent by the operator)' };
+
 function findingBlock(item: FindingLine, index: number): string[] {
   const { finding, source } = item;
-  const origin = source === 'validator' ? ' (from the validator)' : source === 'operator' ? ' (sent by the operator)' : '';
+  const origin = ORIGINS[source];
   return [`${String(index + 1)}. [${finding.severity}]${origin} ${finding.title}`, `   Where: ${where(finding)}`, `   Wrong: ${finding.wrong}`, `   Expected: ${finding.expected}`, `   Why: ${finding.why}`, ''];
 }
 

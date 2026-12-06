@@ -62,12 +62,15 @@ function documentOf(reader: Reader, doc: DocName, value: unknown): ChangeDocumen
   };
 }
 
+const ACCEPTANCE_PATH = 'data.acceptance';
+const REGISTRATION_PATH = 'data.registration';
+
 function acceptanceOf(reader: Reader, value: unknown): ChangeStatus['acceptance'] {
   if (value === null || value === undefined) {
     return null;
   }
-  const source = reader.object(value, 'data.acceptance');
-  return { by: reader.str(source, 'data.acceptance', 'by'), at: reader.str(source, 'data.acceptance', 'at') };
+  const source = reader.object(value, ACCEPTANCE_PATH);
+  return { by: reader.str(source, ACCEPTANCE_PATH, 'by'), at: reader.str(source, ACCEPTANCE_PATH, 'at') };
 }
 
 /** `change status --id`. */
@@ -79,7 +82,7 @@ export function parseChangeStatus(data: unknown): Result<ChangeStatus> {
     return version;
   }
   const documents = reader.object(source['documents'], 'data.documents');
-  const registration = reader.object(source['registration'], 'data.registration');
+  const registration = reader.object(source['registration'], REGISTRATION_PATH);
   const [brief, design, slices] = DOC_NAMES.map((doc) => documentOf(reader, doc, documents[doc]));
   if (brief === undefined || design === undefined || slices === undefined) {
     return fail('TINYSDD_INVALID_OUTPUT', 'Unexpected tinysdd output: documents are missing.');
@@ -91,9 +94,9 @@ export function parseChangeStatus(data: unknown): Result<ChangeStatus> {
     next: reader.str(source, 'data', 'next'),
     documents: { brief, design, slices },
     registration: {
-      expected: reader.strList(registration, 'data.registration', 'expected'),
-      registered: reader.strList(registration, 'data.registration', 'registered'),
-      complete: reader.bool(registration, 'data.registration', 'complete'),
+      expected: reader.strList(registration, REGISTRATION_PATH, 'expected'),
+      registered: reader.strList(registration, REGISTRATION_PATH, 'registered'),
+      complete: reader.bool(registration, REGISTRATION_PATH, 'complete'),
     },
     acceptance: acceptanceOf(reader, source['acceptance']),
   });

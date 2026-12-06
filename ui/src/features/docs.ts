@@ -1,5 +1,5 @@
 import { mkdirSync, statSync } from 'node:fs';
-import { realpath } from 'node:fs/promises';
+import { readdir, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { MAX_TASK_FILE_BYTES, readProjectFile } from '../api/task-files.js';
 import { writeFileAtomic } from '../projects/registry.js';
@@ -7,6 +7,7 @@ import { describeError, fail, isRecord, ok, type Result } from '../result.js';
 import type { ChangeFile } from '../tinysdd/change-types.js';
 
 /** A file of a document is shown up to this many bytes; a longer one is cut and flagged. */
+const PERMISSION_BITS = 0o777;
 export const MAX_DOC_FILE_BYTES = MAX_TASK_FILE_BYTES;
 /** A proposal is applied only to a file that fits whole in this many bytes. */
 const MAX_EDIT_BYTES = 2_097_152;
@@ -114,7 +115,7 @@ export async function applyEdit(projectPath: string, featureId: string, edit: Ed
   const at = checked.value.text.indexOf(edit.old);
   const next = `${checked.value.text.slice(0, at)}${edit.new}${checked.value.text.slice(at + edit.old.length)}`;
   try {
-    const mode = statSync(checked.value.real).mode & 0o777;
+    const mode = statSync(checked.value.real).mode & PERMISSION_BITS;
     writeFileAtomic(checked.value.real, next, undefined, mode === 0 ? FILE_MODE : mode);
     return ok(undefined);
   } catch (error) {
@@ -140,12 +141,19 @@ export function writeIfMissing(projectPath: string, featureId: string, name: str
   }
 }
 
-/** How many open decisions the slice files list: `slice.json` entries of `openDecisions`. The validator refuses a plan with any. */
-export async function countOpenDecisions(projectPath: string, featureId: string, files: readonly ChangeFile[]): Promise<number> {
-  const slices = files.filter((file) => file.path.endsWith('/slice.json') && file.bytes <= MAX_SLICE_JSON_BYTES);
+const MAX_SLICES = 200;
+
+/** How many open decisions the slice files list: entries of `openDecisions` in each `slices/<id>/slice.json`. The validator refuses a plan with any. */
+export async function countOpenDecisions(projectPath: string, featureId: string): Promise<number> {
+  let names: string[];
+  try {
+    names = (await readdir(join(projectPath, changeFolder(featureId), 'slices'), { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name).slice(0, MAX_SLICES);
+  } catch {
+    return 0;
+  }
   const counts = await Promise.all(
-    slices.map(async (file) => {
-      const read = await readProjectFile(projectPath, file.path, MAX_SLICE_JSON_BYTES, changeFolder(featureId));
+    names.map(async (name) => {
+      const read = await readProjectFile(projectPath, `${changeFolder(featureId)}/slices/${name}/slice.json`, MAX_SLICE_JSON_BYTES, changeFolder(featureId));
       if (!read.ok) {
         return 0;
       }

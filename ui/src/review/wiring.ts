@@ -33,8 +33,8 @@ function adapt(project: Available): LoopProject {
     ref: project.ref,
     snapshot: () => project.state.snapshot(),
     refresh: () => project.state.refresh(),
-    announce: () => {
-      project.events.append(['reviews']);
+    announce: (part = 'reviews') => {
+      project.events.append([part]);
     },
     subscribe: (listener) =>
       project.state.subscribe(() => {

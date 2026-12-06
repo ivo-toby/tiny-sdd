@@ -31,14 +31,10 @@ function textField(raw: Record<string, unknown>, key: string, max: number): stri
  * all strings (a replacement) or all null (an answer without a change). `old` must not be empty. Anything else is an invalid
  * answer; the daemon never guesses a change from prose.
  */
-export function parseProposalAnswer(answer: string): Result<ParsedProposal> {
-  const block = splitBlock(answer);
-  if (block === undefined) {
-    return invalid('it does not end with the fenced json block it was asked for');
-  }
+function parseBlock(json: string): Result<Record<string, unknown>> {
   let raw: unknown;
   try {
-    raw = JSON.parse(block.json);
+    raw = JSON.parse(json);
   } catch {
     return invalid('the final JSON block is not valid JSON');
   }
@@ -46,22 +42,35 @@ export function parseProposalAnswer(answer: string): Result<ParsedProposal> {
     return invalid('the final JSON block is not an object');
   }
   const extra = Object.keys(raw).find((key) => !KEYS.includes(key));
-  if (extra !== undefined) {
-    return invalid(`the block has the unknown field "${extra}"`);
+  return extra === undefined ? ok(raw) : invalid(`the block has the unknown field "${extra}"`);
+}
+
+function replacementOf(raw: Record<string, unknown>): Result<ParsedProposal['replacement']> {
+  if (raw['file'] === null && raw['old'] === null && raw['new'] === null) {
+    return ok(null);
   }
-  const explanation = textField(raw, 'explanation', MAX_EXPLANATION);
-  if (raw['tinysddProposal'] !== PROPOSAL_VERSION || explanation === undefined || explanation.trim() === '') {
-    return invalid(`the block needs "tinysddProposal": ${String(PROPOSAL_VERSION)} and a non-empty "explanation"`);
-  }
-  const [file, old, next] = [raw['file'], raw['old'], raw['new']];
-  if (file === null && old === null && next === null) {
-    return ok({ explanation, replacement: null, prose: block.prose });
-  }
-  const cleanFile = textField(raw, 'file', MAX_FILE);
-  const cleanOld = textField(raw, 'old', MAX_TEXT);
-  const cleanNew = textField(raw, 'new', MAX_TEXT);
-  if (cleanFile === undefined || cleanFile === '' || cleanOld === undefined || cleanOld === '' || cleanNew === undefined) {
+  const file = textField(raw, 'file', MAX_FILE);
+  const old = textField(raw, 'old', MAX_TEXT);
+  const next = textField(raw, 'new', MAX_TEXT);
+  if (file === undefined || file === '' || old === undefined || old === '' || next === undefined) {
     return invalid('"file", "old" and "new" must be strings (a replacement, "old" not empty) or all null (no change)');
   }
-  return ok({ explanation, replacement: { file: cleanFile, old: cleanOld, new: cleanNew }, prose: block.prose });
+  return ok({ file, old, new: next });
+}
+
+export function parseProposalAnswer(answer: string): Result<ParsedProposal> {
+  const block = splitBlock(answer);
+  if (block === undefined) {
+    return invalid('it does not end with the fenced json block it was asked for');
+  }
+  const raw = parseBlock(block.json);
+  if (!raw.ok) {
+    return raw;
+  }
+  const explanation = textField(raw.value, 'explanation', MAX_EXPLANATION);
+  if (raw.value['tinysddProposal'] !== PROPOSAL_VERSION || explanation === undefined || explanation.trim() === '') {
+    return invalid(`the block needs "tinysddProposal": ${String(PROPOSAL_VERSION)} and a non-empty "explanation"`);
+  }
+  const replacement = replacementOf(raw.value);
+  return replacement.ok ? ok({ explanation, replacement: replacement.value, prose: block.prose }) : replacement;
 }

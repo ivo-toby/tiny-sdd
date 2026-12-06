@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import type { ProjectHub } from '../projects/hub.js';
 import type { ReviewEngine } from '../review/engine.js';
-import type { ReviewStream } from '../review/reviewer.js';
+import type { ReviewRun, ReviewStream } from '../review/reviewer.js';
 import { fail, ok, type Result } from '../result.js';
 import { isRunId } from '../tinysdd/client.js';
 import { objectOf } from './action-body.js';
@@ -57,18 +57,21 @@ function readHandler(hub: ProjectHub, review: ReviewEngine): Handler {
   };
 }
 
-function frameText(message: ReviewStream): string {
+export function frameText(message: ReviewStream): string {
   return message.kind === 'frame' ? `id: ${String(message.frame.seq)}\nevent: conversation\ndata: ${JSON.stringify(message.frame)}\n\n` : 'event: closed\ndata: {"reason":"finished"}\n\n';
 }
 
-function afterOf(header: string | string[] | undefined, query: string | null): number | undefined {
+export function afterOf(header: string | string[] | undefined, query: string | null): number | undefined {
   const raw = (Array.isArray(header) ? header[0] : header) ?? query ?? '';
   return DIGITS.test(raw) ? Number(raw) : undefined;
 }
 
-type Live = NonNullable<ReturnType<ReviewEngine['liveRun']>>;
+/** A run whose transcript can be followed. */
+export interface Followable {
+  readonly run: Pick<ReviewRun, 'transcript' | 'listeners'>;
+}
 
-function follow(response: ServerResponse, live: Live, after: number | undefined, heartbeatMs: number): void {
+export function follow(response: ServerResponse, live: Followable, after: number | undefined, heartbeatMs: number): void {
   const replay = live.run.transcript.replay(after);
   response.write(replay.kind === 'resync' ? 'event: resync\ndata: {}\n\n' : replay.frames.map((frame) => frameText({ kind: 'frame', frame })).join(''));
   const listener = (message: ReviewStream): void => {

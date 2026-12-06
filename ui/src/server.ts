@@ -10,6 +10,8 @@ import { createConversationManager, type ConversationManager } from './conversat
 import type { SettingsService } from './settings/service.js';
 import type { ReviewEngine } from './review/engine.js';
 import { createReviewService } from './review/wiring.js';
+import type { FeatureEngine } from './features/engine.js';
+import { createFeatureService } from './features/wiring.js';
 import type { ProjectHub } from './projects/hub.js';
 import { describeError, errnoCode, fail, ok, type Result } from './result.js';
 
@@ -35,6 +37,8 @@ export interface ServerOptions {
   readonly conversations?: ConversationManager;
   /** The review loop. Without it the project routes report the loop as off. */
   readonly review?: ReviewEngine;
+  /** The document loop. Without it the routes use an engine with no writer or reviewer configured. */
+  readonly features?: FeatureEngine;
   /** The settings routes. Without it the daemon does not serve them. */
   readonly settings?: SettingsService;
   /** Gets the error behind a 500; the message never holds request headers. */
@@ -78,6 +82,7 @@ class App {
       ...(options.runPoll === undefined ? {} : { runPoll: options.runPoll }),
       ...(options.piAgentDir === undefined ? {} : { piAgentDir: options.piAgentDir }),
       review: options.review ?? createReviewService({ hub: options.hub, dataDir: options.dataDir, binaryPath: options.tinysdd.path, promptFile: '' }),
+      features: options.features ?? createFeatureService({ hub: options.hub, dataDir: options.dataDir, binary: options.tinysdd, config: { controller: () => undefined, documentReviewer: {}, review: {} }, writerPromptFile: '', reviewerPromptFile: '' }),
       ...(options.settings === undefined ? {} : { settings: options.settings }),
       conversations: options.conversations ?? createConversationManager({ dataDir: options.dataDir, controller: undefined, promptFile: '' }),
     };

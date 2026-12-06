@@ -16,6 +16,8 @@ import type { SettingsService } from '../settings/service.js';
 import { settingsRoutes } from './settings-routes.js';
 import type { ReviewEngine } from '../review/engine.js';
 import { reviewRoutes } from './review-routes.js';
+import type { FeatureEngine } from '../features/engine.js';
+import { featureRoutes } from './feature-routes.js';
 import { createRunStreams, RUN_EVENTS_PAGE } from './run-stream.js';
 
 export interface ApiServices {
@@ -36,6 +38,8 @@ export interface ApiServices {
   readonly conversations: ConversationManager;
   /** The review loop. */
   readonly review: ReviewEngine;
+  /** The document loop. */
+  readonly features: FeatureEngine;
   /** The settings routes are served only when this is present. */
   readonly settings?: SettingsService;
 }
@@ -52,7 +56,7 @@ export function createRoutes(services: ApiServices): Route[] {
     { method: 'POST', pattern: '/api/logout', access: 'public', handler: logoutHandler(auth) },
     { method: 'GET', pattern: '/api/session', access: 'public', handler: sessionHandler(auth) },
     { method: 'GET', pattern: '/api/projects', access: 'session', handler: listHandler(hub) },
-    { method: 'GET', pattern: '/api/projects/:id', access: 'session', handler: snapshotHandler(hub, services.review) },
+    { method: 'GET', pattern: '/api/projects/:id', access: 'session', handler: snapshotHandler(hub, services.review, services.features) },
     { method: 'GET', pattern: '/api/projects/:id/tasks/:taskId', access: 'session', handler: taskHandler(hub) },
     { method: 'GET', pattern: '/api/projects/:id/events', access: 'session', handler: eventsHandler(hub, services.heartbeatMs) },
     { method: 'GET', pattern: '/api/projects/:id/runs/:runId', access: 'session', handler: runInfoHandler(hub) },
@@ -69,6 +73,7 @@ export function createRoutes(services: ApiServices): Route[] {
     ...fileRoutes(hub),
     ...conversationRoutes(hub, services.conversations, services.heartbeatMs),
     ...reviewRoutes(hub, services.review, services.heartbeatMs),
+    ...featureRoutes(hub, services.features, services.heartbeatMs),
     ...(services.settings === undefined ? [] : settingsRoutes(hub, services.settings)),
   ];
 }

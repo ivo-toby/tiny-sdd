@@ -17,6 +17,8 @@ import {
 import { describeError, fail, ok, type Result } from './result.js';
 import type { ReviewEngine } from './review/engine.js';
 import { createReviewService } from './review/wiring.js';
+import type { FeatureEngine } from './features/engine.js';
+import { createFeatureService } from './features/wiring.js';
 import { createLiveSettings } from './settings/live-settings.js';
 import { createSettingsService, type SettingsService } from './settings/service.js';
 import { createProjectHub, type ProjectHub } from './projects/hub.js';
@@ -96,9 +98,11 @@ function waitForSignal(): Promise<void> {
 const STATIC_ROOT = fileURLToPath(new URL('./web/', import.meta.url));
 const PROMPT_FILE = fileURLToPath(new URL('./conversations/controller-prompt.md', import.meta.url));
 const REVIEW_PROMPT_FILE = fileURLToPath(new URL('./review/reviewer-prompt.md', import.meta.url));
+const WRITER_PROMPT_FILE = fileURLToPath(new URL('./features/writer-prompt.md', import.meta.url));
+const DOC_REVIEWER_PROMPT_FILE = fileURLToPath(new URL('./features/doc-reviewer-prompt.md', import.meta.url));
 const ENTRY_FILE = fileURLToPath(new URL('./bin.js', import.meta.url));
 
-function serverOptions(prepared: Prepared, version: string, services: { readonly hub: ProjectHub; readonly conversations: ConversationManager; readonly review: ReviewEngine; readonly settings: SettingsService }, announce: (line: string) => void): ServerOptions {
+function serverOptions(prepared: Prepared, version: string, services: { readonly hub: ProjectHub; readonly conversations: ConversationManager; readonly review: ReviewEngine; readonly features: FeatureEngine; readonly settings: SettingsService }, announce: (line: string) => void): ServerOptions {
   const { config, tinysdd } = prepared;
   return {
     version,
@@ -113,20 +117,29 @@ function serverOptions(prepared: Prepared, version: string, services: { readonly
     staticRoot: STATIC_ROOT,
     conversations: services.conversations,
     review: services.review,
+    features: services.features,
     settings: services.settings,
     onError: announce,
   };
 }
 
 /** The services that read settings at use time: a saved controller, reviewer or review setting reaches the next conversation or review. */
-function createServices(prepared: Prepared, hub: ProjectHub, announce: (line: string) => void): { readonly conversations: ConversationManager; readonly review: ReviewEngine; readonly settings: SettingsService } {
+function createServices(prepared: Prepared, hub: ProjectHub, announce: (line: string) => void): { readonly conversations: ConversationManager; readonly review: ReviewEngine; readonly features: FeatureEngine; readonly settings: SettingsService } {
   const { config, tinysdd } = prepared;
   const live = createLiveSettings(config);
   return {
     conversations: createConversationManager({ dataDir: config.dataDir, controller: config.controller, controllerSource: live.controller, promptFile: PROMPT_FILE }),
     review: createReviewService({ hub, dataDir: config.dataDir, binaryPath: tinysdd.path, config: live.reviewConfig, promptFile: REVIEW_PROMPT_FILE, announce }),
+    features: createFeatureService({ hub, dataDir: config.dataDir, binary: tinysdd, config: { controller: live.controller, documentReviewer: live.documentConfig.documentReviewer, review: live.reviewConfig.review }, writerPromptFile: WRITER_PROMPT_FILE, reviewerPromptFile: DOC_REVIEWER_PROMPT_FILE, announce }),
     settings: createSettingsService({ configFile: prepared.configFile, dataDir: config.dataDir, live, hub }),
   };
+}
+
+async function closeAll(hub: ProjectHub, services: { readonly conversations: ConversationManager; readonly review: ReviewEngine; readonly features: FeatureEngine }): Promise<void> {
+  await services.review.close();
+  await services.features.close();
+  await services.conversations.close();
+  await hub.close();
 }
 
 /** Serves until SIGINT or SIGTERM, then removes the pid file. */
@@ -137,13 +150,11 @@ export async function runForeground(
 ): Promise<Result<void>> {
   const { config, tinysdd, pidFile } = prepared;
   const hub = await createProjectHub({ dataDir: config.dataDir, binaryPath: tinysdd.path, announce });
-  const { conversations, review, settings } = createServices(prepared, hub, announce);
-  const server = createServer(serverOptions(prepared, version, { hub, conversations, review, settings }, announce));
+  const { conversations, review, features, settings } = createServices(prepared, hub, announce);
+  const server = createServer(serverOptions(prepared, version, { hub, conversations, review, features, settings }, announce));
   const listening = await listen(server, config.host, config.port);
   if (!listening.ok) {
-    await review.close();
-    await conversations.close();
-    await hub.close();
+    await closeAll(hub, { conversations, review, features });
     return listening;
   }
   const info: PidInfo = {
@@ -157,9 +168,7 @@ export async function runForeground(
   const acquired = acquirePidFile(pidFile, info);
   if (!acquired.ok) {
     await closeServer(server);
-    await review.close();
-    await conversations.close();
-    await hub.close();
+    await closeAll(hub, { conversations, review, features });
     return acquired;
   }
   const releaseOnExit = (): void => {
@@ -168,11 +177,13 @@ export async function runForeground(
   process.once('exit', releaseOnExit);
   // Registered before announcing, so a signal sent right after the line is read is handled.
   review.start();
+  features.start();
   const signalled = waitForSignal();
   announce(`tiny-sdd-ui ${version} listening on http://${config.host}:${String(info.port)} (pid ${String(process.pid)})`);
   await signalled;
   // Streams end first, so closing the server does not wait for them; then every agent process is stopped.
   await review.close();
+  await features.close();
   await conversations.close();
   await closeServer(server);
   await hub.close();
