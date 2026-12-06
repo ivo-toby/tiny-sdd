@@ -13,13 +13,14 @@ import {
 } from './controller.mjs';
 import { parseChangeDocument, readBounded, validateChange } from './change-format.mjs';
 import { parseChecksManifest } from './checks-manifest.mjs';
-import { readFeatureEvents } from './feature-events.mjs';
+import { FEATURE_EVENTS_RELATIVE_PATH, readFeatureEvents } from './feature-events.mjs';
 import {
   assertInternalPath,
   assertNoSymlinkPath,
   atomicWriteFile,
   canonicalProjectRoot,
   ensureDirectory,
+  fileExists,
   sha256,
   stableStringify,
   tinyError,
@@ -302,6 +303,12 @@ async function inspect(root, id, state, events) {
   };
 }
 
+// Reading the ledger takes its lock and so creates .tinysdd; skip it when there is none.
+async function readEvents(root) {
+  if (!await fileExists(join(root, ...FEATURE_EVENTS_RELATIVE_PATH.split('/')))) return [];
+  return readFeatureEvents(root);
+}
+
 function failure(error) {
   return { code: typeof error?.code === 'string' ? error.code : 'CHANGE_INVALID', message: error instanceof Error ? error.message : String(error) };
 }
@@ -354,7 +361,7 @@ export async function listChanges(projectRoot) {
     if (error?.code !== 'ENOENT') throw error;
   }
   const state = await readControllerState(root);
-  const events = await readFeatureEvents(root);
+  const events = await readEvents(root);
   const changes = [];
   for (const entry of entries.sort((left, right) => (left.name < right.name ? -1 : 1))) {
     if (RESERVED_IDS.has(entry.name) || !(entry.isDirectory() || entry.isSymbolicLink())) continue;
@@ -472,7 +479,7 @@ export async function changeStatus(projectRoot, options = {}) {
   const id = validateChangeId(options.id);
   const root = await canonicalProjectRoot(projectRoot);
   const state = await readControllerState(root);
-  const events = await readFeatureEvents(root);
+  const events = await readEvents(root);
   const view = await inspect(root, id, state, events);
   for (const doc of CHANGE_DOCUMENTS) {
     const current = view.documents[doc];
@@ -494,7 +501,7 @@ export async function approveChangeDocument(projectRoot, options = {}) {
   }
   const root = await canonicalProjectRoot(projectRoot);
   return mutateControllerState(root, async (state) => {
-    const events = await readFeatureEvents(root);
+    const events = await readEvents(root);
     const view = await inspect(root, id, state, events);
     const current = view.documents[doc];
     if (current.digest === null) await assertApprovable(root, id, view, doc);
@@ -530,7 +537,7 @@ export async function skipChangeDocument(projectRoot, options = {}) {
   }
   const root = await canonicalProjectRoot(projectRoot);
   return mutateControllerState(root, async (state) => {
-    const events = await readFeatureEvents(root);
+    const events = await readEvents(root);
     const view = await inspect(root, id, state, events);
     assertPrevious(view, doc, 'skipped');
     const skippedAt = new Date().toISOString();
@@ -546,7 +553,7 @@ export async function registerChange(projectRoot, options = {}) {
   const id = validateChangeId(options.id);
   const root = await canonicalProjectRoot(projectRoot);
   const state = await readControllerState(root);
-  const events = await readFeatureEvents(root);
+  const events = await readEvents(root);
   const view = await inspect(root, id, state, events);
   for (const doc of CHANGE_DOCUMENTS) {
     const current = view.documents[doc];
