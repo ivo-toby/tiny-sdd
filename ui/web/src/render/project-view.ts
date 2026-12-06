@@ -8,6 +8,7 @@ import type { State } from '../store.js';
 import { usageRows } from '../usage.js';
 import { changesNodes } from './changes-list.js';
 import { createConversationsSection } from './conversations-section.js';
+import { createFeaturesView } from './features-view.js';
 import { createInboxView } from './inbox.js';
 import { createSettingsView } from './settings-view.js';
 import { runsTable } from './runs-view.js';
@@ -71,6 +72,7 @@ function fillRegions(regions: Regions, snapshot: ProjectSnapshotData, selected: 
 /** The project's views side by side, one shown at a time; the task panel opens over the tasks view. */
 export function createProjectView(actions: ProjectViewActions): ProjectView {
   const inbox = createInboxView();
+  const featuresView = createFeaturesView();
   const tasks = new Region(el('div', { class: 'tasks' }));
   const runs = new Region(el('div', { class: 'runs' }));
   const changes = new Region(el('div', { class: 'changes' }));
@@ -82,7 +84,7 @@ export function createProjectView(actions: ProjectViewActions): ProjectView {
   const changesView = viewShell('Changes', changes.root);
   const usageView = viewShell('Usage', usage.root);
   const settingsView = createSettingsView('project');
-  const views: Readonly<Record<ProjectViewName, HTMLElement>> = { inbox: inbox.root, tasks: tasksView, runs: runsView, conversations: conversationsView, changes: changesView, usage: usageView, settings: settingsView.root };
+  const views: Readonly<Record<ProjectViewName, HTMLElement>> = { inbox: inbox.root, features: featuresView.root, tasks: tasksView, runs: runsView, conversations: conversationsView, changes: changesView, usage: usageView, settings: settingsView.root };
   const notice = new Region(el('div', { class: 'notice' }));
   const content = el('div', { class: 'content' }, ...Object.values(views));
   const main = el('div', { class: 'main' }, notice.root, content);
@@ -110,6 +112,7 @@ export function createProjectView(actions: ProjectViewActions): ProjectView {
         fillRegions(regions, snapshot, route.name === 'task' ? route.taskId : null);
       }
       conversations.update(state);
+      featuresView.update(state);
       settingsView.update(state);
       panel.update(state);
     },

@@ -92,3 +92,8 @@ export function commandBlock(command: string, description: string): HTMLDivEleme
 export function elapsedEl(since: string, initial: string): HTMLSpanElement {
   return el('span', { class: 'mono elapsed', 'data-since': since }, initial);
 }
+
+/** The nodes among the children, in order: a way to return a list that has optional parts. */
+export function present(...children: Child[]): Node[] {
+  return children.flatMap((child) => (child === null || child === undefined || child === false ? [] : [typeof child === 'string' ? document.createTextNode(child) : child]));
+}

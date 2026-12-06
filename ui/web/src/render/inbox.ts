@@ -1,10 +1,11 @@
 import type { ProjectSnapshotData } from '../../../src/api/contract.js';
+import type { FeatureInboxItem } from '../../../src/api/feature-contract.js';
 import { actionState } from '../action-state.js';
 import { planFor, type ActionPlan } from '../actions.js';
 import { commandBlock, el, elapsedEl } from '../dom.js';
 import { formatElapsed } from '../format.js';
 import { helpButton } from '../help.js';
-import { activeLaunchesOf, modelOf } from '../model.js';
+import { activeLaunchesOf, modelOf, type ProjectView } from '../model.js';
 import { Region } from '../region.js';
 import { loopLabel, loopOf } from '../review-model.js';
 import { runPath, taskPath } from '../routes.js';
@@ -12,6 +13,7 @@ import { inboxLead, pipelineChips, pipelineSummary } from '../shell-model.js';
 import { turnItems, type TurnItem, type TurnKind } from '../turn.js';
 import { actionControl } from './action-control.js';
 import { createFirstVisitHint } from './first-visit.js';
+import { documentCard } from './inbox-documents.js';
 
 export interface InboxView {
   readonly root: HTMLElement;
@@ -66,11 +68,16 @@ function card(projectId: string, item: TurnItem, title: string | null, plan: Act
   );
 }
 
-function cards(projectId: string, items: readonly TurnItem[], titles: ReadonlyMap<string, string | null>, plans: ReadonlyMap<string, ActionPlan | null>): Node[] {
-  if (items.length === 0) {
+interface Waiting {
+  readonly items: readonly TurnItem[];
+  readonly documents: readonly FeatureInboxItem[];
+}
+
+function cards(projectId: string, { items, documents }: Waiting, titles: ReadonlyMap<string, string | null>, plans: ReadonlyMap<string, ActionPlan | null>): Node[] {
+  if (items.length === 0 && documents.length === 0) {
     return [el('p', { class: 'quiet' }, 'Nothing waits for you.')];
   }
-  return [el('ul', { class: 'turn-list' }, ...items.map((item) => card(projectId, item, item.taskId === null ? null : (titles.get(item.taskId) ?? null), plans.get(item.key) ?? null)))];
+  return [el('ul', { class: 'turn-list' }, ...documents.map((item) => documentCard(projectId, item)), ...items.map((item) => card(projectId, item, item.taskId === null ? null : (titles.get(item.taskId) ?? null), plans.get(item.key) ?? null)))];
 }
 
 function pipeline(snapshot: ProjectSnapshotData): Node[] {
@@ -110,6 +117,10 @@ function running(snapshot: ProjectSnapshotData): Node[] {
   return [el('h2', { class: 'section-label mono' }, 'RUNNING NOW'), el('ul', { class: 'run-rows' }, ...rows)];
 }
 
+function documentsOf(snapshot: ProjectView): readonly FeatureInboxItem[] {
+  return snapshot.documentLoop?.waiting ?? [];
+}
+
 /** The start view of a project: what waits for the operator, the pipeline, and what runs now. */
 export function createInboxView(): InboxView {
   const lead = el('span', { class: 'muted' });
@@ -124,8 +135,9 @@ export function createInboxView(): InboxView {
       const items = turnItems(snapshot);
       const titles = new Map(snapshot.tasks.map((task) => [task.id, task.title]));
       const plans = new Map(items.map((item) => [item.key, planFor(snapshot, item)]));
+      const documents = documentsOf(snapshot);
       pipe.set(pipelineChips(snapshot).map((chip) => [chip.taskId, chip.tone, chip.label]), () => pipeline(snapshot));
-      turn.set([items, [...titles], [...plans], actionState.version], () => cards(snapshot.id, items, titles, plans));
+      turn.set([items, documents, [...titles], [...plans], actionState.version], () => cards(snapshot.id, { items, documents }, titles, plans));
       live.set(snapshot.launches.map((launch) => [launch.id, launch.state, launch.runId, launch.startedAt, launch.worker, launch.task, loopLabelOf(snapshot, launch.task)]), () => running(snapshot));
     },
   };

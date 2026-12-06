@@ -1,0 +1,90 @@
+import type { DocName, DocumentView, FeaturesData } from '../../src/api/feature-contract.js';
+import type { Failure } from './api.js';
+
+/** What the last action said, shown at the top of the Features view and of the document until it is dismissed. */
+export interface FeatureNotice {
+  readonly tone: 'ok' | 'bad';
+  readonly text: string;
+  readonly code: string | null;
+}
+
+export interface FeaturesList {
+  /** The project the list belongs to; null when none is open. */
+  projectId: string | null;
+  data: FeaturesData | null;
+  error: Failure | null;
+}
+
+/** The open document: the newest answer of the daemon, and the version the operator is reading. */
+export interface OpenDocument {
+  /** `projectId/feature/doc`; null when none is open. */
+  key: string | null;
+  projectId: string | null;
+  feature: string | null;
+  doc: DocName | null;
+  /** The newest answer. Threads, findings and rounds follow it. */
+  view: DocumentView | null;
+  /** The version on screen. Approval binds this digest, so a newer one is never approved before the operator has read it. */
+  shown: DocumentView | null;
+  error: Failure | null;
+}
+
+export interface FeaturesStore {
+  list: FeaturesList;
+  open: OpenDocument;
+  notice: FeatureNotice | null;
+  /** Actions that run now, by label, so a button is disabled while its call is out. */
+  busy: Set<string>;
+  /** The operator name of the project's review settings; null before it was asked, '' when none is set. */
+  operator: string | null;
+  /** Text typed into forms, kept across redraws; keyed by form. */
+  drafts: Map<string, string>;
+  /** Disclosure and toggle state, kept across redraws; keyed by control. */
+  flags: Map<string, boolean>;
+  /** Counts changes the views redraw for. Typing does not count. */
+  version: number;
+}
+
+export function emptyOpen(target: { readonly projectId: string; readonly feature: string; readonly doc: DocName } | null): OpenDocument {
+  return { key: target === null ? null : documentKey(target.projectId, target.feature, target.doc), projectId: target?.projectId ?? null, feature: target?.feature ?? null, doc: target?.doc ?? null, view: null, shown: null, error: null };
+}
+
+export function documentKey(projectId: string, feature: string, doc: DocName): string {
+  return `${projectId}/${feature}/${doc}`;
+}
+
+export const features: FeaturesStore = {
+  list: { projectId: null, data: null, error: null },
+  open: emptyOpen(null),
+  notice: null,
+  busy: new Set(),
+  operator: null,
+  drafts: new Map(),
+  flags: new Map(),
+  version: 0,
+};
+
+export function draftOf(key: string): string {
+  return features.drafts.get(key) ?? '';
+}
+
+export function setDraft(key: string, text: string): void {
+  if (text === '') {
+    features.drafts.delete(key);
+  } else {
+    features.drafts.set(key, text);
+  }
+}
+
+export function flagOf(key: string, fallback = false): boolean {
+  return features.flags.get(key) ?? fallback;
+}
+
+export function setFlag(key: string, value: boolean): void {
+  features.flags.set(key, value);
+}
+
+/** True when the newest answer is not the version on screen. */
+export function isBehind(open: OpenDocument): boolean {
+  return open.view !== null && open.shown !== null && open.view.digest !== open.shown.digest;
+}

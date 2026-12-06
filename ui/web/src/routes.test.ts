@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { unavailableFix } from './hints.js';
-import { ADD_PATH, PROJECT_VIEWS, parseRoute, projectPath, repairPath, runPath, shellProjectId, taskPath, viewOfRoute, viewPath } from './routes.js';
+import { ADD_PATH, documentPath, PROJECT_VIEWS, parseRoute, projectPath, repairPath, runPath, shellProjectId, taskPath, viewOfRoute, viewPath } from './routes.js';
 
 describe('parseRoute', () => {
   it('knows the views', () => {
@@ -39,6 +39,18 @@ describe('parseRoute', () => {
     for (const path of ['/', '/add', '/settings', '/p/alpha/repair', '/nothing']) {
       assert.equal(shellProjectId(parseRoute(path)), null, path);
       assert.equal(viewOfRoute(parseRoute(path)), null, path);
+    }
+  });
+
+  it('knows a document of a feature, with its feature and document, under the Features entry', () => {
+    const route = parseRoute('/p/alpha/features/notify-me/slices');
+    assert.deepEqual(route, { name: 'feature-doc', projectId: 'alpha', feature: 'notify-me', doc: 'slices' });
+    assert.equal(viewOfRoute(route), 'features');
+    assert.equal(shellProjectId(route), 'alpha');
+    assert.equal(documentPath('alpha', 'notify me', 'brief'), '/p/alpha/features/notify%20me/brief');
+    assert.deepEqual(parseRoute(documentPath('alpha', 'notify me', 'brief')), { name: 'feature-doc', projectId: 'alpha', feature: 'notify me', doc: 'brief' });
+    for (const path of ['/p/alpha/features/x/plan', '/p/alpha/features/x', '/p/alpha/features/x/brief/y']) {
+      assert.deepEqual(parseRoute(path), { name: 'not-found' }, path);
     }
   });
 

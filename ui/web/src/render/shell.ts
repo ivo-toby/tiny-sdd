@@ -20,6 +20,7 @@ interface Entry {
 
 const MAIN_ENTRIES: readonly Entry[] = [
   { view: 'inbox', label: 'Inbox' },
+  { view: 'features', label: 'Features' },
   { view: 'tasks', label: 'Tasks' },
   { view: 'runs', label: 'Runs' },
   { view: 'conversations', label: 'Conversations' },

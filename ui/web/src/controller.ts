@@ -5,6 +5,7 @@ import { actionState } from './action-state.js';
 import { coalesced } from './coalesce.js';
 import { leaveConversations, syncConversations } from './conversation-controller.js';
 import { syncChanges } from './diff/controller.js';
+import { refreshFeatures, syncFeatures } from './features-controller.js';
 import { openStream, type Stream } from './events.js';
 import { enterRun, leaveRun } from './run-controller.js';
 import { syncSettings } from './settings-controller.js';
@@ -18,7 +19,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const LIST_REFRESH_MS = 15_000;
 const UNAUTHENTICATED = 'UNAUTHENTICATED';
 /** A view of a project, with or without its name: `/p/x`, `/p/x/tasks`; never a task, run or conversation. */
-const PROJECT_VIEW_PATH = /^\/p\/[^/]+(?:\/(?:inbox|tasks|runs|conversations|changes|usage|settings))?\/?$/u;
+const PROJECT_VIEW_PATH = /^\/p\/[^/]+(?:\/(?:inbox|features|tasks|runs|conversations|changes|usage|settings))?\/?$/u;
 
 let stream: Stream | undefined;
 let streamProject: string | undefined;
@@ -137,7 +138,10 @@ function followProject(projectId: string): void {
   streamProject = projectId;
   state.connection = 'reconnecting';
   stream = openStream(projectId, {
-    onChange: refreshProject,
+    onChange(parts) {
+      refreshProject();
+      refreshFeatures(parts);
+    },
     onState(next) {
       state.connection = next;
       notify();
@@ -204,6 +208,7 @@ export function applyRoute(route: Route): void {
   }
   syncConversations(route, { authLost, navigate });
   syncChanges(route, { authLost });
+  syncFeatures(route);
   syncSettings(route, { authLost, refreshProject });
   notify();
 }

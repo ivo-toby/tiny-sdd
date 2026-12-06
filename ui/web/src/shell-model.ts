@@ -1,5 +1,6 @@
 import type { ReviewSettingsView } from '../../src/api/review-contract.js';
 import { featuresWithChanges } from './diff/subject.js';
+import { featuresNavCount, waitingDocuments } from './features-model.js';
 import { firstDifference, isActive, type ProjectView } from './model.js';
 import { stageSummary, taskRows, type Tone } from './rows.js';
 import { turnItems, yourTurnCount } from './turn.js';
@@ -62,11 +63,11 @@ export interface NavCount {
 }
 
 /** The count beside a navigation entry; absent where there is nothing to say. */
-export type NavCounts = Readonly<Record<'inbox' | 'tasks' | 'runs' | 'conversations' | 'changes' | 'usage', NavCount | null>>;
+export type NavCounts = Readonly<Record<'inbox' | 'features' | 'tasks' | 'runs' | 'conversations' | 'changes' | 'usage', NavCount | null>>;
 
 /** What waits for the operator: every item of the inbox except a hint that something is blocked. */
 export function inboxCount(view: ProjectView): number {
-  return yourTurnCount(turnItems(view));
+  return yourTurnCount(turnItems(view)) + waitingDocuments(view.documentLoop);
 }
 
 function runsCount(live: number, total: number): NavCount | null {
@@ -79,7 +80,7 @@ function runsCount(live: number, total: number): NavCount | null {
 export function navCounts(view: ProjectView | null, conversationCount: number | null): NavCounts {
   const conversations: NavCount | null = conversationCount === null ? null : { text: String(conversationCount), tone: 'quiet' };
   if (view === null) {
-    return { inbox: null, tasks: null, runs: null, conversations, changes: null, usage: null };
+    return { inbox: null, features: null, tasks: null, runs: null, conversations, changes: null, usage: null };
   }
   const waiting = inboxCount(view);
   const live = view.launches.filter(isActive).length;
@@ -88,6 +89,7 @@ export function navCounts(view: ProjectView | null, conversationCount: number | 
   const tokens = tokenText(view);
   return {
     inbox: waiting === 0 ? null : { text: String(waiting), tone: 'turn' },
+    features: featuresNavCount(view.documentLoop),
     tasks: view.tasks.length === 0 ? null : { text: `${String(accepted)}/${String(view.tasks.length)}`, tone: 'quiet' },
     runs: runsCount(live, view.launches.length),
     conversations,

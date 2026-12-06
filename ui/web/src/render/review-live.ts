@@ -10,7 +10,12 @@ interface Live {
   close(): void;
 }
 
-const open = new Map<string, Live>();
+/** What a live view needs to know: whom it watches and where the stream is. */
+export interface LiveSpec {
+  /** Who works: `reviewer`, `writer`. */
+  readonly who: string;
+  readonly url: (after: number) => string;
+}
 
 export function liveKey(projectId: string, taskId: string, round: number): string {
   return `${projectId}/${taskId}/${String(round)}`;
@@ -24,18 +29,18 @@ function dataOf(event: Event): string {
  * The reviewer at work: its stream replayed from the start, drawn with the conversation's own rows.
  * The server ends the stream with `closed`; the source must be closed then, or the browser would reconnect for ever.
  */
-function openLive(projectId: string, taskId: string, round: number): Live {
-  const log = createLog('The reviewer at work');
-  const status = el('p', { class: 'quiet review-live-state', 'aria-live': 'polite' }, 'Connecting to the reviewer…');
+function openLive(spec: LiveSpec): Live {
+  const log = createLog(`The ${spec.who} at work`);
+  const status = el('p', { class: 'quiet review-live-state', 'aria-live': 'polite' }, `Connecting to the ${spec.who}…`);
   const root = el('div', { class: 'review-live' }, status, log.root);
   let items: readonly ConversationItem[] = [];
   let seq = 0;
   let source: EventSource | undefined;
   const connect = (): void => {
-    const next = new EventSource(reviewStreamUrl(projectId, taskId, round, seq));
+    const next = new EventSource(spec.url(seq));
     source = next;
     next.addEventListener('open', () => {
-      status.replaceChildren('The reviewer is working.');
+      status.replaceChildren(`The ${spec.who} is working.`);
     });
     next.addEventListener('conversation', (event) => {
       const frame = parseConversationFrame(dataOf(event));
@@ -53,11 +58,11 @@ function openLive(projectId: string, taskId: string, round: number): Live {
     });
     next.addEventListener('closed', () => {
       next.close();
-      status.replaceChildren('The review ended.');
+      status.replaceChildren(`The ${spec.who} is done.`);
     });
     next.addEventListener('error', () => {
       if (next.readyState === EventSource.CLOSED) {
-        status.replaceChildren('The connection to the reviewer is closed.');
+        status.replaceChildren(`The connection to the ${spec.who} is closed.`);
       }
     });
   };
@@ -70,24 +75,44 @@ function openLive(projectId: string, taskId: string, round: number): Live {
   };
 }
 
+export interface LiveRegistry {
+  /** The node of a live view; the same node while it is open, so a redraw of its container keeps the transcript. */
+  node(key: string, spec: LiveSpec): HTMLElement;
+  /** Closes every stream whose key is not in `wanted`; an empty set closes all. */
+  keep(wanted: ReadonlySet<string>): void;
+}
+
+export function createLiveRegistry(): LiveRegistry {
+  const open = new Map<string, Live>();
+  return {
+    node(key, spec) {
+      const known = open.get(key);
+      if (known !== undefined) {
+        return known.root;
+      }
+      const created = openLive(spec);
+      open.set(key, created);
+      return created.root;
+    },
+    keep(wanted) {
+      for (const [key, live] of open) {
+        if (!wanted.has(key)) {
+          live.close();
+          open.delete(key);
+        }
+      }
+    },
+  };
+}
+
+const reviews = createLiveRegistry();
+
 /** The node of a live round; the same node while the round is open, so a redraw of the panel keeps the transcript. */
 export function liveNode(projectId: string, taskId: string, round: number): HTMLElement {
-  const key = liveKey(projectId, taskId, round);
-  const known = open.get(key);
-  if (known !== undefined) {
-    return known.root;
-  }
-  const created = openLive(projectId, taskId, round);
-  open.set(key, created);
-  return created.root;
+  return reviews.node(liveKey(projectId, taskId, round), { who: 'reviewer', url: (after) => reviewStreamUrl(projectId, taskId, round, after) });
 }
 
 /** Closes every stream whose round is not in `wanted`; an empty set closes all. */
 export function keepLive(wanted: ReadonlySet<string>): void {
-  for (const [key, live] of open) {
-    if (!wanted.has(key)) {
-      live.close();
-      open.delete(key);
-    }
-  }
+  reviews.keep(wanted);
 }

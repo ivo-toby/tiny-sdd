@@ -43,8 +43,16 @@ describe('navCounts', () => {
 
   it('leaves out what is empty or not loaded', () => {
     const counts = navCounts(view(), null);
-    assert.deepEqual(Object.values(counts), [null, null, null, null, null, null]);
+    assert.deepEqual(Object.values(counts), [null, null, null, null, null, null, null]);
     assert.equal(navCounts(null, 0).conversations?.text, '0');
+  });
+
+  it('counts the features and documents that wait for the operator, in amber, and adds the documents to the inbox', () => {
+    const waiting = [{ feature: 'a', title: 'A', doc: 'brief' as const, kind: 'approve' as const, text: 'clean' }, { feature: 'a', title: 'A', doc: 'brief' as const, kind: 'proposal' as const, text: 'proposal' }, { feature: 'b', title: null, doc: null, kind: 'register' as const, text: 'register' }];
+    const counts = navCounts(view({ documentLoop: { support: null, waiting, readAt: null } }), null);
+    assert.deepEqual(counts.features, { text: '2 yours', tone: 'turn' });
+    assert.deepEqual(counts.inbox, { text: '3', tone: 'turn' });
+    assert.equal(inboxLead(view({ documentLoop: { support: null, waiting: waiting.slice(0, 1), readAt: null } })), 'One thing waits for you. Everything else runs by itself.');
   });
 
   it('shows the number of runs when none is live', () => {

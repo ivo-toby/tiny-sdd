@@ -1,8 +1,9 @@
+import type { DocName } from '../../src/api/feature-contract.js';
 import type { DiffSubject } from './diff/paths.js';
 import { parseChangesRoute } from './diff/paths.js';
 
 /** The views of a project, in the order of its navigation; `inbox` is the start. */
-export const PROJECT_VIEWS = ['inbox', 'tasks', 'runs', 'conversations', 'changes', 'usage', 'settings'] as const;
+export const PROJECT_VIEWS = ['inbox', 'features', 'tasks', 'runs', 'conversations', 'changes', 'usage', 'settings'] as const;
 export type ProjectViewName = (typeof PROJECT_VIEWS)[number];
 
 export type Route =
@@ -12,6 +13,7 @@ export type Route =
   | { readonly name: 'run'; readonly projectId: string; readonly runId: string }
   | { readonly name: 'conversation'; readonly projectId: string; readonly conversationId: string }
   | { readonly name: 'changes'; readonly projectId: string; readonly subject: DiffSubject }
+  | { readonly name: 'feature-doc'; readonly projectId: string; readonly feature: string; readonly doc: DocName }
   | { readonly name: 'add' }
   | { readonly name: 'settings' }
   | { readonly name: 'repair'; readonly projectId: string }
@@ -48,8 +50,24 @@ function parseShort(projectId: string, rest: readonly (string | undefined)[]): R
   return marker === 'repair' ? { name: 'repair', projectId } : undefined;
 }
 
+const DOCS: readonly string[] = ['brief', 'design', 'slices'];
+const DOC_PARTS = 3;
+
+function isDocName(value: string | undefined): value is DocName {
+  return value !== undefined && DOCS.includes(value);
+}
+
+/** `/p/:projectId/features/:feature/:doc`. */
+function parseDocument(projectId: string, rest: readonly (string | undefined)[]): Route | undefined {
+  const [marker, feature, doc] = rest;
+  if (marker !== 'features' || rest.length !== DOC_PARTS) {
+    return undefined;
+  }
+  return feature !== undefined && isDocName(doc) ? { name: 'feature-doc', projectId, feature, doc } : NOT_FOUND;
+}
+
 function parseProjectRoute(projectId: string, rest: readonly (string | undefined)[]): Route {
-  const known = parseChangesRoute(projectId, rest) ?? parseShort(projectId, rest);
+  const known = parseChangesRoute(projectId, rest) ?? parseDocument(projectId, rest) ?? parseShort(projectId, rest);
   if (known !== undefined) {
     return known;
   }
@@ -66,7 +84,7 @@ function parseProjectRoute(projectId: string, rest: readonly (string | undefined
   return marker === 'r' ? { name: 'run', projectId, runId: taskId } : NOT_FOUND;
 }
 
-/** `/`, `/add`, `/settings` (the daemon settings), `/p/:projectId` (the inbox), `/p/:projectId/(inbox|tasks|runs|conversations|changes|usage|settings)`, `/p/:projectId/repair`, `/p/:projectId/t/:taskId`, `/p/:projectId/r/:runId`, `/p/:projectId/c/:conversationId`, and `/p/:projectId/(r|t|f)/:id/changes`. */
+/** `/`, `/add`, `/settings` (the daemon settings), `/p/:projectId` (the inbox), `/p/:projectId/(inbox|features|tasks|runs|conversations|changes|usage|settings)`, `/p/:projectId/features/:feature/(brief|design|slices)`, `/p/:projectId/repair`, `/p/:projectId/t/:taskId`, `/p/:projectId/r/:runId`, `/p/:projectId/c/:conversationId`, and `/p/:projectId/(r|t|f)/:id/changes`. */
 export function parseRoute(pathname: string): Route {
   const parts = pathname.split('/').filter((part) => part !== '').map(decode);
   const [first, projectId, ...rest] = parts;
@@ -93,7 +111,7 @@ export function shellProjectId(route: Route): string | null {
   return route.name === 'repair' || !('projectId' in route) ? null : route.projectId;
 }
 
-const VIEW_OF_ROUTE: Readonly<Partial<Record<Route['name'], ProjectViewName>>> = { task: 'tasks', run: 'runs', conversation: 'conversations', changes: 'changes' };
+const VIEW_OF_ROUTE: Readonly<Partial<Record<Route['name'], ProjectViewName>>> = { task: 'tasks', run: 'runs', conversation: 'conversations', changes: 'changes', 'feature-doc': 'features' };
 
 /** The navigation entry a route belongs to. */
 export function viewOfRoute(route: Route): ProjectViewName | null {
@@ -117,4 +135,8 @@ export function runPath(projectId: string, runId: string): string {
 
 export function conversationPath(projectId: string, conversationId: string): string {
   return `${projectPath(projectId)}/c/${encodeURIComponent(conversationId)}`;
+}
+
+export function documentPath(projectId: string, feature: string, doc: DocName): string {
+  return `${viewPath(projectId, 'features')}/${encodeURIComponent(feature)}/${doc}`;
 }
