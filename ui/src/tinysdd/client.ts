@@ -25,6 +25,8 @@ import {
   type VerifyRequest,
 } from './action-args.js';
 import { parseDone, parseStart, parseVerify } from './parse-action.js';
+import { parseChangeCreated, parseChangeHelp, parseChangeList, parseChangeRegistered, parseChangeStatus } from './parse-change.js';
+import type { ChangeCreated, ChangeListEntry, ChangeRegistered, ChangeStatus, DocName } from './change-types.js';
 import type { FeatureReport, Launch, NextData, PhaseStatus, RunEventsPage, StatusData, UsageReport, VerifyResult, WorkerInfo } from './types.js';
 
 const STDERR_TAIL_CHARS = 500;
@@ -99,6 +101,15 @@ export interface TinysddClient {
   verifyRun(projectPath: string, request: VerifyRequest): Promise<Result<VerifyResult>>;
   reviewTask(projectPath: string, request: ReviewRequest): Promise<Result<ActionData>>;
   acceptFeature(projectPath: string, request: AcceptFeatureRequest): Promise<Result<ActionData>>;
+  /** The `change` subcommands this CLI lists in `change --help`; an older CLI lists `validate` and `export` only. */
+  changeCommands(projectPath: string): Promise<Result<readonly string[]>>;
+  changeList(projectPath: string): Promise<Result<ChangeListEntry[]>>;
+  changeStatus(projectPath: string, id: string): Promise<Result<ChangeStatus>>;
+  /** The commands below change project state (the CLI writes `changes/ID/` and the approvals); the CLI may refuse them. */
+  changeNew(projectPath: string, id: string, title: string): Promise<Result<ChangeCreated>>;
+  changeApprove(projectPath: string, request: { readonly id: string; readonly doc: DocName; readonly by: string; readonly digest: string }): Promise<Result<void>>;
+  changeSkip(projectPath: string, request: { readonly id: string; readonly by: string; readonly reason: string }): Promise<Result<void>>;
+  changeRegister(projectPath: string, id: string): Promise<Result<ChangeRegistered>>;
   /** `worker events`; RUN_NOT_FOUND and RUN_OUTPUT_MISSING of the CLI come back as codes of their own. */
   workerEvents(projectPath: string, runId: string, request: RunEventsRequest): Promise<Result<RunEventsPage>>;
 }
@@ -227,6 +238,13 @@ export function createTinysddClient(options: TinysddClientOptions): TinysddClien
     workers: (projectPath) => typed(projectPath, ['config', 'show'], parseWorkers),
     init: (projectPath, worker) => typed(projectPath, ['init', ...initArgs(worker)], parseInit),
     models: (projectPath) => typed(projectPath, ['models'], parseModels),
+    changeCommands: (projectPath) => typed(projectPath, ['change', '--help'], parseChangeHelp),
+    changeList: (projectPath) => typed(projectPath, ['change', 'list'], parseChangeList),
+    changeStatus: (projectPath, id) => typed(projectPath, ['change', 'status', `--id=${id}`], parseChangeStatus),
+    changeNew: (projectPath, id, title) => typed(projectPath, ['change', 'new', `--id=${id}`, `--title=${title}`], parseChangeCreated),
+    changeApprove: (projectPath, request) => typed(projectPath, ['change', 'approve', `--id=${request.id}`, `--doc=${request.doc}`, `--by=${request.by}`, `--digest=${request.digest}`], () => ok(undefined)),
+    changeSkip: (projectPath, request) => typed(projectPath, ['change', 'skip', `--id=${request.id}`, '--doc=design', `--by=${request.by}`, `--reason=${request.reason}`], () => ok(undefined)),
+    changeRegister: (projectPath, id) => typed(projectPath, ['change', 'register', `--id=${id}`], parseChangeRegistered),
     async workerEvents(projectPath, runId, request) {
       if (!isRunId(runId)) {
         return fail('INVALID_RUN_ID', 'A run id looks like worker-2026-01-01T00-00-00-000Z-0a1b2c3d.');

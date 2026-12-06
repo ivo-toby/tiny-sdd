@@ -1,6 +1,7 @@
 import type { ReviewLoopSummary, ReviewLoopView, ReviewSnapshotData } from '../api/review-contract.js';
 import { fail, ok, type Result } from '../result.js';
 import { interference } from './interference.js';
+import { ProjectPump } from './project-pump.js';
 import { lastRound, loopSummary, loopView } from './loop-model.js';
 import { autoLoop, candidates, manualLoop } from './loop-factory.js';
 import type { EngineDeps, LoopProject } from './ports.js';
@@ -11,7 +12,6 @@ import { endLoop, type Change, type StepHost } from './step-kit.js';
 import { step } from './steps.js';
 import { clearArmedAt, isActiveState, loadLoops, readArmedAt, saveLoop, writeArmedAt, type LoopState, type StoredLoop } from './store.js';
 
-const TICK_MS = 5000;
 const MAX_STEPS_PER_PASS = 20;
 const SEPARATOR = '\u0000';
 
@@ -41,82 +41,28 @@ class Engine implements ReviewEngine, StepHost {
   private readonly loops = new Map<string, StoredLoop>();
   private readonly runs = new Map<string, ReviewRun>();
   private readonly loaded = new Set<string>();
-  private readonly chains = new Map<string, Promise<void>>();
-  private readonly dirty = new Set<string>();
-  private readonly subscriptions = new Map<string, { project: LoopProject; off: () => void }>();
-  private timer: NodeJS.Timeout | undefined;
-  private closed = false;
+  private readonly pump: ProjectPump;
 
-  constructor(readonly deps: EngineDeps) {}
+  constructor(readonly deps: EngineDeps) {
+    this.pump = new ProjectPump({ projects: deps.projects, pass: (project) => this.pass(project), announce: deps.announce, label: 'review loop' });
+  }
 
   start(): void {
-    this.tick();
-    this.timer = setInterval(() => {
-      this.tick();
-    }, TICK_MS);
-    this.timer.unref();
+    this.pump.start();
   }
 
   async close(): Promise<void> {
-    this.closed = true;
-    clearInterval(this.timer);
-    for (const sub of this.subscriptions.values()) {
-      sub.off();
-    }
-    this.subscriptions.clear();
+    this.pump.shutdown();
     await Promise.all([...this.runs.values()].map((run) => run.stop()));
-    await Promise.all([...this.chains.values()]);
-  }
-
-  private tick(): void {
-    const live = new Set<string>();
-    for (const project of this.deps.projects.list()) {
-      const id = project.ref.id;
-      live.add(id);
-      if (this.subscriptions.get(id)?.project !== project) {
-        this.subscriptions.get(id)?.off();
-        this.subscriptions.set(id, { project, off: project.subscribe(() => { this.request(id); }) });
-      }
-      this.request(id);
-    }
-    for (const [id, sub] of [...this.subscriptions]) {
-      if (!live.has(id)) {
-        sub.off();
-        this.subscriptions.delete(id);
-      }
-    }
+    await this.pump.settled();
   }
 
   request(projectId: string): void {
-    if (this.closed) {
-      return;
-    }
-    this.dirty.add(projectId);
-    if (!this.chains.has(projectId)) {
-      this.chains.set(projectId, this.drain(projectId));
-    }
+    this.pump.request(projectId);
   }
 
   idle(projectId: string): Promise<void> {
-    return this.chains.get(projectId) ?? Promise.resolve();
-  }
-
-  private async drain(projectId: string): Promise<void> {
-    try {
-      while (this.dirty.delete(projectId) && !this.closed) {
-        const project = this.deps.projects.get(projectId);
-        if (project !== undefined) {
-          await this.pass(project).catch((error: unknown) => {
-            this.deps.announce(`review loop of ${projectId}: ${error instanceof Error ? error.message : String(error)}`);
-          });
-        }
-      }
-    } finally {
-      this.chains.delete(projectId);
-      if (this.dirty.has(projectId)) {
-        this.request(projectId);
-      }
-    }
+    return this.pump.idle(projectId);
   }
 
   private async pass(project: LoopProject): Promise<void> {
@@ -134,7 +80,7 @@ class Engine implements ReviewEngine, StepHost {
   }
 
   private async drive(project: LoopProject, key: string): Promise<void> {
-    for (let count = 0; count < MAX_STEPS_PER_PASS && !this.closed; count += 1) {
+    for (let count = 0; count < MAX_STEPS_PER_PASS && !this.pump.closed; count += 1) {
       if (!(await step(this, project, key))) {
         return;
       }

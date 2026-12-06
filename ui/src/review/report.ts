@@ -21,7 +21,7 @@ export function reportPath(taskId: string, round: number): Result<string> {
   return ok([...REPORT_ROOT, taskId, `round-${String(round)}.md`].join('/'));
 }
 
-function describeFinding(finding: Finding, number: number): string[] {
+export function describeFinding(finding: Finding, number: number): string[] {
   const line = finding.line === null ? '' : `:${String(finding.line)}`;
   const where = finding.file === null ? 'the change as a whole' : `${finding.file}${line}`;
   return [`### ${String(number)}. [${finding.severity}] ${finding.title}`, `Where: ${where}`, '', `Wrong: ${finding.wrong}`, '', `Expected: ${finding.expected}`, '', `Why: ${finding.why}`, ''];
@@ -83,9 +83,9 @@ function statOf(path: string): ReturnType<typeof lstatSync> | undefined {
 }
 
 /** Walks the report folders from the real project root and makes the missing ones; a symbolic link anywhere on the way is refused. */
-function ensureFolders(root: string, taskId: string): Result<string> {
+function ensureFolders(root: string, parts: readonly string[]): Result<string> {
   let current = root;
-  for (const part of [...REPORT_ROOT, taskId]) {
+  for (const part of parts) {
     current = join(current, part);
     let info = statOf(current);
     if (info === undefined) {
@@ -129,29 +129,31 @@ function writeAtomic(folder: string, target: string, content: string): void {
  * round was not recorded yet, so the CLI has not seen it).
  */
 export function writeReport(projectPath: string, at: { readonly taskId: string; readonly round: number; readonly replace: boolean }, content: string): Result<string> {
-  const { taskId, round, replace } = at;
-  const relative = reportPath(taskId, round);
-  if (!relative.ok) {
-    return relative;
-  }
+  const relative = reportPath(at.taskId, at.round);
+  return relative.ok ? writeReportFile(projectPath, { folder: [...REPORT_ROOT, at.taskId], name: `round-${String(at.round)}.md`, replace: at.replace }, content) : relative;
+}
+
+/** The same write for any report folder under the project (the document loop writes `docs/reviews/features/<change>/`). */
+export function writeReportFile(projectPath: string, at: { readonly folder: readonly string[]; readonly name: string; readonly replace: boolean }, content: string): Result<string> {
+  const relative = [...at.folder, at.name].join('/');
   try {
     const root = realpathSync(projectPath);
-    const folder = ensureFolders(root, taskId);
+    const folder = ensureFolders(root, at.folder);
     if (!folder.ok) {
       return folder;
     }
     const inside = realpathSync(folder.value);
-    if (inside !== join(root, ...REPORT_ROOT, taskId) || !inside.startsWith(root + sep)) {
+    if (inside !== join(root, ...at.folder) || !inside.startsWith(root + sep)) {
       return failPath(`The report folder resolves to ${inside}, outside the project.`);
     }
-    const target = join(folder.value, `round-${String(round)}.md`);
+    const target = join(folder.value, at.name);
     const existing = statOf(target);
-    if (existing !== undefined && (!existing.isFile() || !replace)) {
-      return failPath(existing.isFile() ? `${relative.value} already exists and is not replaced.` : `${relative.value} exists and is not a regular file.`);
+    if (existing !== undefined && (!existing.isFile() || !at.replace)) {
+      return failPath(existing.isFile() ? `${relative} already exists and is not replaced.` : `${relative} exists and is not a regular file.`);
     }
     writeAtomic(folder.value, target, content);
-    return ok(relative.value);
+    return ok(relative);
   } catch (error) {
-    return fail('REVIEW_IO', `Cannot write ${relative.value}: ${describeError(error)}`);
+    return fail('REVIEW_IO', `Cannot write ${relative}: ${describeError(error)}`);
   }
 }

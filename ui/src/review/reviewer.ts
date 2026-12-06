@@ -1,11 +1,14 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { ConversationEvent, ConversationFrame } from '../api/conversation-contract.js';
-import type { AgentAnswer, ControllerHarness, ExitInfo, HarnessFactory } from '../conversations/harness.js';
+import type { AgentAnswer, AgentNames, ControllerHarness, ExitInfo, HarnessFactory } from '../conversations/harness.js';
 import { Transcript } from '../conversations/transcript.js';
 import { controllerEnv } from '../conversations/settings.js';
 import { describeError, fail, ok, type Result } from '../result.js';
 import type { EffectiveReviewer } from './settings.js';
+
+/** What one Pi process needs to start: the reviewer's settings, or the writer's. */
+export type RunAgent = EffectiveReviewer;
 
 /** Read-only: the reviewer can look at the project and nothing else. No bash, edit or write. */
 export const REVIEWER_TOOLS = 'read,grep,find,ls';
@@ -21,7 +24,13 @@ export interface ReviewRunOptions {
   readonly factory: HarnessFactory;
   readonly projectPath: string;
   readonly sessionFile: string;
-  readonly reviewer: EffectiveReviewer;
+  readonly reviewer: RunAgent;
+  /** The tools of the Pi process; default read-only (`REVIEWER_TOOLS`). The document writer gets `write` and `edit` too. */
+  readonly tools?: string;
+  /** How the process speaks of itself in messages and which config key to fix; default the reviewer. */
+  readonly agent?: AgentNames;
+  /** The one skill the process loads; none by default. */
+  readonly skillPath?: string;
   /** The reviewer's system prompt addition, a file shipped with the UI. */
   readonly promptFile: string;
   readonly message: string;
@@ -54,8 +63,11 @@ export class ReviewRun {
   private exit: ((info: ExitInfo) => void) | undefined;
 
   private readonly limitMs: number;
+  /** How messages name the process: "reviewer" or "writer". */
+  private readonly who: string;
 
   constructor(private readonly options: ReviewRunOptions) {
+    this.who = options.agent?.name ?? 'reviewer';
     this.limitMs = options.timeoutMs ?? options.reviewer.timeoutMinutes * MS_PER_MINUTE;
   }
 
@@ -68,7 +80,7 @@ export class ReviewRun {
     try {
       return await this.execute();
     } catch (error) {
-      return fail('REVIEW_RUN_FAILED', `The review could not run: ${describeError(error)}`);
+      return fail('REVIEW_RUN_FAILED', `The ${this.who === 'reviewer' ? 'review' : this.who} could not run: ${describeError(error)}`);
     } finally {
       clearTimeout(this.timer);
       await this.harness?.stop();
@@ -108,9 +120,9 @@ export class ReviewRun {
       {
         cwd: options.projectPath,
         sessionFile: options.sessionFile,
-        settings: { piBin: reviewer.piBin, provider: reviewer.provider, model: reviewer.model, thinking: reviewer.thinking, skillPath: undefined },
-        tools: REVIEWER_TOOLS,
-        agent: REVIEWER_AGENT,
+        settings: { piBin: reviewer.piBin, provider: reviewer.provider, model: reviewer.model, thinking: reviewer.thinking, skillPath: options.skillPath },
+        tools: options.tools ?? REVIEWER_TOOLS,
+        agent: options.agent ?? REVIEWER_AGENT,
         promptFile: options.promptFile,
         env: controllerEnv(options.env, reviewer.envPassthrough),
       },
@@ -154,26 +166,26 @@ export class ReviewRun {
 
   private async finish(harness: ControllerHarness, outcome: 'settled' | 'aborted' | 'timeout' | ExitInfo): Promise<Result<AgentAnswer>> {
     if (this.stopped) {
-      return fail('REVIEW_RUN_FAILED', 'The review was stopped.', { stopped: true });
+      return fail('REVIEW_RUN_FAILED', `The ${this.who === 'reviewer' ? 'review' : this.who} was stopped.`, { stopped: true });
     }
     if (outcome === 'timeout') {
       await harness.abort();
-      return fail('REVIEW_RUN_FAILED', `The reviewer did not finish within ${formatLimit(this.limitMs)} and was stopped.`);
+      return fail('REVIEW_RUN_FAILED', `The ${this.who} did not finish within ${formatLimit(this.limitMs)} and was stopped.`);
     }
     if (outcome === 'aborted') {
-      return fail('REVIEW_RUN_FAILED', 'The reviewer was stopped before it answered.');
+      return fail('REVIEW_RUN_FAILED', `The ${this.who} was stopped before it answered.`);
     }
     if (typeof outcome === 'object') {
-      return fail('REVIEW_RUN_FAILED', `The reviewer process ended before it answered (${outcome.detail}).`);
+      return fail('REVIEW_RUN_FAILED', `The ${this.who} process ended before it answered (${outcome.detail}).`);
     }
     const answer = await harness.lastAnswer();
     if (!answer.ok) {
-      return fail('REVIEW_RUN_FAILED', `The reviewer's answer could not be read: ${answer.error.message}`);
+      return fail('REVIEW_RUN_FAILED', `The ${this.who}'s answer could not be read: ${answer.error.message}`);
     }
     const { stopReason } = answer.value;
     if (stopReason === 'error') {
-      return fail('REVIEW_RUN_FAILED', 'The reviewer model call failed. See the transcript for the provider message.');
+      return fail('REVIEW_RUN_FAILED', `The ${this.who} model call failed. See the transcript for the provider message.`);
     }
-    return stopReason === null || stopReason === 'stop' ? ok(answer.value) : fail('REVIEW_OUTPUT_INVALID', `The reviewer's answer ended with "${stopReason}", so it may be cut off.`);
+    return stopReason === null || stopReason === 'stop' ? ok(answer.value) : fail('REVIEW_OUTPUT_INVALID', `The ${this.who}'s answer ended with "${stopReason}", so it may be cut off.`);
   }
 }

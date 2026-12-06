@@ -149,7 +149,7 @@ function parseBlock(json: string): Result<{ verdict: Verdict; summary: string; f
 }
 
 /** The lines of the answer split at the last opening fence; the closing fence must be the last non-empty line. */
-function splitBlock(answer: string): { prose: string; json: string } | undefined {
+export function splitBlock(answer: string): { prose: string; json: string } | undefined {
   const lines = answer.split('\n').map((line) => line.replace(/\r$/u, ''));
   while (lines.length > 0 && (lines.at(-1) ?? '').trim() === '') {
     lines.pop();
