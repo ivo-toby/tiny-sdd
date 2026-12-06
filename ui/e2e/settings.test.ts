@@ -141,7 +141,7 @@ describe('the settings view in a browser', () => {
     // The project: its own threshold, which the status line follows without a reload.
     await page.getByRole('button', { name: 'alpha' }).click();
     await threshold(page, 'P3').click();
-    const reviewer = shown(page).getByRole('group', { name: 'Reviewer' });
+    const reviewer = shown(page).getByRole('group', { name: 'Reviewer', exact: true });
     await reviewer.getByLabel('Provider').selectOption('local');
     await reviewer.getByLabel('Model').selectOption('tiny');
     await save.click();
@@ -170,7 +170,7 @@ describe('the settings view in a browser', () => {
     assert.equal(await shown(page).getByLabel('Most rounds').inputValue(), '4');
     await page.getByRole('button', { name: 'alpha' }).click();
     assert.equal(await threshold(page, /^default \(P0\)/u).getAttribute('aria-pressed'), 'true');
-    assert.equal(await shown(page).getByRole('group', { name: 'Reviewer' }).getByLabel('Model').inputValue(), '');
+    assert.equal(await shown(page).getByRole('group', { name: 'Reviewer', exact: true }).getByLabel('Model').inputValue(), '');
     assert.deepEqual(problems, []);
     await context.close();
   });
