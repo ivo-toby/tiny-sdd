@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { constants as fsConstants } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import {
+  assertExactKeys,
   assertInternalPath,
   assertPlainObject,
   atomicWriteFile,
@@ -623,9 +624,38 @@ function validateRevisions(id, revisions) {
   }
 }
 
+// Optional `changeApprovals`: operator decisions on change documents, written
+// only by `change approve` / `change skip` (see src/change-stages.mjs).
+const CHANGE_APPROVAL_DOCS = ['brief', 'design', 'slices'];
+const CHANGE_APPROVAL_KEYS = {
+  approved: ['kind', 'digest', 'by', 'approvedAt'],
+  skipped: ['kind', 'by', 'reason', 'skippedAt'],
+};
+
+function validateChangeApprovals(value) {
+  assertPlainObject(value, 'STATE_MALFORMED', 'controller state changeApprovals');
+  for (const [changeId, docs] of Object.entries(value)) {
+    if (!TASK_ID_PATTERN.test(changeId)) throw tinyError('STATE_MALFORMED', `changeApprovals id is invalid: ${changeId}`);
+    assertPlainObject(docs, 'STATE_MALFORMED', `changeApprovals ${changeId}`);
+    for (const [doc, record] of Object.entries(docs)) {
+      const label = `changeApprovals ${changeId}.${doc}`;
+      if (!CHANGE_APPROVAL_DOCS.includes(doc)) throw tinyError('STATE_MALFORMED', `${label} is not a change document`);
+      assertPlainObject(record, 'STATE_MALFORMED', label);
+      const keys = CHANGE_APPROVAL_KEYS[record.kind];
+      if (keys === undefined) throw tinyError('STATE_MALFORMED', `${label} kind must be approved or skipped`);
+      assertExactKeys(record, keys, 'STATE_MALFORMED', label);
+      for (const key of keys) {
+        if (typeof record[key] !== 'string' || record[key].length === 0) throw tinyError('STATE_MALFORMED', `${label}.${key} must be nonempty text`);
+      }
+      if (record.kind === 'approved' && !/^[a-f0-9]{64}$/u.test(record.digest)) throw tinyError('STATE_MALFORMED', `${label}.digest must be a SHA-256 digest`);
+    }
+  }
+}
+
 function validateState(value) {
   assertPlainObject(value, 'STATE_MALFORMED', 'controller state');
   if (value.schemaVersion !== CONTROLLER_SCHEMA_VERSION) throw tinyError('STATE_MALFORMED', `controller state schemaVersion must be ${CONTROLLER_SCHEMA_VERSION}`);
+  if (value.changeApprovals !== undefined) validateChangeApprovals(value.changeApprovals);
   if (value.tasks === null || typeof value.tasks !== 'object' || Array.isArray(value.tasks)) {
     throw tinyError('STATE_MALFORMED', 'controller state tasks must be an object');
   }
@@ -688,6 +718,15 @@ async function readState(layoutInfo) {
   const file = await readJsonFile(layoutInfo.state, { code: 'STATE_MALFORMED' });
   if (!file) return emptyState();
   return validateState(file.value);
+}
+
+// Shared with src/change-stages.mjs, which keeps its approval records here.
+export async function readControllerState(projectRoot) {
+  return readState(await layout(await canonicalProjectRoot(projectRoot), { create: false }));
+}
+
+export async function mutateControllerState(projectRoot, callback) {
+  return mutateState(await canonicalProjectRoot(projectRoot), callback);
 }
 
 async function mutateState(projectRoot, callback) {
