@@ -30,6 +30,7 @@ Noise between repeats is about ±3 points. Every number below is a single repeat
 | muse (Titan) | 79.7% | 91.8% | 7.8 |
 | gemma26lim (Titan, 32k tokens, 20 min) | 78.3% | 94.2% | 9 |
 | gemma26 (Titan) | 75.8% | 88.4% | 6.0 |
+| qwen4 (Titan, 2026-12-06, Pi 1.5.2, thinking high) | 71.5% | 88.4% | 1.3 |
 | qwen38pi (Titan) | 70.0% | 86.5% | 1.6 |
 | flint (Titan, 188 exercises, no Rust) | 69.7% | 87.8% | 6.2 |
 | qwen38q3 (Titan) | 69.6% | 84.5% | 3.4 |
@@ -38,7 +39,7 @@ Noise between repeats is about ±3 points. Every number below is a single repeat
 | qwen36 (Titan) | 63.3% | 81.2% | 2.7 |
 | north (Titan) | 52.7% | 74.9% | 9.3 |
 
-The inkling2sq20 row was added on 2026-11-28; see [the later run](#later-run-inkling2sq20-2026-11-28). The other rows used Pi 1.0.0.
+The inkling2sq20 row was added on 2026-11-28 and the qwen4 row on 2026-12-06; see [later runs](#later-run-inkling2sq20-2026-11-28). The other rows used Pi 1.0.0.
 
 Defaults are 16k output tokens and a 10-minute worker timeout. The `randal` route name says Qwen3.6 but serves Qwen3.8-Next-Flash.
 
@@ -91,6 +92,18 @@ A new Titan route, `titan/strata/inkling-2-mini-sq20-128k`, was measured with th
 The language columns are pass@1. 197 of 207 exercises passed within two attempts. No instruction candidates were tried for this model.
 
 Among the Titan models, inkling2sq20 has the best speed and quality together: it is 2.4 min per task at 82.6%, where muselim needs 7.9 min for 84.5%. Go and Rust are its weak languages. Because the Pi version differs from the other baselines, the gap to them is not paired and can partly come from Pi. Noise is about ±3 points. The registry card is `profiles/titan-inkling2-mini-sq20-128k-v1.json`.
+
+## Later run: qwen4 (2026-12-06)
+
+Qwen4-35B-A3B on the Titan route `titan/llamacpp/qwen4-35b-a3b-131k` (llama.cpp) was measured with the same method: baseline only, one repeat, 128k context, 32768 output tokens, 10-minute timeout, one task at a time, Pi 1.5.2. Thinking was **high**, not medium: the Qwen4 chat template accepts only low, high and xhigh. It ran as a separate run `qwen4` with the same dataset commit and the same 207 exercises.
+
+| pass@1 | pass@2 | min/task | cpp | go | java | javascript | python | rust |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 71.5% | 88.4% | 1.3 | 76.9% | 55.6% | 84.6% | 87.5% | 55.9% | 58.3% |
+
+The language columns are pass@1. 183 of 207 exercises passed within two attempts, with no harness errors.
+
+qwen4 is the fastest model measured so far, mainly because it writes little: the median first attempt produced 1,100 to 2,400 output tokens depending on the language, and about 40% of its model calls contained no reasoning at all (gateway usage data). Its first attempts are shallow, and the revision round adds 17 points. Two worker timeouts and three exercises that hit the 32768-token limit on both attempts were reasoning loops of about 33k tokens, so a longer timeout would not have helped. Compared with qwen36mt32, the previous Qwen 35B-A3B, pass@1 is about 5 points higher at half the time per task, but the thinking level and Pi version differ, so that comparison is not paired. inkling2sq20 stays clearly better (82.6% at 2.4 min). The registry card is `profiles/titan-qwen4-35b-a3b-131k-v1.json`.
 
 ## Cost
 
