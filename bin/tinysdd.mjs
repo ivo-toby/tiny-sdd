@@ -19,6 +19,9 @@ import {
   dispatchWorker,
   selectTaskWorker,
   initProject,
+  removeWorker,
+  setDefaultWorker,
+  setWorker,
   publicError,
   resolveBenchmarkPacket,
   resolveTaskPacket,
@@ -210,8 +213,11 @@ function parseCommand(args) {
     return { command, subcommand, values };
   }
   if (command === 'worker') {
-    if (!['run', 'start', 'status', 'stop', 'settings', 'events'].includes(subcommand)) throw cliError(`worker requires run, start, status, stop, events, or settings.\n\n${commandHelp('worker')}`);
+    if (!['run', 'start', 'status', 'stop', 'settings', 'events', 'set', 'remove', 'default'].includes(subcommand)) throw cliError(`worker requires run, start, status, stop, events, settings, set, remove, or default.\n\n${commandHelp('worker')}`);
     const allowedBySubcommand = {
+      set: new Map([['worker', 'value'], ['provider', 'value'], ['model', 'value'], ['profile', 'value']]),
+      remove: new Map([['worker', 'value']]),
+      default: new Map([['worker', 'value']]),
       settings: new Map([['worker', 'value'], ['profile', 'value'], ['entry-kind', 'value'], ['observed-reasoning-tokens', 'value']]),
       status: new Map([['id', 'value']]),
       stop: new Map([['id', 'value'], ['wait-ms', 'value']]),
@@ -221,6 +227,7 @@ function parseCommand(args) {
       ?? new Map([['task', 'value'], ['worker', 'value'], ['profile', 'value'], ['base-run', 'value'], ['baseline-run', 'value'], ['escalated-from', 'value']]);
     const { values, positional } = parseFlags(rest, allowed, hintFor(subcommand));
     if (positional.length) throw cliError(`unexpected argument: ${positional[0]}`);
+    if (['set', 'remove', 'default'].includes(subcommand)) requiredOption(values, 'worker');
     if (subcommand === 'stop') values['wait-ms'] = parseWaitMs(values['wait-ms']);
     if (subcommand === 'events') {
       values.after = parseEventsNumber('--after', values.after, 0, 0);
@@ -1086,6 +1093,18 @@ async function run(argv) {
     by: parsed.values.by,
     reason: parsed.values.reason,
   });
+  else if (parsed.command === 'worker' && parsed.subcommand === 'set') {
+    data = await setWorker(project, parsed.values);
+    presentation = 'worker-set';
+  }
+  else if (parsed.command === 'worker' && parsed.subcommand === 'remove') {
+    data = await removeWorker(project, parsed.values);
+    presentation = 'worker-remove';
+  }
+  else if (parsed.command === 'worker' && parsed.subcommand === 'default') {
+    data = await setDefaultWorker(project, parsed.values);
+    presentation = 'worker-default';
+  }
   else if (parsed.command === 'worker' && parsed.subcommand === 'settings') data = await workerSettingsCommand(project, parsed.values);
   else if (parsed.command === 'worker' && parsed.subcommand === 'run') data = await runWorkerCommand(project, parsed.values);
   else if (parsed.command === 'worker' && parsed.subcommand === 'start') data = await startWorker(project, parsed.values);
@@ -1346,6 +1365,24 @@ function writeResult(result, json) {
     process.stdout.write(`${data.configCreated ? 'Created' : 'Preserved'} config: ${data.configPath}\n`);
     if (data.profile?.id) process.stdout.write(`Profile: ${data.profile.id} (${data.profile.selectedBy === 'route' ? 'matched on the model route' : 'selected'}, ${data.profile.location})\n`);
     else if (data.profile?.selectedBy === 'none') process.stderr.write('Warning: no profile matches this model route; create one with tinysdd profiles new, then set workers.<name>.profile\n');
+    return;
+  }
+  if (result.presentation === 'worker-set') {
+    const data = result.data;
+    const entry = data.current;
+    const profile = data.profile.id === undefined ? 'no profile' : `profile ${data.profile.id} (${data.profile.measured ? 'measured' : data.profile.status})`;
+    process.stdout.write(`${data.created ? 'Added' : data.changed ? 'Changed' : 'Unchanged'} worker ${data.worker}: ${entry.provider} / ${entry.model}, ${profile}.\n`);
+    if (data.changed) process.stdout.write('Takes effect at the next worker start; approvals are not changed.\n');
+    for (const warning of data.warnings) process.stderr.write(`Warning: ${warning}\n`);
+    return;
+  }
+  if (result.presentation === 'worker-remove') {
+    process.stdout.write(`Removed worker ${result.data.worker}.\n`);
+    return;
+  }
+  if (result.presentation === 'worker-default') {
+    process.stdout.write(`${result.data.changed ? 'Default worker is now' : 'Default worker already is'} ${result.data.worker}.\n`);
+    for (const warning of result.data.warnings) process.stderr.write(`Note: ${warning}\n`);
     return;
   }
   if (result.presentation === 'slice-test-review-report') {

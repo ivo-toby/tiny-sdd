@@ -1029,8 +1029,52 @@ For a new project configuration:
 tinysdd init --worker qwen --provider titan --model titan/llamacpp/qwen3.6-35b-a3b-256k
 ```
 
-For an already initialized project, edit `.tinysdd/config.json` deliberately;
-re-running init does not replace it. A configuration with two named workers:
+For an already initialized project, re-running `init` does not replace the
+config. Use the worker commands, which write only the worker keys of
+`.tinysdd/config.json` and take the profile the same way `init` does:
+
+```sh
+tinysdd worker set --worker gemma --provider titan --model titan/llamacpp/gemma4-26b-a4b-256k
+tinysdd worker set --worker qwen --model titan/llamacpp/qwen3.6-35b-a3b-256k   # change the model of qwen
+tinysdd worker set --worker qwen --profile qwen36-v1                          # pick a profile explicitly
+tinysdd worker default --worker gemma
+tinysdd worker remove --worker qwen
+```
+
+`worker set` creates a worker (it needs `--provider` and `--model`; the first
+worker of a project also becomes the default) or changes the given fields of an
+existing one and keeps every other key (`limits`, `skills`, ...). A new model
+gets the one profile measured on exactly that route; several matches fail with
+`PROFILE_MATCH_AMBIGUOUS` (rerun with `--profile ID`), a profile of another
+route with `PROFILE_ROUTE_MISMATCH`. A model with no profile leaves the worker
+without one (the old profile is dropped and the result says so; TinySDD never
+invents model settings); create one with `tinysdd profiles new`. Changing only
+the provider keeps the profile. `--json` prints the changed worker (`created`,
+`changed`, `previous`, `current`, `profile` with `selectedBy`, `id`, `status`
+and `measured`, `warnings`) and the resulting `config`.
+
+All three refuse while a launch of that worker is running
+(`WORKER_LAUNCH_RUNNING`; wait or `worker stop`), and when `config.local.json`
+overrides the same worker or `defaultWorker` (`WORKER_LOCAL_OVERRIDE`).
+`worker remove` also refuses the default worker (`WORKER_IS_DEFAULT`: choose
+another with `worker default`, or add one first), a worker named by
+`workerTiers` or a phase gate (`WORKER_REFERENCED`), and a worker that an open
+task names (`WORKER_IN_USE`: move the task with `task update --worker`, which
+needs a new approval, or close it). An unknown worker is `WORKER_NOT_FOUND`.
+
+What a change means for approved tasks: an approval binds the task's worker
+*name* (`task add --worker`), not the worker's provider, model or profile, so
+changing a worker, or the default worker, leaves every approval current and
+nothing has to be approved again. The next `worker start` of a task resolves
+the worker as configured then, so it uses the new model; runs that already
+exist keep the settings they recorded, and their review, apply and acceptance
+are untouched. A recorded qualification is bound to the worker's identity: after
+a model change it no longer matches and is warned about or, in `enforce` mode,
+refused at the next start until it is qualified again. Nothing about an
+existing refusal is loosened. A foreground `worker run` is not tracked as a
+launch, so the commands cannot see it; do not change a worker while one runs.
+
+A configuration with two named workers, as it looks in the file:
 
 ```json
 {
@@ -1192,8 +1236,8 @@ measured on exactly that route:
 - none: the worker is written without a profile and `init` says so.
 
 `init --profile ID|PATH` selects one explicitly; a profile measured on another
-route fails with `PROFILE_ROUTE_MISMATCH`. To change the profile later, edit
-`workers.NAME.profile` in `.tinysdd/config.json`.
+route fails with `PROFILE_ROUTE_MISMATCH`. To change the profile later, use
+`tinysdd worker set --worker NAME --profile ID|PATH`.
 
 For a model without a registry entry, `tinysdd profiles new` asks for the
 route, id, context window, parallel slots, `maxTokens`, timeout, thinking,
