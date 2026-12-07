@@ -79,7 +79,10 @@ holds for the root.
   start`, `worker stop`, `task apply`, `task review` and `feature accept`, each
   only on a request from a logged-in operator, with no automatic follow-up) and
   #250 (`task verify`: the Verify button, and the review loop after a clean
-  review; it records a result and never a verdict).
+  review; it records a result and never a verdict) and #265 (the Inbox buttons
+  that run two of those commands in a row, each on one click and with no other
+  follow-up, and the one file the daemon writes for them: a remark under
+  `docs/reviews/<task>/`, never under `.tinysdd`).
 - **Version:** `ui/package.json` carries the same version as the root; the release
   step keeps them equal.
 

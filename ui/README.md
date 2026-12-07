@@ -272,19 +272,65 @@ by keyboard and fits a phone.
   and a status line at the bottom (project, feature, review loop settings,
   auto-accept, tokens, when the state was last read). Each entry is a view with
   its own address:
-  - **Inbox** (`/p/ID`, also `/p/ID/inbox`), the start. A pipeline strip with a
-    chip per task (coloured by status, in task order) and a one-line summary;
-    then what waits for you, most urgent first, each as a card with its badge,
-    one line of facts and the button that resolves it (see
-    [Actions from the page](#actions-from-the-page)): a task to approve (or to
-    approve again because its inputs changed), a finished run to apply, an
-    applied run to review, a stale task to review again, a task the controller
-    says is next to start, a feature whose tasks are all accepted, and tasks
-    blocked by an unaccepted dependency. The exact `tinysdd` command, with
-    `<...>` where you fill in a value and a Copy button, sits behind **show
-    cli** (collapsed by default). Below, one row per running launch links to its
-    run. The count beside **Inbox** (amber) is the number of items that wait for
-    you.
+  - **Inbox** (`/p/ID`, also `/p/ID/inbox`), the start, written for the person
+    who decides, not for the CLI. At the top a **board** of six columns: waits
+    for your go, worker builds, reviewer checks, waits for your OK, done, later.
+    Every task is in exactly one column (the mapping is below); a chip links to
+    its card (or to the task when it has none), an empty column says "nothing
+    right now", and a task in "later" says what it waits for. Under the board
+    one **card** per thing that needs you, most urgent first. A part's card has:
+    - the **four steps** of the part (you say go, the worker builds it, the
+      reviewer checks it, you accept the result), the current one marked and the
+      finished ones done. They follow the project's settings: without the review
+      loop there is no reviewer step, and with auto-accept on, step 4 says that
+      it happens by itself when the review is clean and the checks pass. A run
+      that failed or was stopped, or a review that hit the round limit, shows on
+      its own step in one plain sentence that says the way forward, with the
+      code after it.
+    - **What gets built** and **Done when**, from the brief (see below), and on
+      the right **what happens when you say go / OK**: only facts the page
+      has (the worker and its model, the reviewer's model and the most rounds,
+      whether the result returns to you or is accepted by itself, which parts can
+      start afterwards). A duration appears only when earlier completed runs of
+      the same worker in this project give a basis ("last time it took 3 min",
+      "usually about 4 min").
+    - at step 4 **what came out**: the checks, the review rounds and what was
+      found, how many files and lines changed, and whether every file is inside
+      the agreed paths (read from the same changes route as the diff view).
+    - one **button** that does the whole job (see
+      [Actions from the page](#actions-from-the-page)) and, under it, one line
+      "as NAME · note “…” · change". The smaller choices sit beside it: read the
+      full brief, approve without starting, look at the changes, send back with
+      a remark, and "not yet" (which only stops this browser from showing the
+      card at full size; nothing is recorded).
+    - everything technical (the files, protected paths, checks and the exact
+      `tinysdd` command with a Copy button) in **one disclosure** that remembers
+      whether it is open across redraws.
+
+    Documents of a feature that wait for you, a feature that is ready to accept
+    and tasks blocked by an unaccepted dependency stay in the Inbox in the same
+    words. Below, one row per running launch links to its run. The count beside
+    **Inbox** (amber) is the number of items that wait for you.
+
+    **Columns.** `pending_approval`, `stale_approval` -> waits for your go.
+    `ready` -> worker builds (a working launch), or waits for your go to start it
+    (approved, no worker running, also after a failed or stopped run and after a
+    send-back). A finished completed run -> reviewer checks while the review loop
+    reviews it, else waits for your OK; a clean review, a round limit, a failed
+    check and `stale` are waits for your OK too. `accepted`, `closed`,
+    `superseded` -> done. `blocked` (a dependency, or a verdict that blocked it)
+    -> later. A status the page does not know keeps its task in "worker builds"
+    instead of dropping it.
+
+    **Where "what gets built" comes from.** The daemon reads the brief file of a
+    task (cached by modification time and size) and puts `summary` next to
+    `title` in the snapshot. No model is called and no brief is ever edited. A
+    brief with an optional `## For the operator` section (new in the task and
+    slice brief templates, and in the controller and slices-writer
+    instructions) gives the text under its `What gets built:` and `Done when:`
+    labels. A brief without it shows the first paragraph of "Outcome and
+    boundaries", marked as such, with "Read the full brief"; "Done when" is then
+    left out, never invented.
   - **Tasks** (`/p/ID/tasks`): the task table with status, worker and model,
     what each task waits for and how long a running worker has been going. The
     count is accepted over total.
@@ -358,34 +404,67 @@ by keyboard and fits a phone.
 
 ## Actions from the page
 
-Every action is one `tinysdd` command that the daemon runs for a logged-in
-operator and nothing else. The button only shows when the snapshot says the
-action is possible (a task is pending approval, a completed run is waiting, a
-feature has only accepted tasks, a launch is working); the CLI still refuses
-whatever it would refuse on the command line, and its refusal is shown at the
-button as the CLI printed it: message and code, for example `APPROVAL_STALE` or
-`FEATURE_NOT_ACCEPTED`. There is no automatic follow-up: approving does not
-start a worker, and applying does not review.
+Every action is one `tinysdd` command, or two for the three one-click buttons
+below, that the daemon runs for a logged-in operator and nothing else. The button
+only shows when the snapshot says the action is possible (a task is pending
+approval, a completed run is waiting, a feature has only accepted tasks, a launch
+is working); the CLI still refuses whatever it would refuse on the command line,
+and its refusal is shown at the button as the CLI printed it: message and code,
+for example `APPROVAL_STALE` or `FEATURE_NOT_ACCEPTED`. Beyond the two steps of
+a one-click button there is no automatic follow-up.
+
+**One-click buttons.** Each runs its two CLI steps in order on the daemon, one
+request, and serialises requests of the same task.
+- **Go: build this part** (`POST .../go`): `task approve`, then `worker start`.
+  It reads the project again first and skips the approval when the task is
+  already approved and current.
+- **OK: take it into the project** (`POST .../ok`): `task apply` of the run, then
+  `task review --verdict accepted`. The evidence is the newest review-loop report
+  of the task; when there is none the page asks for a file. It skips the apply
+  when the task already holds that run. A run is not named when the project
+  already applied it; then only the review is recorded.
+- **Send it back with a remark** (`POST .../send-back`): the daemon writes the
+  remark as an ordinary Markdown file `docs/reviews/<task>/operator-<time>-<id>.md`
+  in the project (never under `.tinysdd`; it uses the same atomic, symlink-safe
+  writer as the review reports), then `task review --verdict revision` with that
+  file as evidence, then `worker start --base-run RUN` so the worker builds on
+  top of what it built.
+
+**A failure between the two steps** is shown as exactly that, never as a plain
+error: `APPROVED_NOT_STARTED` ("Approved, but the worker did not start"),
+`APPLIED_NOT_ACCEPTED` ("The files are in your project, but your OK was not
+recorded") and `SENT_BACK_NOT_STARTED`. The card shows the sentence, then the
+CLI's own code, and its main button becomes the second step only ("Try starting
+the worker again", "Try recording my OK again"). A repeat does not redo the first
+step: the page offers the start alone, and the daemon, which reads the project
+before it decides, would skip the done step on a repeated request as well.
 
 | Button | Where | CLI command | Asks for |
 | --- | --- | --- | --- |
-| Approve / Approve again | Your turn, task view | `task approve --id --by --reason` | name, reason |
-| Start worker | Your turn, task view | `worker start --task [--worker]` | nothing; the worker the task prefers, else the CLI's default |
+| Go: build this part | Inbox card | `task approve`, then `worker start --task` | name (kept in this browser); the note is filled in |
+| OK: take it into the project | Inbox card | `task apply --id --run --by`, then `task review --verdict accepted --evidence --by` | name; a notes file only when no review report exists |
+| Send it back with a remark | Inbox card | `task review --verdict revision --evidence FILE`, then `worker start --base-run` | name, remark |
+| Approve / Approve again | Task view, "approve without starting" | `task approve --id --by --reason` | name, reason |
+| Start worker | Inbox card, task view | `worker start --task [--worker]` | nothing; the worker the task prefers, else the CLI's default |
 | Stop worker | Task view, run view | `worker stop --id LAUNCH --wait-ms 15000` | confirmation |
 | Verify / Verify again | Run table, task view | `task verify --id --run` | nothing; runs the task's approved checks on the run's candidate, records a result and no verdict |
-| Apply run | Your turn, task view | `task apply --id --run --by` | name |
-| Review | Your turn, task view | `task review --id --verdict --evidence --by` | verdict, review notes file, name |
-| Accept feature | Your turn | `feature accept --feature --by --reason` | name, reason |
+| Apply run | Task view | `task apply --id --run --by` | name |
+| Review | Task view | `task review --id --verdict --evidence --by` | verdict, review notes file, name |
+| Accept the feature | Inbox card | `feature accept --feature --by --reason` | name, reason |
 
-**Confirmation.** Approve, apply, review, accept and stop open a form that lists
-what the action binds (the brief, context and checks files and the allowed and
-protected paths for an approval; the run and its files for an apply; the applied
-run and the allowed files for a review; the accepted tasks for a feature) and
-changes nothing until you press its confirm button. While a command runs the
-button is disabled and says "Working…". When it went through, a notice at the top
-shows what was done, with any warnings the CLI printed (for example about the
-worker's qualification), until you dismiss it; the task, the "Your turn" list and
-the pills follow through the event stream.
+**Confirmation.** In the task view, approve, apply, review, accept and stop open
+a form that lists what the action binds (the brief, context and checks files and
+the allowed and protected paths for an approval; the run and its files for an
+apply; the applied run and the allowed files for a review; the accepted tasks for
+a feature) and changes nothing until you press its confirm button. On an Inbox
+card the buttons run at the click: what will be recorded is the line under the
+button ("as ivo · note “Brief, checks and allowed paths read and agreed.” ·
+change"), and a missing name (or, for OK, a missing notes file) opens its field
+instead of sending anything. While a command runs the button is disabled and says
+"Working…". When it went through, a notice at the top shows what was done, with
+any warnings the CLI printed (for example about the worker's qualification),
+until you dismiss it; the task, the Inbox and the pills follow through the event
+stream.
 
 **Who you are.** The CLI wants `--by LABEL`, a free text label; it does not check
 it, and neither does the page. The page does not guess: the name field starts
@@ -435,6 +514,8 @@ run's events or run the shown command in a terminal.
 | `INVALID_BODY` | 400 | A field is missing, blank, too long (name 100, reason 2000, path 500 characters), has an unknown name or is not a valid id, verdict, run id or launch id. Nothing ran. |
 | `PROJECT_NOT_FOUND`, `PROJECT_UNAVAILABLE` | 404, 409 | The project is not registered or cannot be read now. |
 | `TINYSDD_ERROR` | 422 | The CLI refused. `error.cli` has its own `code` and `message`; the page shows them unchanged. |
+| `APPROVED_NOT_STARTED`, `APPLIED_NOT_ACCEPTED`, `SENT_BACK_NOT_STARTED` | 422 | Step 1 of a one-click button went through and step 2 did not. The message says which; `error.cli` holds the CLI's refusal of step 2. |
+| `NO_EVIDENCE` | 409 | **OK** was sent without a file and the task has no review report. Nothing ran. |
 | `TINYSDD_TIMEOUT`, `TINYSDD_SPAWN_FAILED`, `TINYSDD_INVALID_OUTPUT` | 500 | The CLI did not answer in 30 seconds, could not be started, or printed something that is not its envelope. The command may or may not have run: read the project again before repeating it. |
 
 ## Conversations with the controlling agent
@@ -1168,7 +1249,10 @@ the change at once.
 | `POST /api/setup/init` `{ "path" \| "projectId", "worker"?: { "name", "provider", "model", "profile"? } }` | yes | Runs `tinysdd init`. Refuses a folder that already has a config. `projectId` is for repairing a registered project. |
 | `POST /api/setup/register` `{ "path", "name"? }` | yes | Registers the project (the same checks as `project add`) and returns its id. |
 | `POST /api/projects/:id/tasks/:taskId/approve` `{ "by", "reason" }` | yes | `task approve`. |
-| `POST /api/projects/:id/tasks/:taskId/start` `{ "worker"? }` | yes | `worker start`; answers with the new `launchId` and the CLI's warnings. |
+| `POST /api/projects/:id/tasks/:taskId/start` `{ "worker"?, "baseRun"? }` | yes | `worker start`; answers with the new `launchId` and the CLI's warnings. |
+| `POST /api/projects/:id/tasks/:taskId/go` `{ "by", "reason" }` | yes | `task approve` (skipped when already approved and current), then `worker start`. `data.steps` lists what ran. |
+| `POST /api/projects/:id/tasks/:taskId/ok` `{ "by", "runId"?, "evidence"? }` | yes | `task apply` (skipped when the task already holds the run), then `task review --verdict accepted` with `evidence`, else the newest review report. |
+| `POST /api/projects/:id/tasks/:taskId/send-back` `{ "by", "runId", "remark" }` | yes | Writes the remark under `docs/reviews/<task>/`, then `task review --verdict revision`, then `worker start --base-run`. |
 | `POST /api/projects/:id/tasks/:taskId/verify` `{ "runId" }` | yes | `task verify`; a failed check still answers 200 (the result is in the snapshot), a refusal passes the CLI code through. |
 | `POST /api/projects/:id/tasks/:taskId/apply` `{ "runId", "by" }` | yes | `task apply`. |
 | `POST /api/projects/:id/tasks/:taskId/review` `{ "verdict", "evidence", "by" }` | yes | `task review`; `verdict` is `accepted`, `revision` or `blocked`, `evidence` a project path. |

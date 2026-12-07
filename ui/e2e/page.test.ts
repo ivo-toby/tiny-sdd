@@ -470,7 +470,7 @@ describe('the page in a browser', () => {
     await card.locator('details.tech summary').click();
     assert.equal(await card.locator('.command').isVisible(), false, 'folding the details hides it again');
     const columns = page.locator('.board .board-col');
-    assert.deepEqual(await columns.locator('.board-cap').allInnerTexts(), ['waits for your go', 'worker builds', 'reviewer checks', 'waits for your OK', 'done', 'later']);
+    assert.deepEqual((await columns.locator('.board-cap').allInnerTexts()).map((text) => text.toLowerCase()), ['waits for your go', 'worker builds', 'reviewer checks', 'waits for your OK', 'done', 'later']);
     const chips = async (column: string): Promise<string[]> => page.locator(`.board-${column} .chip`).allInnerTexts();
     assert.deepEqual([await chips('go'), await chips('build'), await chips('review'), await chips('ok'), await chips('done'), await chips('later')], [['T-003'], ['T-002'], [], [], ['T-001'], ['T-004']]);
     assert.equal(await page.locator('.board-review .board-empty').innerText(), 'nothing right now');

@@ -48,6 +48,14 @@ if (argv.includes('verify')) {
   const data = { task: flag('id'), runId: flag('run'), verification };
   send(JSON.stringify(failed ? { ok: false, error: { code: 'VERIFY_CHECKS_FAILED', message: 'verification failed: unit (failed)' }, data } : { ok: true, data }));
   process.exitCode = failed ? 1 : 0;
+} else if (argv.includes('approve')) {
+  const state = JSON.parse(readFileSync(cfg.state, 'utf8'));
+  const task = state.data.tasks[0];
+  task.status = 'ready';
+  task.approval = { by: flag('by'), reason: flag('reason'), approvedAt: new Date().toISOString(), current: true };
+  state.data.next = { action: 'ready', taskId: task.id };
+  writeFileSync(cfg.state, JSON.stringify(state));
+  send(readFileSync(cfg.done, 'utf8'));
 } else if (argv.includes('apply')) {
   const state = JSON.parse(readFileSync(cfg.state, 'utf8'));
   state.data.tasks[0].applied = { runId: flag('run'), appliedAt: new Date().toISOString(), files: 1 };
@@ -56,6 +64,7 @@ if (argv.includes('verify')) {
 } else if (argv.includes('review')) {
   const state = JSON.parse(readFileSync(cfg.state, 'utf8'));
   state.data.tasks[0].review = { verdict: flag('verdict'), by: flag('by'), reviewedAt: new Date().toISOString(), current: true };
+  if (flag('verdict') === 'accepted') state.data.tasks[0].status = 'accepted';
   writeFileSync(cfg.state, JSON.stringify(state));
   send(readFileSync(cfg.done, 'utf8'));
 } else {
@@ -72,9 +81,10 @@ function launchId(digit: number): string {
   return `launch-${[8, 4, 4, 4, 12].map((size) => String(digit).repeat(size)).join('-')}`;
 }
 
-function stateText(): string {
-  const task = { id: 'T-001', feature: 'feat-one', brief: 'briefs/T-001.md', dependsOn: [], allow: ['src/a.ts'], protect: [], status: 'ready', blockedBy: [], order: 1, dependents: [], approval: APPROVAL };
-  return JSON.stringify({ ok: true, data: { schemaVersion: 1, tasks: [task], next: { action: 'ready', taskId: 'T-001' } } });
+function stateText(pending: boolean): string {
+  const base = { id: 'T-001', feature: 'feat-one', brief: 'briefs/T-001.md', dependsOn: [], allow: ['src/a.ts'], protect: [], blockedBy: [], order: 1, dependents: [] };
+  const task = pending ? { ...base, status: 'pending_approval' } : { ...base, status: 'ready', approval: APPROVAL };
+  return JSON.stringify({ ok: true, data: { schemaVersion: 1, tasks: [task], next: pending ? null : { action: 'ready', taskId: 'T-001' } } });
 }
 
 interface Rig {
@@ -82,6 +92,8 @@ interface Rig {
   readonly project: string;
   /** The first worker run ended: its launch and run folder, as the CLI would leave them. */
   firstRunFinishes(): void;
+  /** The launch the page started (the Nth one of the project) ends with a completed run. */
+  startedRunFinishes(digit: number): void;
   /** The launch the loop started ends with a completed run built on the previous one. */
   revisionRunFinishes(digit: number, runId: string, base: string): Promise<void>;
   commands(prefix: string): string[];
@@ -90,10 +102,10 @@ interface Rig {
   open(browser: Browser, size?: { width: number; height: number }): Promise<{ page: Page; problems: string[] }>;
 }
 
-async function startRig(marker: string, maxRounds: number, options: { autoAccept?: boolean; verify?: 'pass' | 'fail' } = {}): Promise<Rig> {
+async function startRig(marker: string, maxRounds: number, options: { autoAccept?: boolean; verify?: 'pass' | 'fail'; pending?: boolean } = {}): Promise<Rig> {
   const folder = makeTempDir();
   const stateFile = join(folder, 'state.json');
-  writeFileSync(stateFile, stateText());
+  writeFileSync(stateFile, stateText(options.pending === true));
   const brief = `Make add() work. ${marker}`;
   const harness = await startHarness({
     projects: [{ name: 'alpha' }],
@@ -116,7 +128,7 @@ async function startRig(marker: string, maxRounds: number, options: { autoAccept
   const driver = join(folder, 'drive-cli.mjs');
   writeFileSync(driver, DRIVE_CLI);
   writeFileSync(join(folder, 'drive.json'), JSON.stringify({ state: stateFile, project, pid: process.pid, done: join(FIXTURES, 'handmade-action-done.json'), start: join(FIXTURES, 'handmade-worker-start.json'), verify: options.verify ?? 'pass' }));
-  harness.stub.set({ passthrough: { 'task review': driver, 'worker start': driver, 'task verify': driver, 'task apply': driver } });
+  harness.stub.set({ passthrough: { 'task approve': driver, 'task review': driver, 'worker start': driver, 'task verify': driver, 'task apply': driver } });
   let counter = 100;
   const touch = (): void => {
     counter += 1;
@@ -135,6 +147,10 @@ async function startRig(marker: string, maxRounds: number, options: { autoAccept
     firstRunFinishes() {
       writeRun(project, RUN_1, 'T-001', { brief });
       writeLaunch(1, RUN_1);
+    },
+    startedRunFinishes(digit) {
+      writeRun(project, RUN_1, 'T-001', { brief });
+      writeLaunch(digit, RUN_1);
     },
     async revisionRunFinishes(digit, runId, base) {
       const request = join(project, '.tinysdd', 'launches', launchId(digit), 'request.json');
@@ -162,6 +178,10 @@ async function startRig(marker: string, maxRounds: number, options: { autoAccept
         .filter((line) => line.startsWith(prefix)),
     async open(browser, size = DESKTOP) {
       const context = await browser.newContext({ viewport: size, reducedMotion: 'reduce' });
+      // The name typed on an earlier visit is kept in this browser.
+      await context.addInitScript(() => {
+        window.localStorage.setItem('tiny-sdd-ui.operator', 'ivo');
+      });
       const page = await context.newPage();
       const problems: string[] = [];
       page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
@@ -257,6 +277,79 @@ describe('the review loop in a browser', () => {
     await page.screenshot({ path: join(SHOTS, 'review-loop-clean.png') });
     await page.setViewportSize(PHONE);
     assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, 'no sideways scroll on a phone');
+    assert.deepEqual(problems, []);
+  });
+
+  it('goes from go to built to reviewed to OK, one click each, and shows the steps and the board on the way', async () => {
+    const rig = await startRig('@@clean', 3, { pending: true });
+    rigs.push(rig);
+    const { page, problems } = await rig.open(await chromiumOnce());
+    const card = page.locator('#card-T-001');
+    await card.getByRole('heading', { name: /^Part 1 of 1: / }).waitFor();
+    assert.deepEqual(await card.locator('.steps .step').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('class') ?? '')), ['step step-now', 'step step-todo', 'step step-todo', 'step step-todo']);
+    await card.getByText('strong-model reviews it, up to 3 rounds').waitFor();
+    // 1. Go: approve, then start, with one click.
+    await card.getByRole('button', { name: 'Go: build this part' }).click();
+    await page.locator('.action-notice', { hasText: 'Approved and started the worker for T-001.' }).waitFor();
+    assert.equal(rig.commands('task approve').length, 1);
+    assert.deepEqual(rig.commands('worker start'), ['worker start --task=T-001']);
+    await page.locator('.board-build .chip', { hasText: 'T-001' }).waitFor();
+    // 2. The worker builds, 3. the reviewer checks without being asked: the board follows. The recorded project holds launch 1.
+    rig.startedRunFinishes(2);
+    await page.locator('.board-ok .chip', { hasText: 'T-001' }).waitFor({ timeout: 30_000 });
+    await card.getByRole('heading', { name: 'Part 1 of 1 is built and reviewed' }).waitFor();
+    assert.deepEqual(await card.locator('.steps .step').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('class') ?? '')), ['step step-done', 'step step-done', 'step step-done', 'step step-now']);
+    await card.getByText('All 2 checks pass, run again after the worker finished.').waitFor();
+    assert.equal(rig.commands('task review').filter((line) => line.includes('--verdict=accepted')).length, 0, 'nothing is accepted before the click');
+    // 4. OK: apply the run, then record accepted with the newest report as the evidence.
+    await card.getByRole('button', { name: 'OK: take it into the project' }).click();
+    await page.locator('.action-notice', { hasText: 'Took the result into the project and recorded your OK for T-001.' }).waitFor();
+    assert.deepEqual(rig.commands('task apply'), [`task apply --id=T-001 --run=${RUN_1} --by=ivo`]);
+    assert.equal(rig.commands('task review').at(-1), 'task review --id=T-001 --verdict=accepted --evidence=docs/reviews/T-001/round-1.md --by=ivo');
+    await page.locator('.board-done .chip', { hasText: 'T-001' }).waitFor();
+    assert.deepEqual(problems, []);
+  });
+
+  it('draws the Inbox at step 1 and at step 4 in both themes, on a desktop and on a phone, without sideways scroll', async () => {
+    const rig = await startRig('@@clean', 3, { pending: true });
+    rigs.push(rig);
+    const { page, problems } = await rig.open(await chromiumOnce());
+    const card = page.locator('#card-T-001');
+    const sideways = (): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    /** Photographs the whole page at both widths in both themes, and checks the board and the card keep inside the screen. */
+    const shoot = async (step: string): Promise<void> => {
+      for (const [sizeName, size] of [['desktop', DESKTOP], ['phone', PHONE]] as const) {
+        await page.setViewportSize(size);
+        for (const theme of ['dark', 'light'] as const) {
+          await page.evaluate((name) => {
+            document.documentElement.setAttribute('data-theme', name);
+          }, theme);
+          await page.screenshot({ path: join(SHOTS, `inbox-${step}-${theme}-${sizeName}.png`), fullPage: true });
+          assert.ok((await sideways()) <= 0, `${step} ${theme} ${sizeName} scrolls sideways`);
+        }
+        const columns = await page.locator('.board .board-col').evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().width)));
+        assert.equal(columns.length, 6);
+        assert.ok(columns.every((width) => width >= 100), `every column is readable at ${sizeName}: ${columns.join(',')}`);
+        if (sizeName === 'phone') {
+          const rows = new Set(await page.locator('.board .board-col').evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top))));
+          assert.ok(rows.size >= 2 && rows.size <= 3, 'on a phone the six columns wrap into rows instead of scrolling');
+          const buttons = await card.locator('.card-buttons button, .card-buttons a').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+          assert.ok(buttons.every((height) => height >= 44), 'buttons are easy to hit on a phone');
+        }
+      }
+      await page.setViewportSize(DESKTOP);
+      await page.evaluate(() => {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      });
+    };
+    await card.getByRole('heading', { name: /^Part 1 of 1: / }).waitFor();
+    await shoot('step1');
+    await card.getByRole('button', { name: 'Go: build this part' }).click();
+    await page.locator('.action-notice', { hasText: 'Approved and started the worker for T-001.' }).waitFor();
+    rig.startedRunFinishes(2);
+    await card.getByRole('heading', { name: 'Part 1 of 1 is built and reviewed' }).waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Dismiss' }).click();
+    await shoot('step4');
     assert.deepEqual(problems, []);
   });
 
