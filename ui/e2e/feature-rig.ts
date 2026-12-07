@@ -7,12 +7,12 @@ import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Browser, BrowserContext, Page } from 'playwright';
-import { eventually, startHarness, type Harness } from '../dist/api/harness.js';
+import { eventually, startHarness, type Harness, type HarnessOptions } from '../dist/api/harness.js';
 import { createFakePi } from '../dist/conversations/fake-pi.js';
 import { prepareFixture, type Step } from '../dist/features/engine-rig.js';
 import { createFeatureService } from '../dist/features/wiring.js';
 import { REAL_CLI } from '../dist/tinysdd/stub-binary.js';
-import { writeStubBinary } from '../dist/testing.js';
+import { makeTempDir, writeStubBinary } from '../dist/testing.js';
 import { createSettingsRig } from './settings-rig.ts';
 
 const WEB_ROOT = fileURLToPath(new URL('../dist/web/', import.meta.url));
@@ -44,38 +44,40 @@ function prepareProject(project: string, fixture: string): void {
   execFileSync(process.execPath, [REAL_CLI, '--json', '--project', project, 'init'], { stdio: 'ignore' });
 }
 
+const READY_MS = 20_000;
+
+/** The feature service of the rig: the fake Pi as writer and reviewer, the real CLI (or the old stand-in), the script file in its env. */
+function serviceFor(options: RigOptions, scriptFile: string): NonNullable<HarnessOptions['features']> {
+  return ({ hub, dataDir, root }) => {
+    const piBin = createFakePi(root);
+    writeFileSync(scriptFile, JSON.stringify({ steps: [] }));
+    const skillPath = join(root, 'skill');
+    mkdirSync(skillPath, { recursive: true });
+    writeFileSync(join(skillPath, 'SKILL.md'), '---\nname: tinysdd\ndescription: test\n---\n');
+    const old = options.oldCli === true;
+    const binary = old ? writeStubBinary(root, 'old-tinysdd', OLD_HELP) : REAL_CLI;
+    return createFeatureService({
+      hub,
+      dataDir,
+      binary: { path: binary, version: old ? '0.9.0' : 'test' },
+      config: { controller: () => ({ piBin, provider: 'wp', model: 'writer-model', skillPath, envPassthrough: ['FAKE_PI_SCRIPT'] }), documentReviewer: { provider: 'rp', model: 'reviewer-model', piBin, envPassthrough: ['FAKE_PI_SCRIPT'] }, review: { threshold: 'P2', maxRounds: 3 } },
+      writerPromptFile: WRITER_PROMPT,
+      reviewerPromptFile: REVIEWER_PROMPT,
+      env: { PATH: process.env['PATH'], HOME: root, FAKE_PI_SCRIPT: scriptFile },
+      skipSkillCheck: true,
+    });
+  };
+}
+
 export async function startFeatureRig(options: RigOptions = {}): Promise<FeatureRig> {
   const settingsRig = createSettingsRig();
-  let scriptFile = '';
-  const harness = await startHarness({
-    projects: [{ name: 'alpha', initialised: options.oldCli === true }],
-    server: { staticRoot: WEB_ROOT },
-    settings: settingsRig.settings,
-    features: ({ hub, dataDir, root }) => {
-      const piBin = createFakePi(root);
-      scriptFile = join(root, 'script.json');
-      writeFileSync(scriptFile, JSON.stringify({ steps: [] }));
-      const skillPath = join(root, 'skill');
-      mkdirSync(skillPath, { recursive: true });
-      writeFileSync(join(skillPath, 'SKILL.md'), '---\nname: tinysdd\ndescription: test\n---\n');
-      const binary = options.oldCli === true ? writeStubBinary(root, 'old-tinysdd', OLD_HELP) : REAL_CLI;
-      return createFeatureService({
-        hub,
-        dataDir,
-        binary: { path: binary, version: options.oldCli === true ? '0.9.0' : 'test' },
-        config: { controller: () => ({ piBin, provider: 'wp', model: 'writer-model', skillPath, envPassthrough: ['FAKE_PI_SCRIPT'] }), documentReviewer: { provider: 'rp', model: 'reviewer-model', piBin, envPassthrough: ['FAKE_PI_SCRIPT'] }, review: { threshold: 'P2', maxRounds: 3 } },
-        writerPromptFile: WRITER_PROMPT,
-        reviewerPromptFile: REVIEWER_PROMPT,
-        env: { PATH: process.env['PATH'], HOME: root, FAKE_PI_SCRIPT: scriptFile },
-        skipSkillCheck: true,
-      });
-    },
-  });
+  const scriptFile = join(makeTempDir(), 'script.json');
+  const harness = await startHarness({ projects: [{ name: 'alpha', initialised: options.oldCli === true }], server: { staticRoot: WEB_ROOT }, settings: settingsRig.settings, features: serviceFor(options, scriptFile) });
   const project = harness.projectPath('alpha');
   const fixture = prepareFixture(harness.root);
   if (options.oldCli !== true) {
     prepareProject(project, fixture);
-    await eventually(() => harness.hub.get('alpha')?.available === true, 20_000);
+    await eventually(() => harness.hub.get('alpha')?.available === true, READY_MS);
   }
   return {
     harness,

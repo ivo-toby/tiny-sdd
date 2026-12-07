@@ -3596,7 +3596,8 @@ a.button.primary {
 
 .doc-note-quote,
 .thread-quote {
-  flex: 1 1 200px;
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
   padding-left: 8px;
   color: var(--ink-2);

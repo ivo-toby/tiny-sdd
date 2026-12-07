@@ -775,7 +775,7 @@ decide about findings below the threshold, approve the digest you saw, skip the 
 [adversarial review loop](#the-adversarial-review-loop): the same pump per project (`src/review/project-pump.ts`), the same Pi run with a
 transcript (`ReviewRun`), the same finding format (P0 to P4, the final `tinysddReview` json block), threshold logic, report writing and atomic
 store. What differs is the subject (a document, not a task run) and that there is a writer. The wire types are in
-`src/api/feature-contract.d.ts`; the page for it is built on that file.
+`src/api/feature-contract.d.ts`; the page for it is described under [The Features and Document views](#the-features-and-document-views).
 
 The loop needs a `tinysdd` that lists `new`, `list`, `status`, `approve`, `skip` and `register` under `tinysdd change --help` (#256). The
 daemon runs `change --help` once and keeps the answer (a CLI that was found too old is asked again after 30 seconds, so an upgrade needs no
@@ -896,13 +896,45 @@ changed.
 | `REVIEW_RUN_FAILED`, `REVIEW_OUTPUT_INVALID`, `ROUND_LIMIT`, `OPERATOR_STOPPED` | | Shown as `reason` or `failure`: the process failed, timed out or was started twice without an answer; the reviewer's block was unusable; the round limit; you stopped it. |
 | `FEATURE_IO` | 500 | A file of the store or of the change could not be read or written. |
 
+### The Features and Document views
+
+**Features** (`/p/:id/features`, in the navigation above Tasks) has a card per feature: title, `changes/<id>`, the stage strip
+`idea > brief > design > slices > build > accepted`, and a facts line (writer, reviewer, rounds, findings, open questions). The next-step
+buttons come from `waits` of the server, never from the page's own rules. Amber means you are the one waited for (the navigation count and the
+Inbox say the same); a feature a model works on is marked live, an invalid change shows its error. A "New feature" form (title, optional id)
+stands in until #259. With an older CLI the whole view is one notice that carries the server's `TINYSDD_CHANGE_UNSUPPORTED` message.
+
+**Document** (`/p/:id/features/:feature/:doc`) shows the files of one document, Markdown rendered and JSON in monospace (the slices have
+several files: a list, one open at a time), with path, version, short digest, state and the stage strip. The side column has the comment
+threads (a proposal shows old and new text with "Take it", "Not like this..." which opens a reply, and "Reject"), the findings below your
+threshold ("Send to the writer", "Leave it") and the review rounds (the report path with a copy button, and a live follow of a running writer
+or reviewer). Buttons: approve, another review round with an optional note, stop, skip design, register tasks.
+
+- **Approval binds what you saw.** Approve sends the digest of the version on screen and the operator name from the review settings (the
+  review snapshot has only `operatorSet`; the name is read from the settings, then the remembered or a typed one). If the document changed
+  since the page loaded it, Approve is off, a banner offers the new version, and a refused approval (`CHANGE_DIGEST_MISMATCH`) reloads, shows the
+  new version and says so; approving the new one is a second, deliberate click. Approval is offered only inside the document view, never on a
+  card, because the digest is the thing you must have read.
+- **Comment on a selection.** The daemon takes a quote only if it occurs exactly once in the file, so the page never sends what you saw
+  (rendered text differs from its source). Markdown is cut into blocks and each block is rendered on its own; on a selection the rendered text
+  of the first and last block is aligned to the source (`web/src/quote-map.ts`: a greedy subsequence match), widened to take markup it opens
+  (`**`, `_`, backticks, a link), and sent only if it is unique in the file, else widened to its line, then its block. If that is still
+  ambiguous (or over 4000 characters) the page says so and tells you to select more or use "Show source", which shows the file line by line
+  where the quote is exact. A "comment" control on every block works without a selection, with keyboard and on a phone. Known gaps: a link
+  destination that repeats earlier characters can shift a selection edge by a few characters (the quote is still real source text); lists and
+  quotes with blank lines are several blocks; repeated text is "ambiguous" rather than guessed; an existing thread marks its block, not its
+  phrase.
+- **No report link.** There is no route that reads a review report, so a round shows the report's path in the project with a copy button.
+- **Redraws.** Text in forms and the open state of rounds survive redraws; the page follows the daemon's events, so a file changed outside the
+  daemon appears at the next event or when an approval is refused.
+
 ### Not verified
 
 Everything above ran against the fake Pi (scripted writer, reviewer and comment answers: `FAKE_PI_SCRIPT`) and the real `tinysdd` CLI of
 this checkout, in unit and engine tests. Not verified: any real model (whether it writes a brief, a design or a slice plan that the validator
 accepts, follows the `tinysddProposal` block, and keeps to `changes/<id>/`; how long a turn takes), the `tinysdd` skill in a live Pi with the writer's
 tools, a very large document (files are shown up to 256 KiB, a proposal is only applied to a file up to 2 MiB), a project whose files change under
-the guard from another process during a turn, and the page for all of this (#258, #259).
+the guard from another process during a turn, and the "New idea" and "Interview" entries of #259 (the Features view has a place for them and a plain title-and-id form for now).
 
 ## Settings routes
 
@@ -1127,7 +1159,9 @@ npm test                # build, then node --test on dist/
 npm run test:browser    # one end-to-end test in headless Chromium; not part of gate
 ```
 
-`test:browser` needs a Chromium for Playwright: `npx playwright install chromium`.
+`test:browser` needs a Chromium for Playwright: `npx playwright install chromium`. It runs two test files at a time (`--test-concurrency=2`):
+the suite starts a daemon, a Chromium and, for the document loop, the real CLI and a fake Pi per test, and on four cores a higher
+concurrency made the older timing-sensitive tests fail now and then for load alone.
 
 Where things are:
 

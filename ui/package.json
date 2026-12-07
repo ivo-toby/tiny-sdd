@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit && tsc -p web --noEmit && tsc -p e2e --noEmit",
     "lint": "eslint --max-warnings 0 .",
     "test": "npm run build && node --test \"dist/**/*.test.js\"",
-    "test:browser": "npm run build && node --test e2e/*.test.ts",
+    "test:browser": "npm run build && node --test --test-concurrency=2 e2e/*.test.ts",
     "gate": "npm run build && npm run typecheck && npm run lint && npm run test"
   },
   "devDependencies": {

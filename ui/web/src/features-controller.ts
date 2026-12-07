@@ -1,4 +1,4 @@
-import type { DocName } from '../../src/api/feature-contract.js';
+import type { DocName, DocumentView } from '../../src/api/feature-contract.js';
 import { rememberedOperator, rememberOperator } from './actions.js';
 import type { Failure, Reply } from './api.js';
 import { coalesced } from './coalesce.js';
@@ -8,7 +8,7 @@ import type { FeatureTarget } from './features-api.js';
 import { documentKey, emptyOpen, features, isBehind, type FeatureNotice } from './features-store.js';
 import { getProjectSettings } from './settings-api.js';
 import { shellProjectId, type Route } from './routes.js';
-import { notify } from './store.js';
+import { notify, state } from './store.js';
 
 export const UNSUPPORTED = 'TINYSDD_CHANGE_UNSUPPORTED';
 const DIGEST_MISMATCH = 'CHANGE_DIGEST_MISMATCH';
@@ -55,6 +55,11 @@ async function loadOperator(projectId: string): Promise<void> {
   }
 }
 
+/** Nothing was on screen to read yet (no file): the first text that appears is the one the reader sees, not a change. */
+function firstSight(shown: DocumentView | null, view: DocumentView): DocumentView {
+  return (shown?.digest ?? null) === null ? view : (shown ?? view);
+}
+
 async function loadDocument(): Promise<void> {
   const { projectId, feature, doc, key } = features.open;
   if (projectId === null || feature === null || doc === null || key === null) {
@@ -67,10 +72,7 @@ async function loadDocument(): Promise<void> {
   const { open } = features;
   if (reply.ok) {
     open.view = reply.data;
-    // Nothing was on screen to read yet (no file): the first text that appears is the one the reader sees, not a change.
-    if (open.shown === null || open.shown.digest === null) {
-      open.shown = reply.data;
-    }
+    open.shown = firstSight(open.shown, reply.data);
     open.error = null;
   } else if (!lost(reply.error)) {
     open.error = reply.error;
@@ -80,12 +82,21 @@ async function loadDocument(): Promise<void> {
 
 const refreshDocument = coalesced(loadDocument);
 
+function onList(route: Route): boolean {
+  return route.name === 'project' && route.view === 'features';
+}
+
+/** The Features view or a document: the only places that read the list. */
+function onFeatureViews(route: Route): boolean {
+  return onList(route) || route.name === 'feature-doc';
+}
+
 /** The project's event stream named parts: the list and the open document are read again when the document loop changed. */
 export function refreshFeatures(parts?: readonly string[]): void {
   if (parts !== undefined && !parts.includes('features')) {
     return;
   }
-  if (features.list.projectId !== null) {
+  if (features.list.projectId !== null && onFeatureViews(state.route)) {
     refreshList();
   }
   if (features.open.key !== null) {
@@ -100,8 +111,7 @@ function leaveDocument(): void {
 /** Brings the data of the Features view and the document view in line with a route. */
 export function syncFeatures(route: Route): void {
   const projectId = shellProjectId(route);
-  const listRoute = route.name === 'project' && route.view === 'features';
-  if (features.list.projectId !== projectId) {
+    if (features.list.projectId !== projectId) {
     features.list = { projectId, data: null, error: null };
     features.operator = null;
     features.notice = null;
@@ -116,11 +126,11 @@ export function syncFeatures(route: Route): void {
   } else {
     leaveDocument();
   }
-  if (projectId !== null && (listRoute || route.name === 'feature-doc')) {
+  if (projectId !== null && onFeatureViews(route)) {
     if (features.operator === null) {
       void loadOperator(projectId);
     }
-    if (listRoute) {
+    if (onList(route)) {
       refreshList();
     }
   }
@@ -174,6 +184,8 @@ async function act(label: string, call: () => Promise<Reply<unknown>>, options: 
     features.notice = describe(reply.error);
     if (reply.error.cli?.code === DIGEST_MISMATCH) {
       await reload();
+      // The new version replaces the one on screen, so the next click on Approve binds what the reader now sees.
+      features.open.shown = features.open.view ?? features.open.shown;
       features.notice = { tone: 'bad', text: 'The document changed after you opened it, so the approval was refused. The new version is shown above; read it, then approve it.', code: DIGEST_MISMATCH };
     }
   }
