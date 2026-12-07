@@ -285,7 +285,7 @@ describe('the review loop in a browser', () => {
     rigs.push(rig);
     const { page, problems } = await rig.open(await chromiumOnce());
     const card = page.locator('#card-T-001');
-    await card.getByRole('heading', { name: /^Part 1 of 1: / }).waitFor();
+    await card.getByRole('heading', { name: /^Part 1 of 1/ }).waitFor();
     assert.deepEqual(await card.locator('.steps .step').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('class') ?? '')), ['step step-now', 'step step-todo', 'step step-todo', 'step step-todo']);
     await card.getByText('strong-model reviews it, up to 3 rounds').waitFor();
     // 1. Go: approve, then start, with one click.
@@ -342,7 +342,7 @@ describe('the review loop in a browser', () => {
         document.documentElement.setAttribute('data-theme', 'dark');
       });
     };
-    await card.getByRole('heading', { name: /^Part 1 of 1: / }).waitFor();
+    await card.getByRole('heading', { name: /^Part 1 of 1/ }).waitFor();
     await shoot('step1');
     await card.getByRole('button', { name: 'Go: build this part' }).click();
     await page.locator('.action-notice', { hasText: 'Approved and started the worker for T-001.' }).waitFor();

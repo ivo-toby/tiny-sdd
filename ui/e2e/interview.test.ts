@@ -230,6 +230,9 @@ describe('the interview in a browser', () => {
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('listitem');
     assert.deepEqual(await crumbs.allInnerTexts(), ['alpha', 'features', ID, 'brief']);
     assert.equal(await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'features' }).getAttribute('href'), '/p/alpha/features');
+    // A box is read at once, so both buttons must be on the page first: the pill and the buttons are drawn from the same read, but not always in the same frame.
+    await doc.getByRole('button', { name: 'Approve brief, go to design' }).waitFor();
+    await doc.getByRole('button', { name: 'Ask for another review round' }).waitFor();
     const approve = await doc.getByRole('button', { name: 'Approve brief, go to design' }).boundingBox();
     const round = await doc.getByRole('button', { name: 'Ask for another review round' }).boundingBox();
     assert.ok(approve !== null && round !== null);
