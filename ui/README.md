@@ -300,12 +300,19 @@ by keyboard and fits a phone.
   - **Settings** (`/p/ID/settings`): the daemon defaults and this project's
     overrides, with a switch between **all projects** and the project. Models:
     provider, model and thinking of the controller and the reviewer, chosen from
-    Pi's list (names only), and the project's worker, read only (changing it needs
-    the `tinysdd` CLI). Review loop: whether it starts after every worker run,
+    Pi's list (names only). Review loop: whether it starts after every worker run,
     the threshold as P0 to P4 buttons, most rounds, the operator name and
     **Accept without me**. In a project, a field left empty follows the default,
     shown as "follows default: X"; clearing an override sends `null` and the
-    project follows the default again. The daemon scope also has host, port,
+    project follows the default again. In a project, a **Workers** card lists the
+    project's workers and edits them through the `tinysdd worker set|remove|default`
+    commands (see [Worker routes](#worker-routes)): provider and model from Pi's list (typed when the list cannot
+    be read), the profile the CLI would use for the chosen model and whether it is
+    measured, proposed or absent, **Save** (sends only what changed), **Make default**,
+    **Remove** (asks twice), and a form to add a worker. A refusal of the CLI shows
+    next to its field, or on the row when it names none; unsaved text in a row
+    survives redraws and re-reads. With a CLI that lacks those commands the rows are
+    read only, under one sentence that says what to upgrade. The daemon scope also has host, port,
     the folders that may hold projects and the names of the environment variables
     passed to the controller and the reviewer, each marked **restart to apply**
     (a notice stays up while a saved value is not yet in use). **Save** sends only
@@ -1043,11 +1050,47 @@ conversation or review of that project uses it. A project that is not
 registered gives `404 PROJECT_NOT_FOUND`. The errors are the `SETTINGS_*` codes
 above for `controller`, `reviewer` and `review`.
 
-**The worker is not changeable from here.** It lives in the project's
-`.tinysdd/config.json`, which only the `tinysdd` CLI may write. `tinysdd init
---worker NAME --provider ID --model ID [--profile ID|PATH]` is the only CLI
-command that sets a worker, and it refuses a project that already has a config,
-so there is no CLI call to change an existing project's worker model.
+## Worker routes
+
+The worker lives in the project's `.tinysdd/config.json`, which only the `tinysdd`
+CLI writes. The daemon never touches it: each change is `tinysdd worker set`,
+`worker remove` or `worker default` (#264), run through the one CLI client, and
+whatever the CLI refuses is refused. Every route needs a session, and the changing
+ones also the Host and Origin checks and a JSON body of at most 64 KiB. A CLI
+refusal is `422 TINYSDD_ERROR` with the CLI's own `cli: { code, message }`.
+
+| Route | Does |
+| --- | --- |
+| `GET /api/projects/:id/workers` | `WorkersData`: `support` (`ok`, `message`, `missing`), `defaultWorker` and `workers[]` with `name`, `type`, `provider`, `model`, `profile` (`id`, `status`, `state` measured or proposed; null without one), `isDefault`, `source` (`config.json` or `config.local.json`) and `launches` (the starting, running or stopping launches of that worker). Reads `config show`, one `config show --worker` per worker with a profile, and the snapshot's launches. |
+| `GET /api/projects/:id/workers/profiles?model=ID` | What `worker set` would find for that model, from `tinysdd models --route`: `candidates[]` (`id`, `status`, `state`, `pass1`) and the CLI's `warnings`. One candidate is used, several need a choice, none leaves the worker without a profile. |
+| `PUT /api/projects/:id/workers/:name` | `{ provider?, model?, profile? }`, at least one, each one word: `tinysdd worker set --worker NAME ...`. Creates the worker (the CLI wants provider and model then) or changes the given fields. Answers `{ change, workers }`: `change` has `created`, `changed`, `profile` (`selectedBy`, `id`, `status`, `state` measured, proposed or absent, `previous`) and the CLI's `warnings`. |
+| `POST /api/projects/:id/workers/:name/remove` | `tinysdd worker remove`. Answers `{ worker, workers }`. |
+| `POST /api/projects/:id/default-worker` | `{ "worker": NAME }`: `tinysdd worker default`. Answers `{ worker, workers }`. |
+
+The daemon checks only the shape of what it sends on (a worker name of lowercase
+letters, digits, `-` and `_`; one-word values that cannot be taken for a flag:
+`400 INVALID_BODY`, `400 INVALID_QUERY`). The CLI's refusals reach the page as
+printed: `PROFILE_MATCH_AMBIGUOUS`, `PROFILE_ROUTE_MISMATCH` (shown at the profile
+field), `WORKER_LAUNCH_RUNNING` (a launch of that worker runs: stop it with
+`worker stop` or wait), `WORKER_IS_DEFAULT`, `WORKER_IN_USE` (open tasks name the
+worker), `WORKER_REFERENCED` (`workerTiers` or a phase gate names it),
+`WORKER_LOCAL_OVERRIDE` (`config.local.json` defines it), `WORKER_NOT_FOUND`,
+`INVALID_ARGUMENT`, `INVALID_TASK_ID` (shown on the row or at the name).
+
+**An older CLI.** The routes ask `tinysdd worker --help` once and keep the answer
+(a refusal is asked again after 30 seconds, so an upgrade is noticed without a
+restart), the way the feature routes ask `change --help`. When it lacks `set`,
+`remove` or `default`, `GET .../workers` still answers with the workers (read from
+`config show`) and `support.ok` false with one sentence that names the binary and
+says what to upgrade, and the three changing routes answer
+`409 TINYSDD_WORKER_UNSUPPORTED` without running any command. The page then shows
+the rows read only.
+
+**What a change means for tasks.** An approval binds the name of the worker a task
+asks for, not the worker's provider, model or profile, so a change leaves every
+approval current. A change takes effect at the next worker start, and the page
+says so in its confirmation; a launch that is already running is why the CLI
+refuses. See the quickstart for runs and qualifications that already exist.
 
 ## Reaching it over a VPN
 
@@ -1186,7 +1229,8 @@ the change at once.
 | `GET /api/projects/:id/conversations/:cid/stream?after=N` | yes | Server-sent events `conversation` (a numbered frame), `resync` (read the conversation again) and `closed`; replays what follows `after` or `Last-Event-ID`, or the running turn without either. |
 | `GET/POST /api/projects/:id/features...` | yes | The document loop: the Features list, one feature, the Document view, runs, rounds, findings, comment threads, approve, skip design, register. See [The document loop](#the-document-loop-brief-design-slices). |
 | `GET /api/settings`, `PUT /api/settings` | yes | The daemon settings and how each applies; change `controller`, `reviewer`, `review`, `projectRoots`, `host`, `port`. See [Settings routes](#settings-routes). |
-| `GET /api/projects/:id/settings`, `PUT` | yes | One project's overrides of `controller`, `reviewer` and `review`, the effective values and the read-only workers. |
+| `GET /api/projects/:id/settings`, `PUT` | yes | One project's overrides of `controller`, `reviewer` and `review`, the effective values and the workers (name, provider, model; the Workers card uses the worker routes below). |
+| `GET /api/projects/:id/workers`, `GET .../workers/profiles?model=ID`, `PUT .../workers/:name`, `POST .../workers/:name/remove`, `POST .../default-worker` | yes | The project's workers and what changes them, through `tinysdd worker set`, `remove` and `default`. See [Worker routes](#worker-routes). |
 
 The daemon keeps each project's snapshot current by watching the project's
 `.tinysdd/` files (150 ms after a change, plus a full read every 30 seconds)

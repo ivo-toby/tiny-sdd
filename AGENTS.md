@@ -79,7 +79,9 @@ holds for the root.
   start`, `worker stop`, `task apply`, `task review` and `feature accept`, each
   only on a request from a logged-in operator, with no automatic follow-up) and
   #250 (`task verify`: the Verify button, and the review loop after a clean
-  review; it records a result and never a verdict).
+  review; it records a result and never a verdict) and #264 (`worker set`,
+  `worker remove` and `worker default` from the project settings, each only on a
+  request from a logged-in operator).
 - **Version:** `ui/package.json` carries the same version as the root; the release
   step keeps them equal.
 

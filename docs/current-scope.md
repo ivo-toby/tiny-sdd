@@ -77,7 +77,7 @@ anything the CLI refuses. It shows registered projects, what waits for the
 operator, task status, and the events of a running worker, and it shows the CLI
 command for each task action. It runs that command only when a logged-in
 operator presses the button and confirms: `task approve`, `worker start`,
-`worker stop`, `task verify`, `task apply`, `task review` and `feature accept`, with the
+`worker stop`, `task verify`, `task apply`, `task review`, `feature accept` and, from the project settings, `worker set`, `worker remove` and `worker default`, with the
 operator's own name and reason or review notes file, and with no automatic
 follow-up (approving starts no worker). It also starts a project: from the page
 you can register a folder, create it with `git init`, and run `tinysdd init` in
