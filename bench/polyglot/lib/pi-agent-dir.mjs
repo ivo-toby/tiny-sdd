@@ -19,7 +19,11 @@ export function piModelsConfig(model, { baseUrl = process.env.POLYGLOT_GATEWAY_U
         api: 'openai-completions',
         baseUrl,
         apiKey: `$${GATEWAY_KEY_ENV}`,
-        models: [{ id: model.route, contextWindow: model.contextWindow, maxTokens: model.maxTokens, input: ['text'], reasoning: true }],
+        models: [{
+          id: model.route, contextWindow: model.contextWindow, maxTokens: model.maxTokens, input: ['text'], reasoning: true,
+          // Lets a variant send a level TinySDD profiles cannot name, such as Qwen4's xhigh.
+          ...(model.thinkingLevelMap ? { thinkingLevelMap: model.thinkingLevelMap } : {}),
+        }],
       },
     },
   };

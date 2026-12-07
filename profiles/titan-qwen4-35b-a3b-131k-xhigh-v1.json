@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "titan-qwen4-35b-a3b-131k-xhigh-v1",
+  "instructions": "",
+  "runtime": {
+    "thinking": "high",
+    "reasoning": true
+  },
+  "status": "baseline",
+  "model": {
+    "route": "titan/llamacpp/qwen4-35b-a3b-131k",
+    "contextWindow": 128000,
+    "parallel": 1,
+    "note": "Settings variant of qwen4: Pi sends reasoning_effort xhigh (thinkingLevelMap high->xhigh), because TinySDD profiles cannot name xhigh. The profile alone reproduces high, not xhigh."
+  },
+  "limits": {
+    "timeoutMs": 600000
+  },
+  "responseBudget": {
+    "maxTokens": 32768
+  },
+  "benchmarks": [
+    {
+      "suite": "aider-polyglot@7e0611e",
+      "harness": "tinysdd bench/polyglot",
+      "date": "2026-12-07",
+      "variant": "baseline",
+      "split": "all",
+      "run": "qwen4xh",
+      "settings": {
+        "route": "titan/llamacpp/qwen4-35b-a3b-131k",
+        "contextWindow": 128000,
+        "maxTokens": 32768,
+        "thinking": "high",
+        "timeoutMs": 600000,
+        "parallel": 1
+      },
+      "exercises": 207,
+      "validExercises": 207,
+      "repeats": 1,
+      "pass1": 0.807,
+      "pass2": 0.932,
+      "minutesPerTask": 3.2,
+      "perLanguage": {
+        "cpp": {
+          "n": 26,
+          "pass1": 0.808,
+          "pass2": 0.923
+        },
+        "go": {
+          "n": 36,
+          "pass1": 0.75,
+          "pass2": 0.917
+        },
+        "java": {
+          "n": 39,
+          "pass1": 0.897,
+          "pass2": 0.974
+        },
+        "javascript": {
+          "n": 48,
+          "pass1": 0.958,
+          "pass2": 1
+        },
+        "python": {
+          "n": 34,
+          "pass1": 0.794,
+          "pass2": 0.941
+        },
+        "rust": {
+          "n": 24,
+          "pass1": 0.458,
+          "pass2": 0.75
+        }
+      }
+    }
+  ]
+}

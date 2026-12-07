@@ -16,6 +16,7 @@
     {"key":"inkling2sq20","route":"titan/strata/inkling-2-mini-sq20-128k","provider":"litellm","contextWindow":128000,"maxTokens":32768,"thinking":"medium","parallel":1,"host":"titan"},
     {"key":"qwen4","route":"titan/llamacpp/qwen4-35b-a3b-131k","provider":"litellm","contextWindow":128000,"maxTokens":32768,"thinking":"high","parallel":1,"host":"titan","note":"Qwen4-35B-A3B on llama.cpp. Thinking high: its chat template has no medium (only low, high, xhigh). LiteLLM also has -262k and -2x131k routes."},
     {"key":"caveling","route":"titan/llamacpp/caveling-128k","provider":"litellm","contextWindow":128000,"maxTokens":32768,"thinking":"medium","parallel":1,"host":"titan","note":"Caveling-2-Mini NVFP4 on llama.cpp (DSpark draft). Thinking medium, same as inkling2sq20. LiteLLM also has -262k and -2x128k routes."},
+    {"key":"qwen4xh","route":"titan/llamacpp/qwen4-35b-a3b-131k","provider":"litellm","contextWindow":128000,"maxTokens":32768,"thinking":"high","thinkingLevelMap":{"high":"xhigh"},"parallel":1,"host":"titan","note":"Settings variant of qwen4: Pi sends reasoning_effort xhigh (thinkingLevelMap high->xhigh), because TinySDD profiles cannot name xhigh. The profile alone reproduces high, not xhigh."},
     {"key":"qwen38nextflash","route":"randal-mi50/llamacpp/Qwen3.6-35B-A3B-UD-Q5_K_XL.gguf","provider":"litellm","contextWindow":128000,"maxTokens":16384,"thinking":"medium","parallel":1,"host":"randal","note":"Route name says Qwen3.6 but serves Qwen3.8-Next-Flash (LiteLLM name is wrong)."}
   ]
 }
