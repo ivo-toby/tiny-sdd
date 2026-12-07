@@ -26,6 +26,8 @@ export interface ReviewConfig {
   readonly enabled?: boolean | undefined;
   readonly threshold?: Severity | undefined;
   readonly maxRounds?: number | undefined;
+  /** The most questions an interview asks before it ends by itself (#259). Not used by the review loop. */
+  readonly maxQuestions?: number | undefined;
   readonly autoAccept?: boolean | undefined;
   /** Who the loop acts for: recorded as `--by` in the form `tiny-sdd-ui review loop, delegated by <operator>`. */
   readonly operator?: string | undefined;
@@ -33,8 +35,10 @@ export interface ReviewConfig {
 
 export const DEFAULT_THRESHOLD: Severity = 'P2';
 export const DEFAULT_MAX_ROUNDS = 3;
+export const DEFAULT_MAX_QUESTIONS = 8;
 export const DEFAULT_REVIEW_TIMEOUT_MINUTES = 30;
 const MAX_ROUNDS = 10;
+const MAX_QUESTIONS = 30;
 const MAX_TIMEOUT_MINUTES = 240;
 const MAX_VALUE = 200;
 const MAX_OPERATOR = 60;
@@ -42,7 +46,7 @@ const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'ma
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const REVIEWER_KEYS = ['provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'];
 const REVIEWER_OVERRIDE_KEYS = ['provider', 'model', 'thinking'];
-const REVIEW_KEYS = ['enabled', 'threshold', 'maxRounds', 'autoAccept', 'operator'];
+const REVIEW_KEYS = ['enabled', 'threshold', 'maxRounds', 'maxQuestions', 'autoAccept', 'operator'];
 
 type Field<T> = (value: unknown) => T | undefined;
 
@@ -69,6 +73,7 @@ const EXPECTED: Readonly<Record<string, string>> = {
   enabled: 'true or false',
   threshold: SEVERITIES.join(', '),
   maxRounds: `a whole number from 1 to ${String(MAX_ROUNDS)}`,
+  maxQuestions: `a whole number from 1 to ${String(MAX_QUESTIONS)}`,
   autoAccept: 'true or false',
   operator: `a non-empty label of at most ${String(MAX_OPERATOR)} characters without control characters that does not start with "-"`,
 };
@@ -148,6 +153,7 @@ export function parseReviewConfig(value: unknown): ReviewConfig | undefined | Er
     enabled: fields.get('enabled', flag),
     threshold: fields.get('threshold', threshold),
     maxRounds: fields.get('maxRounds', whole(MAX_ROUNDS)),
+    maxQuestions: fields.get('maxQuestions', whole(MAX_QUESTIONS)),
     autoAccept: fields.get('autoAccept', flag),
     operator: fields.get('operator', operator),
   };
@@ -159,6 +165,7 @@ export interface EffectiveReview {
   readonly enabled: boolean;
   readonly threshold: Severity;
   readonly maxRounds: number;
+  readonly maxQuestions: number;
   readonly autoAccept: boolean;
   readonly operator: string | undefined;
 }
@@ -169,6 +176,7 @@ export function resolveReview(config: ReviewConfig, override: ReviewConfig): Eff
     enabled: pickOr(false, override.enabled, config.enabled),
     threshold: pickOr(DEFAULT_THRESHOLD, override.threshold, config.threshold),
     maxRounds: pickOr(DEFAULT_MAX_ROUNDS, override.maxRounds, config.maxRounds),
+    maxQuestions: pickOr(DEFAULT_MAX_QUESTIONS, override.maxQuestions, config.maxQuestions),
     autoAccept: pickOr(false, override.autoAccept, config.autoAccept),
     operator: pick(override.operator, config.operator),
   };

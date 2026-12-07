@@ -77,6 +77,7 @@ function reviewCard(ctx: Context, errors: CardErrors): HTMLElement {
     boolField(ctx, 'review.enabled', 'Start after every worker run', null),
     thresholdField(ctx),
     el('div', { class: ROW_CLASS }, textField(ctx, 'review.maxRounds', { label: 'Most rounds', type: 'number' }), textField(ctx, 'review.operator', { label: 'Operator name on verdicts' })),
+    textField(ctx, 'review.maxQuestions', { label: 'Most interview questions', type: 'number', hint: 'The interview that turns an idea into a brief ends by itself after this many questions. Default 8, at most 30.' }),
     boolField(ctx, 'review.autoAccept', 'Accept without me', accept),
   );
 }

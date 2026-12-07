@@ -6,6 +6,7 @@ import { writeProjectOverrides, type OverridePatch } from '../projects/overrides
 import type { ProjectRef } from '../projects/validate.js';
 import { fail, isRecord, ok, type ErrorCode, type Result } from '../result.js';
 import {
+  DEFAULT_MAX_QUESTIONS,
   DEFAULT_MAX_ROUNDS,
   DEFAULT_REVIEW_TIMEOUT_MINUTES,
   DEFAULT_THRESHOLD,
@@ -40,7 +41,7 @@ const RESTART_KEYS = ['host', 'port', 'projectRoots', 'controller.idleMinutes', 
 const LIVE_KEYS = [
   ...['piBin', 'provider', 'model', 'thinking', 'skillPath', 'envPassthrough'].map((key) => `controller.${key}`),
   ...['provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'].map((key) => `reviewer.${key}`),
-  ...['enabled', 'threshold', 'maxRounds', 'autoAccept', 'operator'].map((key) => `review.${key}`),
+  ...['enabled', 'threshold', 'maxRounds', 'maxQuestions', 'autoAccept', 'operator'].map((key) => `review.${key}`),
   ...['provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'].map((key) => `documentReviewer.${key}`),
 ];
 const APPLY: Readonly<Record<string, SettingApply>> = Object.fromEntries([
@@ -64,7 +65,7 @@ function globalView(config: Config, started: Readonly<Record<string, string>>): 
       controller: { piBin: DEFAULT_PI_BIN, idleMinutes: DEFAULT_IDLE_MINUTES, maxProcesses: DEFAULT_MAX_PROCESSES },
       reviewer: { piBin: DEFAULT_PI_BIN, timeoutMinutes: DEFAULT_REVIEW_TIMEOUT_MINUTES },
       documentReviewer: { piBin: DEFAULT_PI_BIN, timeoutMinutes: DEFAULT_REVIEW_TIMEOUT_MINUTES },
-      review: { enabled: false, threshold: DEFAULT_THRESHOLD, maxRounds: DEFAULT_MAX_ROUNDS, autoAccept: false },
+      review: { enabled: false, threshold: DEFAULT_THRESHOLD, maxRounds: DEFAULT_MAX_ROUNDS, maxQuestions: DEFAULT_MAX_QUESTIONS, autoAccept: false },
     },
     apply: APPLY,
     restartPending: RESTART_KEYS.filter((key) => now[key] !== started[key]),

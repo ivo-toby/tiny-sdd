@@ -31,6 +31,8 @@ export interface ReviewSettings {
   readonly enabled?: boolean | undefined;
   readonly threshold?: 'P0' | 'P1' | 'P2' | 'P3' | 'P4' | undefined;
   readonly maxRounds?: number | undefined;
+  /** The most questions an interview asks (#259). */
+  readonly maxQuestions?: number | undefined;
   readonly autoAccept?: boolean | undefined;
   readonly operator?: string | undefined;
 }
@@ -60,7 +62,7 @@ export interface SettingsData {
     readonly controller: { readonly piBin: string; readonly idleMinutes: number; readonly maxProcesses: number };
     readonly reviewer: { readonly piBin: string; readonly timeoutMinutes: number };
     readonly documentReviewer: { readonly piBin: string; readonly timeoutMinutes: number };
-    readonly review: { readonly enabled: boolean; readonly threshold: string; readonly maxRounds: number; readonly autoAccept: boolean };
+    readonly review: { readonly enabled: boolean; readonly threshold: string; readonly maxRounds: number; readonly maxQuestions: number; readonly autoAccept: boolean };
   };
   /** Per setting, `section.key` or the top-level key: whether a saved value applies live or needs a restart. */
   readonly apply: Readonly<Record<string, SettingApply>>;

@@ -36,6 +36,7 @@ export const FIELDS: readonly FieldDef[] = [
   { id: 'review.enabled', section: 'review', key: 'enabled', kind: 'bool', label: 'Review loop after every worker run', project: true },
   { id: 'review.threshold', section: 'review', key: 'threshold', kind: 'enum', label: 'Review threshold', project: true },
   { id: 'review.maxRounds', section: 'review', key: 'maxRounds', kind: 'number', label: 'Most review rounds', project: true },
+  { id: 'review.maxQuestions', section: 'review', key: 'maxQuestions', kind: 'number', label: 'Most interview questions', project: true },
   { id: 'review.operator', section: 'review', key: 'operator', kind: 'text', label: 'Operator name', project: true },
   { id: 'review.autoAccept', section: 'review', key: 'autoAccept', kind: 'bool', label: 'Accept without me', project: true },
   { id: 'host', section: 'daemon', key: 'host', kind: 'text', label: 'Host', project: false },

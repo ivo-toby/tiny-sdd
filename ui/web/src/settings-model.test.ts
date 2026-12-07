@@ -15,7 +15,7 @@ function global(extra: Partial<SettingsData> = {}): SettingsData {
     reviewer: {},
     review: { threshold: 'P1' },
     documentReviewer: {},
-    defaults: { controller: { piBin: 'pi', idleMinutes: 15, maxProcesses: 4 }, reviewer: { piBin: 'pi', timeoutMinutes: 30 }, documentReviewer: { piBin: 'pi', timeoutMinutes: 30 }, review: { enabled: false, threshold: 'P2', maxRounds: 3, autoAccept: false } },
+    defaults: { controller: { piBin: 'pi', idleMinutes: 15, maxProcesses: 4 }, reviewer: { piBin: 'pi', timeoutMinutes: 30 }, documentReviewer: { piBin: 'pi', timeoutMinutes: 30 }, review: { enabled: false, threshold: 'P2', maxRounds: 3, maxQuestions: 8, autoAccept: false } },
     apply: APPLY,
     restartPending: [],
     ...extra,
