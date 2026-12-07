@@ -18,6 +18,8 @@ export interface StubControl {
   /** For `locked`: how many calls answer LOCKED before the replay starts. */
   readonly lockedTimes: number;
   readonly errorCode: string;
+  /** Commands (`worker start`, ...) that answer an error envelope with this code while the others replay; for a failure between two steps. */
+  readonly failing: Readonly<Record<string, string>>;
   /** Wait this long before answering, to make calls overlap. */
   readonly delayMs: number;
   /** Commands (`worker events`) answered by running this script (the real CLI) with the same arguments. */
@@ -84,7 +86,8 @@ const respond = () => {
 if (control.mode === 'hang') {
   writeFileSync(join(here, 'hang.pid'), String(process.pid));
   setInterval(() => {}, 1000);
-} else if (control.mode === 'error') send(errorEnvelope(control.errorCode), 1);
+} else if ((control.failing ?? {})[key]) send(errorEnvelope(control.failing[key]), 1);
+else if (control.mode === 'error') send(errorEnvelope(control.errorCode), 1);
 else if (control.mode === 'invalid-json') send('this is { not json');
 else if (control.mode === 'not-envelope') send('{"hello":"world"}');
 else if (control.mode === 'exit-nonzero') { process.stderr.write('boom happened\n'); process.exitCode = 3; }
@@ -114,7 +117,7 @@ export function createStub(directory: string = makeTempDir()): Stub {
   const path = join(directory, 'tinysdd.mjs');
   writeFileSync(path, STUB_SOURCE);
   chmodSync(path, EXECUTABLE_MODE);
-  const base: StubControl = { mode: 'replay', replay: DEFAULT_REPLAY, lockedTimes: 0, errorCode: 'STUB_ERROR', delayMs: 0, passthrough: {} };
+  const base: StubControl = { mode: 'replay', replay: DEFAULT_REPLAY, lockedTimes: 0, errorCode: 'STUB_ERROR', failing: {}, delayMs: 0, passthrough: {} };
   const write = (control: StubControl): void => {
     writeFileSync(join(directory, 'control.json'), JSON.stringify({ ...control, fixtures: FIXTURES }));
   };
@@ -125,7 +128,7 @@ export function createStub(directory: string = makeTempDir()): Stub {
     path,
     directory,
     set(control) {
-      current = { ...current, ...control, replay: { ...current.replay, ...control.replay }, passthrough: { ...current.passthrough, ...control.passthrough } };
+      current = { ...current, ...control, replay: { ...current.replay, ...control.replay }, passthrough: { ...current.passthrough, ...control.passthrough }, failing: control.failing === undefined ? current.failing : control.failing };
       write(current);
     },
     calls() {

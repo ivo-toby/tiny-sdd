@@ -4,6 +4,9 @@ import {
   type AcceptFeatureRequest,
   type ApplyRequest,
   type ApproveRequest,
+  type GoRequest,
+  type OkRequest,
+  type SendBackRequest,
   type ReviewRequest,
   type ReviewVerdict,
   type StartRequest,
@@ -18,6 +21,7 @@ const MAX_ID = 200;
 const MAX_LABEL = 100;
 const MAX_REASON = 2000;
 const MAX_PATH = 500;
+const MAX_REMARK = 4000;
 const BAD_TASK = 'The task id is not valid.';
 const LAUNCH_ID = /^launch-[a-f0-9-]{36}$/u;
 
@@ -75,19 +79,96 @@ export function parseApprove(params: Params, raw: unknown): Result<ApproveReques
   return ok({ taskId, by, reason });
 }
 
+function optionalIdentifier(value: unknown): Result<string | undefined> {
+  if (value === undefined) {
+    return ok(undefined);
+  }
+  const found = typeof value === 'string' ? identifier(value) : undefined;
+  return found === undefined ? invalid('The worker name is not valid.') : ok(found);
+}
+
+function optionalRunId(value: unknown): Result<string | undefined> {
+  if (value === undefined) {
+    return ok(undefined);
+  }
+  const found = typeof value === 'string' ? boundedText(value, MAX_ID) : undefined;
+  return found !== undefined && isRunId(found) ? ok(found) : invalid('"runId" must be a run id like worker-2026-01-01T00-00-00-000Z-0a1b2c3d.');
+}
+
 export function parseStart(params: Params, raw: unknown): Result<StartRequest> {
-  const body = objectOf(raw, ['worker'], true);
+  const body = objectOf(raw, ['worker', 'baseRun'], true);
   const taskId = identifier(params['taskId']);
   if (!body.ok) {
     return body;
   }
-  const given = body.value['worker'];
-  const named = typeof given === 'string' ? given : undefined;
-  const worker = identifier(named);
-  if (taskId === undefined || (given !== undefined && worker === undefined)) {
-    return invalid('The task id or the worker name is not valid.');
+  const worker = optionalIdentifier(body.value['worker']);
+  const baseRun = optionalRunId(body.value['baseRun']);
+  if (taskId === undefined || !worker.ok || !baseRun.ok) {
+    return invalid('The task id, the worker name or the base run is not valid.');
   }
-  return ok(worker === undefined ? { taskId } : { taskId, worker });
+  return ok({ taskId, ...(worker.value === undefined ? {} : { worker: worker.value }), ...(baseRun.value === undefined ? {} : { baseRun: baseRun.value }) });
+}
+
+export function parseGo(params: Params, raw: unknown): Result<GoRequest> {
+  const body = objectOf(raw, ['by', 'reason', 'worker']);
+  const taskId = identifier(params['taskId']);
+  if (!body.ok) {
+    return body;
+  }
+  const by = boundedText(body.value['by'], MAX_LABEL);
+  const reason = boundedText(body.value['reason'], MAX_REASON);
+  const worker = optionalIdentifier(body.value['worker']);
+  if (taskId === undefined) {
+    return invalid(BAD_TASK);
+  }
+  if (by === undefined || reason === undefined) {
+    return invalid(by === undefined ? NEEDS.by : NEEDS.reason);
+  }
+  return worker.ok ? ok({ taskId, by, reason, ...(worker.value === undefined ? {} : { worker: worker.value }) }) : worker;
+}
+
+export function parseOk(params: Params, raw: unknown): Result<OkRequest> {
+  const body = objectOf(raw, ['by', 'runId', 'evidence']);
+  const taskId = identifier(params['taskId']);
+  if (!body.ok) {
+    return body;
+  }
+  const by = boundedText(body.value['by'], MAX_LABEL);
+  const runId = optionalRunId(body.value['runId']);
+  const given = body.value['evidence'];
+  const evidence = given === undefined ? undefined : boundedText(given, MAX_PATH);
+  if (taskId === undefined) {
+    return invalid(BAD_TASK);
+  }
+  if (by === undefined) {
+    return invalid(NEEDS.by);
+  }
+  if (!runId.ok || (given !== undefined && evidence === undefined)) {
+    return runId.ok ? invalid(NEEDS.evidence) : runId;
+  }
+  return ok({ taskId, by, ...(runId.value === undefined ? {} : { runId: runId.value }), ...(evidence === undefined ? {} : { evidence }) });
+}
+
+export function parseSendBack(params: Params, raw: unknown): Result<SendBackRequest> {
+  const body = objectOf(raw, ['by', 'remark', 'runId', 'worker']);
+  const taskId = identifier(params['taskId']);
+  if (!body.ok) {
+    return body;
+  }
+  const by = boundedText(body.value['by'], MAX_LABEL);
+  const remark = boundedText(body.value['remark'], MAX_REMARK);
+  const runId = optionalRunId(body.value['runId']);
+  const worker = optionalIdentifier(body.value['worker']);
+  if (taskId === undefined) {
+    return invalid(BAD_TASK);
+  }
+  if (by === undefined || remark === undefined) {
+    return invalid(by === undefined ? NEEDS.by : `Send "remark": what the worker should change, at most ${String(MAX_REMARK)} characters.`);
+  }
+  if (!runId.ok || runId.value === undefined || !worker.ok) {
+    return invalid('Send "runId": the run that is sent back, and a valid worker name if you name one.');
+  }
+  return ok({ taskId, by, remark, runId: runId.value, ...(worker.value === undefined ? {} : { worker: worker.value }) });
 }
 
 export function parseStop(params: Params, raw: unknown): Result<StopRequest> {

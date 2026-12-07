@@ -27,6 +27,31 @@ export interface StopRequest {
   readonly launchId: string;
 }
 
+/** `go`: approve the task (unless it is approved and current) and start its worker. */
+export interface GoRequest {
+  readonly taskId: string;
+  readonly by: string;
+  readonly reason: string;
+  readonly worker?: string;
+}
+
+/** `ok`: apply the run (unless it is applied) and record the accepted verdict; without `evidence` the newest review report is the evidence. */
+export interface OkRequest {
+  readonly taskId: string;
+  readonly by: string;
+  readonly runId?: string;
+  readonly evidence?: string;
+}
+
+/** `send-back`: write the remark as a file under docs/reviews/<task>/, record a revision verdict with it as evidence, and start the worker on the run. */
+export interface SendBackRequest {
+  readonly taskId: string;
+  readonly by: string;
+  readonly remark: string;
+  readonly runId: string;
+  readonly worker?: string;
+}
+
 export interface ApplyRequest {
   readonly taskId: string;
   readonly runId: string;

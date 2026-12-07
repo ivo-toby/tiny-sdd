@@ -186,7 +186,7 @@ export interface FeatureAcceptance {
 }
 
 /** The state-changing actions of the page; each is one `tinysdd` command. */
-export type ActionName = 'approve' | 'start' | 'stop' | 'apply' | 'verify' | 'review' | 'accept-feature';
+export type ActionName = 'approve' | 'start' | 'stop' | 'apply' | 'verify' | 'review' | 'accept-feature' | 'go' | 'ok' | 'send-back';
 
 /** The answer of an action route: what ran, never what the CLI printed beyond its warnings. */
 export interface ActionData {
@@ -196,6 +196,8 @@ export interface ActionData {
   readonly launchId: string | null;
   /** The CLI's own warnings, for example about the worker's qualification. */
   readonly warnings: readonly string[];
+  /** For `go`, `ok` and `send-back`: the CLI steps this request ran, in order; a step that was already done is not in the list. */
+  readonly steps?: readonly ActionName[];
 }
 
 export interface ErrorBody {
