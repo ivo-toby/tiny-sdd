@@ -76,6 +76,7 @@ class App {
       auth: this.auth,
       hub: options.hub,
       binaryPath: options.tinysdd.path,
+      binaryVersion: options.tinysdd.version,
       dataDir: options.dataDir,
       projectRoots: options.projectRoots,
       ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),

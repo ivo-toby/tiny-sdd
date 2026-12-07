@@ -34,6 +34,7 @@ const DEFAULT_REPLAY: Readonly<Record<string, string>> = {
   'phase status': 'phase-status.json',
   'usage report': 'usage-report.json',
   'feature report': 'feature-report.json',
+  worker: 'handmade-worker-help-new.json',
   'worker status': 'handmade-worker-status-finished.json',
   'config show': 'config-show.json',
   models: 'handmade-models.json',

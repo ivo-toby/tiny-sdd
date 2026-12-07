@@ -112,3 +112,95 @@ export interface ProjectSettingsData {
   /** Read only: the workers of the project's TinySDD config. */
   readonly workers: readonly ProjectWorkerSettings[];
 }
+
+// The workers of one project (#264): `GET /api/projects/:id/workers` and the routes that change them.
+// Every value is what the tinysdd CLI printed; the daemon never writes `.tinysdd`.
+
+/** `measured`: the profile has a baseline run. `proposed`: it exists but nothing measured it. `absent`: the worker has none. */
+export type ProfileState = 'measured' | 'proposed' | 'absent';
+
+/** The profile a worker runs with. */
+export interface WorkerProfile {
+  readonly id: string;
+  /** The profile's own status as the CLI reports it: `proposed`, `baseline`, `tested-improved` or `tested-inconclusive`; null when it has none. */
+  readonly status: string | null;
+  readonly state: Exclude<ProfileState, 'absent'>;
+}
+
+export interface WorkerLaunch {
+  readonly id: string;
+  readonly task: string;
+}
+
+export interface WorkerEntry {
+  readonly name: string;
+  readonly type: string;
+  readonly provider: string;
+  readonly model: string;
+  /** Null when the worker has none: it runs without model settings. */
+  readonly profile: WorkerProfile | null;
+  readonly isDefault: boolean;
+  /** `config.local.json` wins over `config.json`; such a worker cannot be changed from here. */
+  readonly source: 'config.json' | 'config.local.json';
+  /** Launches of this worker that are starting, running or stopping now: while one exists the CLI refuses a change or removal. */
+  readonly launches: readonly WorkerLaunch[];
+}
+
+export interface WorkerSupport {
+  /** False when the tinysdd CLI lacks `worker set`, `worker remove` or `worker default`: the page then shows the workers read only. */
+  readonly ok: boolean;
+  /** The one sentence that says what to upgrade; null when ok. */
+  readonly message: string | null;
+  readonly missing: readonly string[];
+}
+
+export interface WorkersData {
+  readonly support: WorkerSupport;
+  readonly defaultWorker: string | null;
+  readonly workers: readonly WorkerEntry[];
+}
+
+/** A profile measured on the route of a model: what `tinysdd models --route` lists. */
+export interface ProfileChoice {
+  readonly id: string;
+  readonly status: string | null;
+  readonly state: Exclude<ProfileState, 'absent'>;
+  /** The newest whole-suite pass@1, when the profile has one. */
+  readonly pass1: number | null;
+}
+
+/** `GET /api/projects/:id/workers/profiles?model=ID`: what `worker set` would find for the model. One candidate is used, several need a choice, none leaves the worker without a profile. */
+export interface ProfileOptionsData {
+  readonly model: string;
+  readonly candidates: readonly ProfileChoice[];
+  /** The CLI's own warnings, for example that no registry is installed. */
+  readonly warnings: readonly string[];
+}
+
+/** What `worker set` did, as it printed it. */
+export interface WorkerChange {
+  readonly worker: string;
+  readonly created: boolean;
+  readonly changed: boolean;
+  readonly profile: {
+    readonly selectedBy: string;
+    readonly id: string | null;
+    readonly status: string | null;
+    readonly state: ProfileState;
+    /** The profile the worker had before, when it differs from the new one. */
+    readonly previous: string | null;
+  };
+  readonly warnings: readonly string[];
+}
+
+/** The answer of `PUT /api/projects/:id/workers/:name`. */
+export interface WorkerSetData {
+  readonly change: WorkerChange;
+  readonly workers: WorkersData;
+}
+
+/** The answer of `POST /api/projects/:id/workers/:name/remove` and `POST /api/projects/:id/default-worker`. */
+export interface WorkerEditData {
+  readonly worker: string;
+  readonly workers: WorkersData;
+}

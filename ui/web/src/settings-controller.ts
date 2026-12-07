@@ -3,6 +3,7 @@ import type { Failure } from './api.js';
 import * as settingsApi from './settings-api.js';
 import { settings } from './settings-store.js';
 import { shellProjectId, type Route } from './routes.js';
+import { loadWorkers } from './workers-controller.js';
 import type { Scope } from './settings-model.js';
 import { notify } from './store.js';
 
@@ -17,7 +18,13 @@ export interface SettingsHooks {
 
 let hooks: SettingsHooks | undefined;
 
-function lost(error: Failure): boolean {
+/** Reads the open project again, so the status line shows a changed worker at once. */
+export function refreshOpenProject(): void {
+  hooks?.refreshProject();
+}
+
+/** True (after showing the login view) when the session is gone. */
+export function sessionLost(error: Failure): boolean {
   if (error.code === UNAUTHENTICATED) {
     hooks?.authLost();
     return true;
@@ -39,7 +46,7 @@ async function loadGlobal(): Promise<void> {
     settings.global = reply.data;
     settings.globalError = null;
     settings.globalVersion += 1;
-  } else if (!lost(reply.error)) {
+  } else if (!sessionLost(reply.error)) {
     settings.globalError = reply.error;
   }
   notify();
@@ -54,7 +61,7 @@ async function loadProject(projectId: string): Promise<void> {
     settings.project = reply.data;
     settings.projectError = null;
     settings.projectVersion += 1;
-  } else if (!lost(reply.error)) {
+  } else if (!sessionLost(reply.error)) {
     settings.project = null;
     settings.projectError = reply.error;
   }
@@ -70,7 +77,7 @@ async function loadModels(): Promise<void> {
   settings.pi = reply.ok ? reply.data : null;
   settings.piReady = true;
   if (!reply.ok) {
-    lost(reply.error);
+    sessionLost(reply.error);
   }
   settings.globalVersion += 1;
   settings.projectVersion += 1;
@@ -101,6 +108,7 @@ export function syncSettings(route: Route, given: SettingsHooks): void {
     if (!settings.dirty.project) {
       void loadProject(projectId);
     }
+    void loadWorkers(projectId);
   }
 }
 
@@ -111,7 +119,7 @@ export async function saveSettings(scope: Scope, body: object): Promise<Saved> {
   if (scope === 'global') {
     const reply = await settingsApi.putSettings(body);
     if (!reply.ok) {
-      return lost(reply.error) ? { ok: false, error: reply.error } : reply;
+      return sessionLost(reply.error) ? { ok: false, error: reply.error } : reply;
     }
     settings.global = reply.data;
     settings.globalError = null;
@@ -123,7 +131,7 @@ export async function saveSettings(scope: Scope, body: object): Promise<Saved> {
     }
     const reply = await settingsApi.putProjectSettings(projectId, body);
     if (!reply.ok) {
-      return lost(reply.error) ? { ok: false, error: reply.error } : reply;
+      return sessionLost(reply.error) ? { ok: false, error: reply.error } : reply;
     }
     settings.project = reply.data;
     settings.projectError = null;

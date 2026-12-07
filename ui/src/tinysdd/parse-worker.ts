@@ -1,0 +1,124 @@
+import { fail, isRecord, ok, type Result } from '../result.js';
+import type { ProfileChoice, ProfileState, WorkerChange, WorkerProfile } from '../api/settings-contract.js';
+import { createReader, finish, type Json } from './reader.js';
+
+/** The profile statuses of the CLI that mean a baseline run exists. Anything else, a missing status included, is never called measured. */
+const MEASURED = ['baseline', 'tested-improved', 'tested-inconclusive'];
+
+export function stateOfStatus(status: string | null): Exclude<ProfileState, 'absent'> {
+  return status !== null && MEASURED.includes(status) ? 'measured' : 'proposed';
+}
+
+/** A worker of `config show`, with the profile reference as written in the config. */
+export interface ConfiguredWorker {
+  readonly name: string;
+  readonly type: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly profileRef: string | null;
+  readonly source: 'config.json' | 'config.local.json';
+}
+
+export interface WorkerConfig {
+  readonly defaultWorker: string | null;
+  readonly workers: readonly ConfiguredWorker[];
+}
+
+function sourceOf(provenance: unknown, name: string): ConfiguredWorker['source'] {
+  const entry = isRecord(provenance) ? provenance[name] : undefined;
+  return isRecord(entry) && entry['source'] === 'config.local.json' ? 'config.local.json' : 'config.json';
+}
+
+function workerOf(reader: ReturnType<typeof createReader>, name: string, value: unknown, provenance: unknown): ConfiguredWorker {
+  const path = `data.config.workers.${name}`;
+  const source = reader.object(value, path);
+  return {
+    name,
+    type: reader.str(source, path, 'type'),
+    provider: reader.str(source, path, 'provider'),
+    model: reader.str(source, path, 'model'),
+    profileRef: reader.optStr(source, path, 'profile'),
+    source: sourceOf(provenance, name),
+  };
+}
+
+/** `config show`: every worker with its type, provider, model and profile reference, and the default worker. */
+export function parseWorkerConfig(data: unknown): Result<WorkerConfig> {
+  const reader = createReader();
+  const root = reader.object(data, 'data');
+  const config = reader.object(root['config'], 'data.config');
+  const workers = reader.object(config['workers'], 'data.config.workers');
+  const provenance = isRecord(root['provenance']) ? root['provenance']['workers'] : undefined;
+  return finish(reader, {
+    defaultWorker: reader.optStr(config, 'data.config', 'defaultWorker'),
+    workers: Object.entries(workers).map(([name, worker]) => workerOf(reader, name, worker, provenance)),
+  });
+}
+
+/** `config show --worker NAME`: the profile the worker resolves to, with its status; null for a worker without one. */
+export function parseSelectedProfile(data: unknown): Result<WorkerProfile | null> {
+  const profile = isRecord(data) ? data['profile'] : undefined;
+  if (!isRecord(profile)) {
+    return ok(null);
+  }
+  const id = profile['id'];
+  if (typeof id !== 'string' || id === '') {
+    return fail('TINYSDD_INVALID_OUTPUT', 'Unexpected tinysdd output: data.profile.id must be a string');
+  }
+  const status = typeof profile['status'] === 'string' ? profile['status'] : null;
+  return ok({ id, status, state: stateOfStatus(status) });
+}
+
+function choiceOf(raw: unknown): ProfileChoice | undefined {
+  if (!isRecord(raw) || raw['conflict'] === true || typeof raw['id'] !== 'string') {
+    return undefined;
+  }
+  const status = typeof raw['status'] === 'string' ? raw['status'] : null;
+  const headline = raw['headline'];
+  const pass1 = isRecord(headline) && typeof headline['pass1'] === 'number' ? headline['pass1'] : null;
+  return { id: raw['id'], status, state: stateOfStatus(status), pass1 };
+}
+
+/** `models --route=ID`: the profiles measured on exactly that route that can be selected without error. */
+export function parseRouteProfiles(data: unknown): Result<{ readonly candidates: readonly ProfileChoice[]; readonly warnings: readonly string[] }> {
+  const profiles = isRecord(data) ? data['profiles'] : undefined;
+  if (!Array.isArray(profiles)) {
+    return fail('TINYSDD_INVALID_OUTPUT', 'Unexpected tinysdd output: data.profiles must be an array');
+  }
+  const warnings = isRecord(data) && Array.isArray(data['warnings']) ? data['warnings'].filter((item): item is string => typeof item === 'string') : [];
+  const candidates = profiles.map(choiceOf).filter((choice): choice is ProfileChoice => choice !== undefined);
+  return ok({ candidates, warnings });
+}
+
+const PROFILE_PATH = 'data.profile';
+
+function profileOf(reader: ReturnType<typeof createReader>, value: unknown): WorkerChange['profile'] {
+  const source: Json = reader.object(value, PROFILE_PATH);
+  const status = reader.optStr(source, PROFILE_PATH, 'status');
+  const id = reader.optStr(source, PROFILE_PATH, 'id');
+  const measured = reader.optBool(source, PROFILE_PATH, 'measured') === true;
+  const known = measured ? 'baseline' : status;
+  const state: ProfileState = id === null ? 'absent' : stateOfStatus(known);
+  return { selectedBy: reader.str(source, PROFILE_PATH, 'selectedBy'), id, status, state, previous: reader.optStr(source, PROFILE_PATH, 'previous') };
+}
+
+/** `worker set`: what it did to the worker. */
+export function parseWorkerChange(data: unknown): Result<WorkerChange> {
+  const reader = createReader();
+  const source = reader.object(data, 'data');
+  return finish(reader, {
+    worker: reader.str(source, 'data', 'worker'),
+    created: reader.bool(source, 'data', 'created'),
+    changed: reader.bool(source, 'data', 'changed'),
+    profile: profileOf(reader, source['profile']),
+    warnings: reader.optStrList(source, 'data', 'warnings') ?? [],
+  });
+}
+
+/** `worker remove` and `worker default`: the worker they acted on. */
+export function parseWorkerAck(data: unknown): Result<string> {
+  const reader = createReader();
+  const source = reader.object(data, 'data');
+  const worker = reader.str(source, 'data', 'worker');
+  return finish(reader, worker);
+}

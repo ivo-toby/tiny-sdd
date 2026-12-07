@@ -14,6 +14,7 @@ import { fileRoutes } from './file-routes.js';
 import { createHandler, initHandler, inspectHandler, optionsHandler, piModelsHandler, registerHandler } from './setup-routes.js';
 import type { SettingsService } from '../settings/service.js';
 import { settingsRoutes } from './settings-routes.js';
+import { workerRoutes } from './worker-routes.js';
 import type { ReviewEngine } from '../review/engine.js';
 import { reviewRoutes } from './review-routes.js';
 import type { FeatureEngine } from '../features/engine.js';
@@ -26,6 +27,8 @@ export interface ApiServices {
   readonly heartbeatMs?: number;
   /** The tinysdd binary the run routes call. */
   readonly binaryPath: string;
+  /** Its version, for the sentence that says what to upgrade when it lacks a command. */
+  readonly binaryVersion?: string;
   /** The registry's folder; the setup routes register projects there. */
   readonly dataDir: string;
   /** The folders the setup routes may create, initialise or register projects in. */
@@ -75,5 +78,6 @@ export function createRoutes(services: ApiServices): Route[] {
     ...reviewRoutes(hub, services.review, services.heartbeatMs),
     ...featureRoutes(hub, services.features, services.heartbeatMs),
     ...(services.settings === undefined ? [] : settingsRoutes(hub, services.settings)),
+    ...workerRoutes(hub, client, { path: services.binaryPath, version: services.binaryVersion ?? 'unknown' }),
   ];
 }

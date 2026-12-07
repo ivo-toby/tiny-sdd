@@ -7,6 +7,7 @@ import { settings } from '../settings-store.js';
 import type { State } from '../store.js';
 import { projectName } from './breadcrumb.js';
 import { createScopeForm, type ScopeForm } from './settings-form.js';
+import { createWorkersPanel, type WorkersPanel } from './settings-workers.js';
 
 export interface SettingsView {
   readonly root: HTMLElement;
@@ -45,6 +46,8 @@ class SettingsPanel implements SettingsView {
   private readonly notice = el('p', { class: 'settings-notice', role: 'status' });
   private readonly problems = new Region(el('div', { class: 'settings-problems' }));
   private readonly slots: Record<Scope, HTMLElement> = { global: el('div', { class: 'settings-slot' }), project: el('div', { class: 'settings-slot' }) };
+  private readonly workerSlot = el('div', { class: 'worker-slot' });
+  private workers: WorkersPanel | undefined;
   private scope: Scope;
   private drawnLabel: string | undefined;
 
@@ -53,7 +56,7 @@ class SettingsPanel implements SettingsView {
     const head = el('div', { class: 'view-head settings-head' }, el('h1', { class: 'view-title' }, 'Settings'), el('span', { class: 'settings-spacer' }), mode === 'global' ? null : this.switchBox);
     const back = mode === 'global' ? el('p', {}, el('a', { href: '/' }, 'Back to the project list')) : null;
     const kind = mode === 'global' ? 'page-section settings-page view' : 'view settings-view';
-    this.root = el(mode === 'global' ? 'section' : 'div', { class: kind }, head, this.intro, this.notice, this.problems.root, this.slots.global, this.slots.project, back);
+    this.root = el(mode === 'global' ? 'section' : 'div', { class: kind }, head, this.intro, this.notice, this.problems.root, this.workerSlot, this.slots.global, this.slots.project, back);
   }
 
   update(state: State): void {
@@ -67,6 +70,7 @@ class SettingsPanel implements SettingsView {
     }
     this.syncGlobal();
     this.syncProject();
+    this.syncWorkers();
     this.show();
     this.drawNotices();
   }
@@ -141,6 +145,17 @@ class SettingsPanel implements SettingsView {
     }
   }
 
+  private syncWorkers(): void {
+    if (this.mode !== 'project' || !settings.piReady) {
+      return;
+    }
+    if (this.workers === undefined) {
+      this.workers = createWorkersPanel(settings.pi);
+      this.workerSlot.replaceChildren(this.workers.root);
+    }
+    this.workers.update();
+  }
+
   private drawSwitch(projectLabel: string): void {
     if (projectLabel === this.drawnLabel) {
       return;
@@ -162,6 +177,7 @@ class SettingsPanel implements SettingsView {
   private show(): void {
     this.slots.global.hidden = this.scope !== 'global';
     this.slots.project.hidden = this.mode !== 'project' || this.scope !== 'project';
+    this.workerSlot.hidden = this.mode !== 'project' || this.scope !== 'project';
     this.intro.replaceChildren(INTRO[this.scope]);
     for (const button of this.switchBox.children) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-scope') === this.scope));

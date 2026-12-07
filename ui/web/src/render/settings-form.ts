@@ -1,6 +1,5 @@
 // The form of one settings scope. It owns its inputs: what the operator typed lives in them, so a redraw of the page
 // around the form never loses it. The view builds a new form only when saved data changed or the operator discards.
-import type { ProjectSettingsData } from '../../../src/api/settings-contract.js';
 import { el } from '../dom.js';
 import { buildPatch, errorTarget, isDirty, type Draft, type Scope, type Section } from '../settings-model.js';
 import { ERROR_CLASS, HINT_CLASS, domId, type Context, type FormInput } from './settings-fields.js';
@@ -44,24 +43,15 @@ function card(spec: CardSpec, errors: CardErrors, ...body: (Node | null)[]): HTM
   return el('section', { class: CARD_CLASS, 'aria-labelledby': titleId }, head, problem, ...body.filter((node) => node !== null));
 }
 
-function workersNode(project: ProjectSettingsData | null): Node {
-  const workers = project?.workers ?? [];
-  const none = project?.available === false ? 'The project cannot be read now, so its worker is not shown.' : 'No worker is configured in this project.';
-  const list = workers.length === 0 ? el('p', { class: 'muted' }, none) : el('ul', { class: 'worker-list mono' }, ...workers.map((worker) => el('li', {}, `${worker.name} · ${worker.provider} · ${worker.model}`)));
-  const note = 'The worker belongs to the project’s TinySDD setup. Changing it needs the tinysdd CLI, not this page.';
-  return el('div', { class: 'sfield' }, el('span', { class: 'sfield-label' }, 'Worker, writes the code'), list, el('p', { class: HINT_CLASS }, note));
-}
-
 function agentGroup(ctx: Context, section: ModelSection, text: { readonly title: string; readonly about: string }): Node {
   return el('fieldset', { class: 'settings-group' }, el('legend', {}, text.title), el('p', { class: HINT_CLASS }, text.about), el('div', { class: ROW_CLASS }, ...modelPair(ctx, section), thinkingField(ctx, section)));
 }
 
 function modelsCard(ctx: Context, errors: CardErrors): HTMLElement {
-  const { scope, project } = ctx.input;
+  const { scope } = ctx.input;
   return card(
     { scope, id: 'models', title: 'MODELS', sections: ['controller', 'reviewer', 'documentReviewer'] },
     errors,
-    scope === 'project' ? workersNode(project) : null,
     agentGroup(ctx, 'controller', { title: 'Controller', about: 'The agent you talk to on the Conversations page.' }),
     agentGroup(ctx, 'reviewer', { title: 'Reviewer', about: 'Reviews every finished worker run.' }),
     agentGroup(ctx, 'documentReviewer', { title: 'Reviewer for specs and plans', about: 'Reviews briefs, designs and slice plans. It must not be the model that writes them (the controller).' }),
