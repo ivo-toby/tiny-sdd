@@ -21,18 +21,22 @@ TinySDD measures small models on the [Aider polyglot benchmark](docs/polyglot-be
 
 ![pass@1 and pass@2 per model on the Aider polyglot benchmark](docs/assets/polyglot-scores.svg)
 
-| Model (host) | pass@1 | pass@2 | min/task |
-| --- | ---: | ---: | ---: |
-| qwen38nextflash (randal) | 86.5% | 97.1% | 2.0 |
-| muselim (Titan, 20 min timeout) | 84.5% | 93.7% | 7.9 |
-| inkling2sq20 (Titan, Pi 1.5.2) | 82.6% | 95.2% | 2.4 |
-| qwen4xh (Titan, reasoning effort xhigh, Pi 1.5.2) | 80.7% | 93.2% | 3.2 |
-| caveling (Titan, Pi 1.5.2) | 79.2% | 96.1% | 1.4 |
-| gemma26lim (Titan, 32k tokens, 20 min) | 78.3% | 94.2% | 9.0 |
-| qwen4 (Titan, thinking high, Pi 1.5.2) | 71.5% | 88.4% | 1.3 |
-| qwen38pi (Titan) | 70.0% | 86.5% | 1.6 |
-| qwen36mt32 (Titan, 32k tokens) | 66.7% | 87.0% | 2.7 |
-| north (Titan) | 52.7% | 74.9% | 9.3 |
+![Minutes per task per model](docs/assets/polyglot-time.svg)
+
+![pass@1 against minutes per task: top left is fast and good](docs/assets/polyglot-tradeoff.svg)
+
+| Model | Quant | Hardware, backend | Bench key: settings | pass@1 | pass@2 | min/task |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| Qwen3.8-Next-Flash | unknown | randal (MI50), llama.cpp | `qwen38nextflash` | 86.5% | 97.1% | 2.0 |
+| Muse Glimmer | Q4_K_M | Titan RTX, llama.cpp | `muselim`: 20 min timeout | 84.5% | 93.7% | 7.9 |
+| Inkling 2 Mini | SQ20 | Titan RTX, Strata | `inkling2sq20`: Pi 1.5.2 | 82.6% | 95.2% | 2.4 |
+| Qwen4-35B-A3B | unknown | Titan RTX, llama.cpp | `qwen4xh`: reasoning effort xhigh, Pi 1.5.2 | 80.7% | 93.2% | 3.2 |
+| Caveling-2-Mini | NVFP4 | Titan RTX, llama.cpp with DSpark draft | `caveling`: Pi 1.5.2 | 79.2% | 96.1% | 1.4 |
+| Gemma 4 26B-A4B | Q4_K_M | Titan RTX, llama.cpp | `gemma26lim`: 32k output tokens, 20 min timeout | 78.3% | 94.2% | 9.0 |
+| Qwen4-35B-A3B | unknown | Titan RTX, llama.cpp | `qwen4`: thinking high, Pi 1.5.2 | 71.5% | 88.4% | 1.3 |
+| Qwen3.8-Pi | Q4_K_M | Titan RTX, llama.cpp | `qwen38pi` | 70.0% | 86.5% | 1.6 |
+| Qwen3.6-35B-A3B | Q3_K_M | Titan RTX, llama.cpp | `qwen36mt32`: 32k output tokens | 66.7% | 87.0% | 2.7 |
+| North Mini Code | Q4_K_M | Titan RTX, llama.cpp | `north` | 52.7% | 74.9% | 9.3 |
 
 What the measurements show:
 - Generic instruction candidates did not help. Seven candidates on five models were confirmed on held-out exercises, and none was kept.
