@@ -32,6 +32,10 @@ describe('typicalRunTime', () => {
     assert.equal(typicalRunTime(view(), null), null);
   });
 
+  it('takes no run that lasted more than a day for a basis', () => {
+    assert.equal(typicalRunTime(view({ launches: [ran('coder', 4320, '2026-12-01T10:00:00.000Z')] }), 'coder'), null);
+  });
+
   it('takes the median of the newest completed runs of the worker', () => {
     const launches = [ran('coder', 2, '2026-12-01T10:00:00.000Z'), ran('coder', 10, '2026-12-01T11:00:00.000Z'), ran('coder', 4, '2026-12-01T12:00:00.000Z')];
     assert.deepEqual(typicalRunTime(view({ launches }), 'coder'), { runs: 3, medianMs: 4 * 60_000 });

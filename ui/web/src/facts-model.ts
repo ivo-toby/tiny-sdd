@@ -20,6 +20,9 @@ const MS_PER_MINUTE = 60_000;
 const MINUTES_PER_HOUR = 60;
 const MINUTES_ONLY_BELOW = 90;
 const TYPICAL_RUNS = 5;
+/** A run that took longer than this is not a basis for "about how long it takes": it was left standing, or its times are wrong. */
+const HOURS_PER_DAY = 24;
+const LONGEST_BASIS_MS = HOURS_PER_DAY * MINUTES_PER_HOUR * MS_PER_MINUTE;
 
 /** `under a minute`, `2 min`, `1 h 20 min`: a duration rounded the way a person says it. */
 export function roughDuration(milliseconds: number): string {
@@ -63,7 +66,7 @@ export function typicalRunTime(view: ProjectView, worker: string | null): RunTim
     .toSorted((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
     .slice(0, TYPICAL_RUNS)
     .map((launch) => Date.parse(launch.finishedAt ?? '') - Date.parse(launch.startedAt))
-    .filter((span) => Number.isFinite(span) && span > 0)
+    .filter((span) => Number.isFinite(span) && span > 0 && span <= LONGEST_BASIS_MS)
     .toSorted((a, b) => a - b);
   const middle = Math.floor(took.length / 2);
   const median = took.length % 2 === 1 ? took[middle] : ((took[middle - 1] ?? 0) + (took[middle] ?? 0)) / 2;

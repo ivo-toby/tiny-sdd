@@ -125,6 +125,7 @@ async function startRig(marker: string, maxRounds: number, options: { autoAccept
   const project = harness.projectPath('alpha');
   mkdirSync(join(project, 'briefs'), { recursive: true });
   writeFileSync(join(project, 'briefs', 'T-001.md'), '# Task T-001: add numbers\n\nadd() sums its arguments.\n');
+  touchTasks(project, 50);
   const driver = join(folder, 'drive-cli.mjs');
   writeFileSync(driver, DRIVE_CLI);
   writeFileSync(join(folder, 'drive.json'), JSON.stringify({ state: stateFile, project, pid: process.pid, done: join(FIXTURES, 'handmade-action-done.json'), start: join(FIXTURES, 'handmade-worker-start.json'), verify: options.verify ?? 'pass' }));
