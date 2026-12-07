@@ -30,9 +30,10 @@ mkdirSync(fileURLToPath(new URL('../dist/review/', import.meta.url)), { recursiv
 copyFileSync(fileURLToPath(new URL('../src/review/reviewer-prompt.md', import.meta.url)), fileURLToPath(new URL('../dist/review/reviewer-prompt.md', import.meta.url)));
 copyFileSync(fileURLToPath(new URL('../src/api/settings-contract.d.ts', import.meta.url)), fileURLToPath(new URL('../dist/api/settings-contract.d.ts', import.meta.url)));
 copyFileSync(fileURLToPath(new URL('../src/api/feature-contract.d.ts', import.meta.url)), fileURLToPath(new URL('../dist/api/feature-contract.d.ts', import.meta.url)));
+copyFileSync(fileURLToPath(new URL('../src/api/interview-contract.d.ts', import.meta.url)), fileURLToPath(new URL('../dist/api/interview-contract.d.ts', import.meta.url)));
 
 // The document loop's prompts ship next to the compiled feature code.
 mkdirSync(fileURLToPath(new URL('../dist/features/', import.meta.url)), { recursive: true });
-for (const name of ['writer-prompt.md', 'doc-reviewer-prompt.md']) {
+for (const name of ['writer-prompt.md', 'doc-reviewer-prompt.md', 'interview-prompt.md']) {
   copyFileSync(fileURLToPath(new URL(`../src/features/${name}`, import.meta.url)), fileURLToPath(new URL(`../dist/features/${name}`, import.meta.url)));
 }

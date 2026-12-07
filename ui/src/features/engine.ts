@@ -7,6 +7,8 @@ import { DOC_NAMES } from '../tinysdd/change-types.js';
 import { blank, type Core, type ListCache, type Prepared } from './core.js';
 import type { FeatureDeps } from './ports.js';
 import { prepareFeature } from './prepare.js';
+import { driveInterview } from './interview-step.js';
+import { deleteInterview, interviewKey, loadInterviews, saveInterview, type StoredInterview } from './interview-store.js';
 import { reviewingStep } from './review-step.js';
 import { writingStep } from './writer-step.js';
 import { answerThread } from './threads.js';
@@ -23,6 +25,8 @@ export class FeatureEngine implements Core {
   private readonly runs = new Map<string, ReviewRun>();
   private readonly working = new Map<string, Promise<void>>();
   private readonly lists = new Map<string, ListCache>();
+  private readonly interviewMap = new Map<string, StoredInterview>();
+  private readonly interviewRuns = new Map<string, ReviewRun>();
   private readonly pump: ProjectPump;
 
   constructor(readonly deps: FeatureDeps) {
@@ -36,7 +40,7 @@ export class FeatureEngine implements Core {
   /** Stops following and aborts every process that works; what was stored stays, and the next start resumes it. */
   async close(): Promise<void> {
     this.pump.shutdown();
-    await Promise.all([...this.runs.values()].map((run) => run.stop()));
+    await Promise.all([...this.runs.values(), ...this.interviewRuns.values()].map((run) => run.stop()));
     await this.settled();
   }
 
@@ -139,6 +143,43 @@ export class FeatureEngine implements Core {
     return this.lists.get(projectId);
   }
 
+  interview(projectId: string, id: string): StoredInterview | undefined {
+    this.load(projectId);
+    return this.interviewMap.get(interviewKey(projectId, id));
+  }
+
+  interviews(projectId: string): readonly StoredInterview[] {
+    this.load(projectId);
+    return [...this.interviewMap.values()].filter((interview) => interview.projectId === projectId);
+  }
+
+  putInterview(next: StoredInterview): StoredInterview {
+    const stamped = { ...next, updatedAt: this.deps.now().toISOString() };
+    this.interviewMap.set(interviewKey(next.projectId, next.id), stamped);
+    const saved = saveInterview(this.deps.dataDir, stamped);
+    if (!saved.ok) {
+      this.deps.announce(`document loop: ${saved.error.message}`);
+    }
+    return stamped;
+  }
+
+  dropInterview(projectId: string, id: string): Result<void> {
+    this.interviewMap.delete(interviewKey(projectId, id));
+    return deleteInterview(this.deps.dataDir, projectId, id);
+  }
+
+  setInterviewRun(projectId: string, id: string, run: ReviewRun | undefined): void {
+    if (run === undefined) {
+      this.interviewRuns.delete(interviewKey(projectId, id));
+    } else {
+      this.interviewRuns.set(interviewKey(projectId, id), run);
+    }
+  }
+
+  interviewRun(projectId: string, id: string): ReviewRun | undefined {
+    return this.interviewRuns.get(interviewKey(projectId, id));
+  }
+
   private announceKey(key: string): void {
     const [projectId = ''] = key.split('\u0000');
     this.deps.projects.get(projectId)?.announce('features');
@@ -164,6 +205,7 @@ export class FeatureEngine implements Core {
       return;
     }
     this.loaded.add(projectId);
+    this.loadInterviewsOf(projectId);
     const stored = loadFeatures(this.deps.dataDir, projectId);
     if (!stored.ok) {
       this.deps.announce(`document loop: ${stored.error.message}`);
@@ -174,6 +216,20 @@ export class FeatureEngine implements Core {
     }
     for (const feature of stored.value.features) {
       this.features.set(featureKey(projectId, feature.featureId), feature);
+    }
+  }
+
+  private loadInterviewsOf(projectId: string): void {
+    const stored = loadInterviews(this.deps.dataDir, projectId);
+    if (!stored.ok) {
+      this.deps.announce(`document loop: ${stored.error.message}`);
+      return;
+    }
+    for (const name of stored.value.skipped) {
+      this.deps.announce(`document loop: interview ${name} could not be read and was left in place`);
+    }
+    for (const interview of stored.value.interviews) {
+      this.interviewMap.set(interviewKey(projectId, interview.id), interview);
     }
   }
 
@@ -195,6 +251,9 @@ export class FeatureEngine implements Core {
     }
     for (const feature of [...this.features.values()].filter((item) => item.projectId === projectId)) {
       this.resume(project, feature);
+    }
+    for (const interview of this.interviews(projectId).filter((item) => item.phase === 'turn' || item.phase === 'finishing')) {
+      this.spawn(`${interviewKey(projectId, interview.id)}\u0000interview`, projectId, () => driveInterview(this, project, interview.id));
     }
   }
 

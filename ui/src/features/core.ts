@@ -5,6 +5,7 @@ import type { ChangeListEntry, ChangeStatus } from '../tinysdd/change-types.js';
 import type { ThreadHost } from './threads.js';
 import { unsupported, type SupportState } from './support.js';
 import type { FeatureHost } from './step-kit.js';
+import type { StoredInterview } from './interview-store.js';
 import { emptyFeature, type StoredFeature } from './store.js';
 
 const FEATURE_ID = /^[a-z0-9][a-z0-9_-]*$/u;
@@ -41,6 +42,15 @@ export interface Core extends FeatureHost, ThreadHost {
   runOf(key: string, doc: 'brief' | 'design' | 'slices'): ReviewRun | undefined;
   /** The last `change list` the loop read for the project. */
   listOf(projectId: string): ListCache | undefined;
+  /** The stored interviews (#259): an interview has no feature yet, so it lives beside the features. */
+  interview(projectId: string, id: string): StoredInterview | undefined;
+  interviews(projectId: string): readonly StoredInterview[];
+  /** Replaces the interview, stamps it and saves it. */
+  putInterview(next: StoredInterview): StoredInterview;
+  /** Forgets the interview and removes its files. */
+  dropInterview(projectId: string, id: string): Result<void>;
+  setInterviewRun(projectId: string, id: string, run: ReviewRun | undefined): void;
+  interviewRun(projectId: string, id: string): ReviewRun | undefined;
 }
 
 export function noProject(): Result<never> {

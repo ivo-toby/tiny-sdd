@@ -1,4 +1,5 @@
 import { fail, ok, type Result } from '../result.js';
+import type { FeatureFromFileBody, InterviewAnswerBody } from './interview-contract.js';
 import { objectOf } from './action-body.js';
 
 const MAX_SHORT = 100;
@@ -129,4 +130,54 @@ export function parseReply(raw: unknown): Result<string> {
   }
   const reply = text(body.value['text'], MAX_TEXT);
   return reply === undefined ? need('Send "text": your reply, at most 8000 characters.') : ok(reply);
+}
+
+const MAX_SENTENCE = 4000;
+const MAX_ANSWER = 4000;
+const MAX_QUESTION_NUMBER = 1000;
+
+export function parseSentence(raw: unknown): Result<{ readonly sentence: string }> {
+  const body = objectOf(raw, ['sentence']);
+  if (!body.ok) {
+    return body;
+  }
+  const sentence = text(body.value['sentence'], MAX_SENTENCE);
+  return sentence === undefined ? need(`Send "sentence": the idea in a sentence, at most ${String(MAX_SENTENCE)} characters.`) : ok({ sentence: sentence.trim() });
+}
+
+/** `question` and exactly one of `option` (an index), `text` and `delegate: true`. */
+export function parseInterviewAnswer(raw: unknown): Result<InterviewAnswerBody> {
+  const body = objectOf(raw, ['question', 'option', 'text', 'delegate']);
+  if (!body.ok) {
+    return body;
+  }
+  const { question } = body.value;
+  const given = ['option', 'text', 'delegate'].filter((key) => body.value[key] !== undefined);
+  if (typeof question !== 'number' || !Number.isInteger(question) || question < 1 || question > MAX_QUESTION_NUMBER || given.length !== 1) {
+    return need('Send "question" (its number) and exactly one of "option" (the index of a suggested answer), "text" and "delegate": true.');
+  }
+  const answer = interviewAnswerOf(body.value);
+  return answer.ok ? ok({ question, ...answer.value }) : answer;
+}
+
+function interviewAnswerOf(body: Record<string, unknown>): Result<Omit<InterviewAnswerBody, 'question'>> {
+  const { option, delegate } = body;
+  if (delegate !== undefined) {
+    return delegate === true ? ok({ delegate: true }) : need('"delegate" is true.');
+  }
+  if (option !== undefined) {
+    return typeof option === 'number' && Number.isInteger(option) && option >= 0 ? ok({ option }) : need('"option" is the index of a suggested answer.');
+  }
+  const answer = text(body['text'], MAX_ANSWER);
+  return answer === undefined ? need(`"text" is your answer, at most ${String(MAX_ANSWER)} characters.`) : ok({ text: answer });
+}
+
+export function parseFromFile(raw: unknown): Result<FeatureFromFileBody> {
+  const body = objectOf(raw, ['title', 'file']);
+  if (!body.ok) {
+    return body;
+  }
+  const title = text(body.value['title'], MAX_PATH);
+  const file = text(body.value['file'], MAX_PATH);
+  return title === undefined || file === undefined ? need('Send "title" (at most 500 characters) and "file" (the path of the brief in the project).') : ok({ title: title.trim(), file: file.trim() });
 }

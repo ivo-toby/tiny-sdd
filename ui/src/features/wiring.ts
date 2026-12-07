@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { createPiHarnessFactory } from '../conversations/pi-harness.js';
 import type { HarnessFactory } from '../conversations/harness.js';
 import type { ProjectHub } from '../projects/hub.js';
@@ -8,6 +9,7 @@ import type { FeatureClient, FeatureConfig, FeatureDeps } from './ports.js';
 import { createSupportProbe } from './support.js';
 
 const CLIENT_TIMEOUT_MS = 30_000;
+const INTERVIEW_PROMPT = fileURLToPath(new URL('./interview-prompt.md', import.meta.url));
 
 export interface FeatureWiring {
   readonly hub: ProjectHub;
@@ -17,6 +19,8 @@ export interface FeatureWiring {
   readonly config: FeatureConfig;
   readonly writerPromptFile: string;
   readonly reviewerPromptFile: string;
+  /** Default: the interview prompt next to this file. */
+  readonly interviewPromptFile?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly factory?: HarnessFactory;
   readonly client?: FeatureClient;
@@ -26,6 +30,10 @@ export interface FeatureWiring {
   readonly skipSkillCheck?: boolean;
   readonly home?: string;
   readonly retryMs?: number;
+}
+
+function interviewPrompt(wiring: FeatureWiring): string {
+  return wiring.interviewPromptFile ?? INTERVIEW_PROMPT;
 }
 
 export function createFeatureService(wiring: FeatureWiring): FeatureEngine {
@@ -38,6 +46,7 @@ export function createFeatureService(wiring: FeatureWiring): FeatureEngine {
     factory: wiring.factory ?? createPiHarnessFactory(),
     writerPromptFile: wiring.writerPromptFile,
     reviewerPromptFile: wiring.reviewerPromptFile,
+    interviewPromptFile: interviewPrompt(wiring),
     env: wiring.env ?? process.env,
     config: wiring.config,
     now: wiring.now ?? (() => new Date()),

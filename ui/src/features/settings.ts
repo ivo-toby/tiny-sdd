@@ -62,6 +62,7 @@ export function settingsView(resolved: ResolvedSettings): FeatureSettingsView {
     reviewer: resolved.reviewer.ok ? { provider: resolved.reviewer.value.provider, model: resolved.reviewer.value.model } : null,
     threshold: resolved.review.threshold,
     maxRounds: resolved.review.maxRounds,
+    maxQuestions: resolved.review.maxQuestions,
     problem: resolved.problem === null ? null : { code: resolved.problem.code, message: resolved.problem.message },
   };
 }

@@ -3,6 +3,7 @@
 // Every text in it that came from a model, from the operator or from a file is untrusted; the page sets it as text only.
 
 import type { ProjectSnapshotData } from './contract.js';
+import type { InterviewView } from './interview-contract.js';
 import type { ReviewClass, ReviewReason } from './review-contract.js';
 
 export type DocName = 'brief' | 'design' | 'slices';
@@ -49,6 +50,8 @@ export interface FeatureSettingsView {
   /** `review.threshold` and `review.maxRounds`: findings of class P0 to the threshold go back to the writer. */
   readonly threshold: ReviewClass;
   readonly maxRounds: number;
+  /** `review.maxQuestions`: the most questions an interview asks before it ends by itself. */
+  readonly maxQuestions: number;
   /** For example `DOCUMENT_REVIEWER_NOT_CONFIGURED`, `CONTROLLER_NOT_CONFIGURED`, `FEATURE_SAME_MODEL`; null when a run can start. */
   readonly problem: ReviewReason | null;
 }
@@ -111,6 +114,8 @@ export interface FeaturesData {
   readonly support: FeatureSupport;
   readonly settings: FeatureSettingsView;
   readonly features: readonly FeatureSummary[];
+  /** The interviews in progress (no feature yet), oldest first; one that made its feature is not listed (see `DocumentView.interview`). */
+  readonly interviews: readonly InterviewView[];
 }
 
 export interface FeatureFinding {
@@ -296,6 +301,8 @@ export interface DocumentView {
   readonly registration: FeatureRegistration;
   /** Entries of `openDecisions` in the slice files. */
   readonly openDecisions: number;
+  /** The interview that made this feature; set on the brief only, and only for a feature that came from an interview. */
+  readonly interview: InterviewView | null;
 }
 
 /** `GET /api/projects/:id/features/:feature`. */

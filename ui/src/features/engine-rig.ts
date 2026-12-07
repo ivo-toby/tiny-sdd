@@ -16,6 +16,7 @@ import { createSupportProbe } from './support.js';
 export const PROJECT = 'alpha';
 export const ID = 'broker-recut';
 export const WRITER_PROMPT = fileURLToPath(new URL('./writer-prompt.md', import.meta.url));
+export const INTERVIEW_PROMPT = fileURLToPath(new URL('./interview-prompt.md', import.meta.url));
 export const REVIEWER_PROMPT = fileURLToPath(new URL('./doc-reviewer-prompt.md', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('../../../examples/artifact-format/', import.meta.url));
 const FENCE = '```';
@@ -36,6 +37,8 @@ export interface Answer {
 export interface FeatureRigOptions {
   readonly documentReviewer?: ReviewerConfig | undefined;
   readonly controller?: { readonly provider: string; readonly model: string } | undefined;
+  /** No `controller` setting at all, as on a daemon that never configured one. */
+  readonly noController?: boolean;
   readonly review?: ReviewConfig;
   readonly client?: (real: FeatureClient) => FeatureClient;
   readonly git?: boolean;
@@ -99,10 +102,10 @@ function prepareRepo(root: string, fixture: string, withGit: boolean): string {
   return repo;
 }
 
-function configOf(rig: Pick<FeatureRigOptions, 'controller' | 'documentReviewer' | 'review'>, piBin: string, skillPath: string): FeatureConfig {
+function configOf(rig: Pick<FeatureRigOptions, 'controller' | 'documentReviewer' | 'review' | 'noController'>, piBin: string, skillPath: string): FeatureConfig {
   const controller = rig.controller ?? { provider: 'writer-provider', model: 'writer-model' };
   return {
-    controller: () => ({ piBin, ...controller, skillPath, envPassthrough: ['FAKE_PI_SCRIPT'] }),
+    controller: () => (rig.noController === true ? undefined : { piBin, ...controller, skillPath, envPassthrough: ['FAKE_PI_SCRIPT'] }),
     documentReviewer: rig.documentReviewer ?? { provider: 'reviewer-provider', model: 'reviewer-model', piBin, envPassthrough: ['FAKE_PI_SCRIPT'] },
     review: rig.review ?? {},
   };
@@ -151,6 +154,7 @@ export function makeFeatureRig(options: FeatureRigOptions = {}): FeatureRig {
     factory: createPiHarnessFactory({ graceMs: 300 }),
     writerPromptFile: WRITER_PROMPT,
     reviewerPromptFile: REVIEWER_PROMPT,
+    interviewPromptFile: INTERVIEW_PROMPT,
     env: { PATH: process.env['PATH'], HOME: root, FAKE_PI_SCRIPT: scriptFile },
     config: configOf(options, piBin, skillPath),
     now: makeClock(),
@@ -236,3 +240,16 @@ export function receivedMessages(rig: FeatureRig): string[] {
   const file = `${rig.scriptFile}.messages.jsonl`;
   return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter((line) => line !== '').map((line): string => String(JSON.parse(line))) : [];
 }
+
+/** The interviewer's question block, as the model ends its turn. */
+export function asks(question: string, options: readonly string[] = ['Yes', 'No'], estimate?: number): string {
+  const block = { tinysddInterview: 1, status: 'question', question, options, ...(estimate === undefined ? {} : { estimate }) };
+  return `Let me ask.\n\n${FENCE}json\n${JSON.stringify(block)}\n${FENCE}\n`;
+}
+
+/** The interviewer's final block: it knows enough. */
+export function finishes(extra: Record<string, unknown> = {}): string {
+  const block = { tinysddInterview: 1, status: 'done', title: 'Broker recut', id: ID, summary: 'Enough is known.', ...extra };
+  return `Enough.\n\n${FENCE}json\n${JSON.stringify(block)}\n${FENCE}\n`;
+}
+

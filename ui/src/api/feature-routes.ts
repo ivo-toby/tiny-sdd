@@ -4,11 +4,12 @@ import type { FeatureEngine } from '../features/engine.js';
 import { approve, createFeature, register, skipDesign } from '../features/action-ops.js';
 import { anotherRound, decideFinding, startRun, stopRun, type Target } from '../features/run-ops.js';
 import { documentView, featureDetail, listFeatures, parseDoc } from '../features/queries.js';
+import { answerInterview, createFromFile, discardInterview, enoughInterview, retryInterview, startInterview } from '../features/interview-ops.js';
 import { addComment, rejectProposal, replyThread, resolveThread, takeProposal, type ThreadTarget } from '../features/thread-ops.js';
 import type { DocName } from './feature-contract.js';
 import { type Result } from '../result.js';
 import { objectOf } from './action-body.js';
-import { parseApprove, parseComment, parseCreate, parseDecision, parseReply, parseRunBody, parseSkip } from './feature-body.js';
+import { parseApprove, parseComment, parseCreate, parseDecision, parseFromFile, parseInterviewAnswer, parseReply, parseRunBody, parseSentence, parseSkip } from './feature-body.js';
 import { availableProject } from './project-routes.js';
 import { HTTP_OK, sendData, sendFailure } from './respond.js';
 import { afterOf, frameText, follow } from './review-routes.js';
@@ -16,6 +17,7 @@ import type { Handler, Route } from './router.js';
 
 const BASE = '/api/projects/:id/features';
 const ONE = `${BASE}/:feature`;
+const INTERVIEWS = '/api/projects/:id/interviews';
 const DOC = `${ONE}/documents/:doc`;
 const DEFAULT_HEARTBEAT_MS = 20_000;
 const DIGITS = /^\d+$/u;
@@ -94,6 +96,20 @@ function threadActions(hub: ProjectHub, engine: FeatureEngine): Route[] {
   ];
 }
 
+function interviewActions(hub: ProjectHub, engine: FeatureEngine): Route[] {
+  const post = (pattern: string, action: Action): Route => ({ method: 'POST', pattern, access: 'session', handler: on(hub, engine, action) });
+  const interview = (scope: Scope): { readonly projectId: string; readonly interviewId: string } => ({ projectId: scope.projectId, interviewId: scope.params['interview'] ?? '' });
+  const empty = (body: unknown): Result<unknown> => objectOf(body, [], true);
+  return [
+    post(INTERVIEWS, (e, scope, body) => { const parsed = parseSentence(body); return parsed.ok ? startInterview(e, { projectId: scope.projectId, sentence: parsed.value.sentence }) : parsed; }),
+    post(`${INTERVIEWS}/:interview/answer`, (e, scope, body) => { const parsed = parseInterviewAnswer(body); return parsed.ok ? answerInterview(e, interview(scope), parsed.value) : parsed; }),
+    post(`${INTERVIEWS}/:interview/enough`, (e, scope, body) => { const parsed = empty(body); return parsed.ok ? enoughInterview(e, interview(scope)) : parsed; }),
+    post(`${INTERVIEWS}/:interview/retry`, (e, scope, body) => { const parsed = empty(body); return parsed.ok ? retryInterview(e, interview(scope)) : parsed; }),
+    post(`${INTERVIEWS}/:interview/discard`, (e, scope, body) => { const parsed = empty(body); return parsed.ok ? discardInterview(e, interview(scope)) : parsed; }),
+    post(`${BASE}/from-file`, (e, scope, body) => { const parsed = parseFromFile(body); return parsed.ok ? createFromFile(e, { projectId: scope.projectId, ...parsed.value }) : parsed; }),
+  ];
+}
+
 /** The document loop's routes (#257). All need a session; every POST also passes the Host and Origin checks of the server. */
 export function featureRoutes(hub: ProjectHub, engine: FeatureEngine, heartbeatMs: number = DEFAULT_HEARTBEAT_MS): Route[] {
   const get = (pattern: string, action: Action): Route => ({ method: 'GET', pattern, access: 'session', handler: on(hub, engine, action) });
@@ -106,6 +122,7 @@ export function featureRoutes(hub: ProjectHub, engine: FeatureEngine, heartbeatM
     { method: 'GET', pattern: `${DOC}/rounds/:n/stream`, access: 'session', handler: streamHandler(hub, engine, heartbeatMs) },
     post(`${ONE}/skip-design`, (e, scope, body) => { const parsed = parseSkip(body); return parsed.ok ? skipDesign(e, { projectId: scope.projectId, featureId: scope.featureId, ...parsed.value }) : parsed; }),
     post(`${ONE}/register`, (e, scope, body) => { const parsed = objectOf(body, [], true); return parsed.ok ? register(e, { projectId: scope.projectId, featureId: scope.featureId }) : parsed; }),
+    ...interviewActions(hub, engine),
     ...documentActions(hub, engine),
     ...threadActions(hub, engine),
   ];

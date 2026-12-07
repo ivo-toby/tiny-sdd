@@ -25,6 +25,8 @@ export interface FeatureDeps {
   readonly writerPromptFile: string;
   /** The document reviewer's system prompt addition. */
   readonly reviewerPromptFile: string;
+  /** The interviewer's system prompt addition. */
+  readonly interviewPromptFile: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly config: FeatureConfig;
   readonly now: () => Date;

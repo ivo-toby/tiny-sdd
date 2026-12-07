@@ -1,4 +1,6 @@
 import type { Allowed, DocName, DocumentView, FeatureDetail, FeatureInboxItem, FeatureSnapshotData, FeaturesData, FeatureSupport } from '../api/feature-contract.js';
+import type { InterviewView } from '../api/interview-contract.js';
+import type { LoopProject } from '../review/ports.js';
 import { fail, ok, type Result } from '../result.js';
 import type { ChangeStatus } from '../tinysdd/change-types.js';
 import { isDocName } from '../tinysdd/change-types.js';
@@ -11,6 +13,7 @@ import { featureKey } from './step-kit.js';
 import { unsupported, type SupportState } from './support.js';
 import { actionsOf, belowFindings, openThreads, summarize, threadView, waitsOf } from './views.js';
 import { applicableNow } from './thread-ops.js';
+import { inProgress, interviewOfFeature } from './interview-ops.js';
 import type { StoredFeature } from './store.js';
 
 function supportView(state: SupportState): FeatureSupport {
@@ -45,7 +48,7 @@ export async function listFeatures(core: Core, projectId: string): Promise<Resul
       return summarize({ entry, feature: core.get(featureKey(projectId, entry.id)), settings, decisions });
     }),
   );
-  return ok({ support: supportView(support.value), settings, features });
+  return ok({ support: supportView(support.value), settings, features, interviews: inProgress(core, project) });
 }
 
 function registrationOf(status: ChangeStatus): FeatureDetail['registration'] {
@@ -102,6 +105,11 @@ function problemOf(problem: { readonly code: string; readonly message: string } 
   return problem === null ? { ok: true } : { ok: false, code: problem.code, message: problem.message };
 }
 
+/** The interview that made the feature, on its brief only. */
+function interviewIn(core: Core, project: LoopProject, doc: DocName, featureId: string): InterviewView | null {
+  return doc === 'brief' ? interviewOfFeature(core, project, featureId) : null;
+}
+
 /** `GET .../features/:feature/documents/:doc`. */
 export async function documentView(core: Core, projectId: string, featureId: string, docName: string): Promise<Result<DocumentView>> {
   const doc = parseDoc(docName);
@@ -140,6 +148,7 @@ export async function documentView(core: Core, projectId: string, featureId: str
     settings: settingsView(resolved),
     registration: status.registration,
     openDecisions: decisions,
+    interview: interviewIn(core, project, doc.value, featureId),
   });
 }
 

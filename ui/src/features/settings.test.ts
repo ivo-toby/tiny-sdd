@@ -15,6 +15,7 @@ function deps(config: Partial<FeatureDeps['config']> & { controller?: FeatureDep
     },
     writerPromptFile: '/w',
     reviewerPromptFile: '/r',
+    interviewPromptFile: '/i',
     env: {},
     config: { controller: () => ({ provider: 'wp', model: 'wm', skillPath: '/skill' }), documentReviewer: { provider: 'rp', model: 'rm' }, review: {}, ...config },
     now: () => new Date(0),
