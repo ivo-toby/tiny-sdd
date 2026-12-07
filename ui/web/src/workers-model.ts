@@ -41,10 +41,13 @@ function fieldInText(message: string): WorkerField {
   if (quoted === 'provider' || quoted === 'model' || quoted === 'profile') {
     return quoted;
   }
-  if (/--provider|provider/u.test(message)) {
+  if (message.includes('worker name')) {
+    return 'name';
+  }
+  if (message.includes('provider')) {
     return 'provider';
   }
-  return /--model|model/u.test(message) ? 'model' : 'row';
+  return message.includes('model') ? 'model' : 'row';
 }
 
 /** The code the CLI printed, or the daemon's own when the CLI was not asked. */

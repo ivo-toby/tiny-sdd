@@ -25,14 +25,15 @@ class Panel implements WorkersPanel {
   private readonly empty = el('p', { class: 'muted', hidden: '' });
   private readonly status = el('p', { class: 'settings-status mono', role: 'status', 'aria-live': 'polite' });
   private readonly adder: WorkerEditor;
+  private readonly addBox: HTMLElement;
   private shown = -1;
   private shownFor: string | null = null;
 
   constructor(private readonly pi: PiModelsData | null) {
     this.adder = new WorkerEditor({ mode: 'add', idPrefix: 'worker-new', pi, announce: (text, tone) => { this.say(text, tone); } });
     const title = el('span', { class: 'section-label mono', id: 'workers-title' }, 'WORKERS');
-    const add = el('div', { class: 'worker-add' }, el('h3', { class: 'worker-add-title' }, 'Add a worker'), this.adder.root);
-    this.root = el('div', { class: 'settings-form worker-panel' }, el('section', { class: 'panel settings-card', 'aria-labelledby': 'workers-title', 'data-workers': '' }, el('div', { class: 'settings-card-head' }, title), el('p', { class: 'hint' }, ABOUT), this.notice, this.problem, this.empty, this.list, this.status, add));
+    this.addBox = el('div', { class: 'worker-add' }, el('h3', { class: 'worker-add-title' }, 'Add a worker'), this.adder.root);
+    this.root = el('div', { class: 'settings-form worker-panel' }, el('section', { class: 'panel settings-card', 'aria-labelledby': 'workers-title', 'data-workers': '' }, el('div', { class: 'settings-card-head' }, title), el('p', { class: 'hint' }, ABOUT), this.notice, this.problem, this.empty, this.list, this.status, this.addBox));
   }
 
   private say(text: string, tone: Tone): void {
@@ -92,7 +93,7 @@ class Panel implements WorkersPanel {
       row.update(entry, support);
     }
     this.order(names);
-    this.adder.root.hidden = !support.ok;
+    this.addBox.hidden = !support.ok;
     this.adder.update(null, support);
     this.empty.hidden = data.workers.length > 0;
     this.empty.textContent = data.workers.length > 0 ? '' : 'No worker is configured in this project yet.';

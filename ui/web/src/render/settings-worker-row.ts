@@ -177,8 +177,10 @@ export class WorkerEditor {
     const reason = this.reasonFor(saved, support);
     this.controls.hidden = reason !== null;
     this.summary.hidden = reason === null || saved === null;
-    this.reason.hidden = reason === null || (saved === null && this.config.mode === 'edit');
-    this.reason.textContent = reason ?? '';
+    // An old CLI is explained once, by the panel; a row says only why it alone cannot be changed.
+    const own = support.ok ? reason : null;
+    this.reason.hidden = own === null;
+    this.reason.textContent = own ?? '';
     this.drawHead(saved);
     this.drawProfile();
     this.save.disabled = !this.dirty();
