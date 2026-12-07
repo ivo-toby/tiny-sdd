@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { compactNumber, inboxLead, navCounts, pipelineChips, pipelineSummary, statusFacts, tokenText } from './shell-model.js';
+import { compactNumber, inboxLead, navCounts, statusFacts, tokenText } from './shell-model.js';
 import { launch, metrics, task, view } from './test-fixtures.js';
 
 describe('compactNumber', () => {
@@ -52,7 +52,7 @@ describe('navCounts', () => {
     const counts = navCounts(view({ documentLoop: { support: null, waiting, readAt: null } }), null);
     assert.deepEqual(counts.features, { text: '2 yours', tone: 'turn' });
     assert.deepEqual(counts.inbox, { text: '3', tone: 'turn' });
-    assert.equal(inboxLead(view({ documentLoop: { support: null, waiting: waiting.slice(0, 1), readAt: null } })), 'One thing waits for you. Everything else runs by itself.');
+    assert.equal(inboxLead(view({ documentLoop: { support: null, waiting: waiting.slice(0, 1), readAt: null } })), 'One document waits for you.');
   });
 
   it('shows the number of runs when none is live', () => {
@@ -61,18 +61,20 @@ describe('navCounts', () => {
   });
 });
 
-describe('the inbox lead and the pipeline', () => {
-  it('says how many things wait', () => {
+describe('the inbox lead', () => {
+  it('says how far the parts are and where the rest are', () => {
     assert.equal(inboxLead(view()), 'Nothing waits for you.');
-    assert.equal(inboxLead(PROJECT), 'One thing waits for you. Everything else runs by itself.');
+    assert.equal(inboxLead(PROJECT), '1 of 3 parts are done. One part waits for your go. One part is being built.');
   });
 
-  it('has a chip per task and a one-line summary', () => {
-    assert.deepEqual(pipelineChips(PROJECT).map((chip) => [chip.taskId, chip.tone]), [['a', 'ok'], ['b', 'turn'], ['c', 'running']]);
-    const ordered = view({ tasks: [task('x', { order: 2 }), task('y', { order: 1 })] });
-    assert.deepEqual(pipelineChips(ordered).map((chip) => chip.taskId), ['y', 'x']);
-    assert.equal(pipelineSummary(PROJECT), '1 accepted · 1 running · 1 waiting for you');
-    assert.equal(pipelineSummary(view()), '');
+  it('counts a document that waits beside the parts', () => {
+    const waiting = [{ feature: 'a', title: 'A', doc: 'brief' as const, kind: 'approve' as const, text: 'clean' }];
+    assert.equal(inboxLead(view({ tasks: [task('a', { status: 'accepted' })], documentLoop: { support: null, waiting, readAt: null } })), '1 of 1 parts are done. One document waits for you.');
+  });
+
+  it('uses the plural for several parts and leaves retired parts out of the count', () => {
+    const tasks = [task('a', { status: 'pending_approval' }), task('b', { status: 'pending_approval' }), task('c', { status: 'closed' })];
+    assert.equal(inboxLead(view({ tasks })), '0 of 2 parts are done. Two parts wait for your go.');
   });
 });
 

@@ -1,4 +1,5 @@
 import type { Launch, Task, UsageMetrics, UsageValue } from '../../src/api/contract.js';
+import type { ReviewLoopState, ReviewLoopSummary, ReviewSettingsView } from '../../src/api/review-contract.js';
 import type { ProjectView } from './model.js';
 
 export function task(id: string, overrides: Partial<Task> = {}): Task {
@@ -69,4 +70,18 @@ export function at<T>(list: readonly T[], index: number): T {
     throw new Error(`expected an element at ${String(index)}`);
   }
   return found;
+}
+
+/** The review loop's settings as the daemon sends them; the loop is on unless a patch says otherwise. */
+export function reviewSettings(patch: Partial<ReviewSettingsView> = {}): ReviewSettingsView {
+  return { enabled: true, threshold: 'P2', maxRounds: 3, operatorSet: true, autoAccept: { requested: false }, reviewer: { provider: 'mistral', model: 'mistral-large-4' }, problem: null, armedAt: null, ...patch };
+}
+
+export function reviewLoop(taskId: string, state: ReviewLoopState, patch: Partial<ReviewLoopSummary> = {}): ReviewLoopSummary {
+  return { taskId, mode: 'loop', state, threshold: 'P2', maxRounds: 3, round: 1, runId: 'worker-r1', rounds: [], reason: null, autoAccept: { requested: false, applied: false, note: null }, verification: null, updatedAt: '2026-12-01T10:00:00.000Z', ...patch };
+}
+
+/** A project view with the review loop's settings and the given loops. */
+export function reviewed(settings: ReviewSettingsView, loops: readonly ReviewLoopSummary[] = [], overrides: Partial<ProjectView> = {}): ProjectView {
+  return view({ review: { settings, loops: Object.fromEntries(loops.map((loop) => [loop.taskId, loop])) }, ...overrides });
 }

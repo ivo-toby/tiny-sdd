@@ -1,28 +1,19 @@
 import type { FeatureInboxItem } from '../../../src/api/feature-contract.js';
+import { documentText } from '../document-card.js';
 import { el } from '../dom.js';
-import { docTitle, inboxBadge } from '../features-model.js';
 import { documentPath, viewPath } from '../routes.js';
-
-const KIND_TITLE: Readonly<Record<FeatureInboxItem['kind'], string>> = {
-  start: 'Write the next document',
-  approve: 'A clean document waits for your approval',
-  limit: 'A document reached the round limit',
-  failed: 'A run on a document failed',
-  stopped: 'A run on a document was stopped',
-  register: 'The slices are approved: register the tasks',
-  proposal: 'A proposed change waits for your decision',
-};
+import { stepsEl } from './steps.js';
 
 /** One inbox card for a document of the document loop that waits for the operator; it opens the document, where the decision is taken. */
 export function documentCard(projectId: string, item: FeatureInboxItem): HTMLLIElement {
   const href = item.doc === null ? viewPath(projectId, 'features') : documentPath(projectId, item.feature, item.doc);
-  const open = item.doc === null ? 'Open the feature' : `Open the ${item.doc}`;
+  const text = documentText(item);
   return el(
     'li',
-    { class: `card turn-item turn-document turn-document-${item.kind}`, 'data-feature': item.feature },
-    el('div', { class: 'card-head' }, el('span', { class: 'badge mono' }, inboxBadge(item.kind)), el('h3', { class: 'turn-title' }, KIND_TITLE[item.kind])),
-    el('p', { class: 'turn-subject' }, item.title ?? item.feature, item.doc === null ? null : ` · ${docTitle(item.doc).toLowerCase()}`),
-    el('p', { class: 'turn-detail mono' }, item.text),
-    el('div', { class: 'card-actions' }, el('a', { class: 'button', href }, open)),
+    { class: `card turn-item task-card turn-document turn-document-${item.kind}`, 'data-feature': item.feature },
+    el('div', { class: 'card-head' }, el('span', { class: 'badge mono' }, 'YOUR TURN'), el('h3', { class: 'turn-title' }, text.heading)),
+    stepsEl(text.steps),
+    el('div', { class: 'card-body' }, el('div', { class: 'card-left' }, el('section', { class: 'card-section' }, el('h4', { class: 'cap mono' }, 'What it is'), el('p', {}, text.what), el('p', { class: 'muted small-note' }, item.text))), el('div', { class: 'card-right' }, el('section', { class: 'card-facts' }, el('h4', { class: 'cap mono' }, 'What follows'), el('p', { class: 'fact mono' }, text.follows)))),
+    el('div', { class: 'card-actions' }, el('div', { class: 'card-buttons' }, el('a', { class: 'button turn-button action-button', href }, text.button))),
   );
 }

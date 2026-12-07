@@ -129,7 +129,7 @@ function blockedItem(view: ProjectView, task: Task): TurnItem {
   };
 }
 
-function readyTaskItem(view: ProjectView, task: Task): TurnItem | undefined {
+function readyTaskItem(view: ProjectView, task: Task, forced: ReadonlySet<string>): TurnItem | undefined {
   const finished = appliableLaunchOf(view, task.id);
   if (finished !== undefined && task.applied?.runId !== finished.runId) {
     return applyItem(view, task, finished);
@@ -137,20 +137,20 @@ function readyTaskItem(view: ProjectView, task: Task): TurnItem | undefined {
   if (task.applied !== null && task.review === null) {
     return reviewItem(view, task, false);
   }
-  return view.next?.action === 'ready' && view.next.taskId === task.id ? startItem(view, task) : undefined;
+  return (view.next?.action === 'ready' && view.next.taskId === task.id) || forced.has(task.id) ? startItem(view, task) : undefined;
 }
 
 /** A working loop owns the task: it asks nothing of the operator until it ends. */
-function readyOrLoopItem(view: ProjectView, task: Task): TurnItem | undefined {
+function readyOrLoopItem(view: ProjectView, task: Task, forced: ReadonlySet<string>): TurnItem | undefined {
   const loop = loopOf(view, task.id);
   if (loop !== undefined && isLoopActive(loop)) {
     return undefined;
   }
-  const base = readyTaskItem(view, task);
+  const base = readyTaskItem(view, task, forced);
   return loopItem(view, task, base, tinysdd(view, 'status')) ?? base;
 }
 
-function taskItem(view: ProjectView, task: Task): TurnItem | undefined {
+function taskItem(view: ProjectView, task: Task, forced: ReadonlySet<string>): TurnItem | undefined {
   if (isRetired(task) || activeLaunchOf(view, task.id) !== undefined) {
     return undefined;
   }
@@ -164,7 +164,7 @@ function taskItem(view: ProjectView, task: Task): TurnItem | undefined {
     case 'blocked':
       return blockedItem(view, task);
     case 'ready':
-      return readyOrLoopItem(view, task);
+      return readyOrLoopItem(view, task, forced);
     default:
       return undefined;
   }
@@ -196,11 +196,15 @@ function rank(item: TurnItem): number {
   return KIND_ORDER.indexOf(item.kind);
 }
 
-/** Everything that waits for the operator, most urgent first, with the command for each. */
-export function turnItems(view: ProjectView): TurnItem[] {
+/**
+ * Everything that waits for the operator, most urgent first, with the command for each. `forced` names tasks that
+ * get their "start a worker" item even when the controller does not call them next: a task whose go was approved
+ * but whose worker did not start must not vanish from the list.
+ */
+export function turnItems(view: ProjectView, forced: ReadonlySet<string> = new Set()): TurnItem[] {
   const order = new Map(view.tasks.map((task) => [task.id, task.order]));
   const place = (item: TurnItem): number => order.get(item.taskId ?? '') ?? 0;
-  const items = [...view.tasks.flatMap((task) => taskItem(view, task) ?? []), ...featureItems(view)];
+  const items = [...view.tasks.flatMap((task) => taskItem(view, task, forced) ?? []), ...featureItems(view)];
   return items.toSorted((a, b) => firstDifference(rank(a) - rank(b), place(a) - place(b), a.key.localeCompare(b.key)));
 }
 

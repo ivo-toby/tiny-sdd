@@ -14,6 +14,8 @@ function fieldHelp(field: FieldName): string | null {
       return 'A path inside the project, for example docs/reviews/task.md. Matching files are suggested while you type, and the newest review-loop report of this task is filled in when there is one; any other path can still be typed. TinySDD reads the file; the page does not.';
     case 'reason':
       return 'TinySDD stores one sentence with this decision, for whoever reads the history later. The text that is filled in is enough; change it when you have something to add.';
+    case 'remark':
+      return 'The worker reads this together with the brief. Say what to change, in your own words.';
     case 'verdict':
       return null;
   }

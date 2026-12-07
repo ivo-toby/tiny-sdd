@@ -1,9 +1,10 @@
 import type { ActionName, Launch, Task } from '../../src/api/contract.js';
-import { appliableLaunchOf, type ProjectView } from './model.js';
+import { appliableLaunchOf, launchesOf, type ProjectView } from './model.js';
+import { loopOf } from './review-model.js';
 import type { TurnItem, TurnKind } from './turn.js';
 
 /** What the operator types into an action's form. */
-export type FieldName = 'by' | 'reason' | 'evidence' | 'verdict';
+export type FieldName = 'by' | 'reason' | 'evidence' | 'verdict' | 'remark';
 
 export type Values = Readonly<Partial<Record<FieldName, string>>>;
 
@@ -36,6 +37,7 @@ const FIELD_NAMES: Readonly<Record<FieldName, string>> = {
   reason: 'Note for the record',
   evidence: 'Review notes file',
   verdict: 'Verdict',
+  remark: 'Your remark for the worker',
 };
 
 export function fieldLabel(field: FieldName): string {
@@ -82,6 +84,9 @@ function approveBinds(task: Task): string[] {
   ];
 }
 
+/** The note an approval starts with; TinySDD wants one for every approval, and the operator can change it. */
+export const APPROVAL_NOTE = 'Brief, checks and allowed paths read and agreed.';
+
 function approvePlan(task: Task, again: boolean): ActionPlan {
   return {
     key: `${again ? 'reapprove' : 'approve'}:${task.id}`,
@@ -91,7 +96,7 @@ function approvePlan(task: Task, again: boolean): ActionPlan {
     confirmLabel: 'Approve task',
     path: taskPath(task.id, 'approve'),
     fields: ['by', 'reason'],
-    note: 'Brief, checks and allowed paths read and agreed.',
+    note: APPROVAL_NOTE,
     binds: approveBinds(task),
     confirm: true,
     body: (values) => pick(values, 'by', 'reason'),
@@ -156,7 +161,12 @@ function reviewPlan(task: Task, stale: boolean): ActionPlan {
   };
 }
 
-function startPlan(task: Task): ActionPlan {
+/** The run a revision builds on: the newest completed run, which the worker continues from. */
+export function revisionBaseRun(view: ProjectView, task: Task): string | null {
+  return task.review?.verdict === 'revision' ? (launchesOf(view, task.id).find((launch) => launch.state === 'finished' && launch.outcome === 'completed' && launch.runId !== null)?.runId ?? null) : null;
+}
+
+export function startPlan(task: Task, baseRun: string | null = null): ActionPlan {
   return {
     key: `start:${task.id}`,
     kind: 'start',
@@ -167,11 +177,66 @@ function startPlan(task: Task): ActionPlan {
     fields: [],
     binds: [],
     confirm: false,
-    body: () => (task.worker === null ? {} : { worker: task.worker }),
+    body: () => ({ ...(task.worker === null ? {} : { worker: task.worker }), ...(baseRun === null ? {} : { baseRun }) }),
   };
 }
 
-function featurePlan(feature: string, tasks: readonly Task[]): ActionPlan {
+/** "Go: build this part": approve, then start the worker. */
+export function goPlan(task: Task, again: boolean): ActionPlan {
+  return {
+    key: `go:${task.id}`,
+    kind: 'go',
+    taskId: task.id,
+    label: again ? 'Go again: build this part' : 'Go: build this part',
+    confirmLabel: 'Go: build this part',
+    path: taskPath(task.id, 'go'),
+    fields: ['by', 'reason'],
+    note: APPROVAL_NOTE,
+    binds: approveBinds(task),
+    confirm: false,
+    body: (values) => pick(values, 'by', 'reason'),
+  };
+}
+
+/** The newest review report the loop wrote for the task, which "OK" records as the evidence; null when there is none. */
+export function reportOf(view: ProjectView, task: Task): string | null {
+  const rounds = loopOf(view, task.id)?.rounds ?? [];
+  return rounds.toReversed().find((round) => round.reportPath !== null)?.reportPath ?? null;
+}
+
+/** "OK: take it into the project": apply the run and record accepted; the evidence is the newest report, or a file the operator names. */
+export function okPlan(task: Task, runId: string | null, report: string | null): ActionPlan {
+  return {
+    key: `ok:${task.id}:${runId ?? 'review'}`,
+    kind: 'ok',
+    taskId: task.id,
+    label: 'OK: take it into the project',
+    confirmLabel: 'OK: take it into the project',
+    path: taskPath(task.id, 'ok'),
+    fields: report === null ? ['by', 'evidence'] : ['by'],
+    binds: [],
+    confirm: false,
+    body: (values) => ({ ...(runId === null ? {} : { runId }), ...(report === null ? pick(values, 'by', 'evidence') : pick(values, 'by')) }),
+  };
+}
+
+/** "Send it back with a remark": the daemon writes the remark as a file, the CLI records a revision with it, the worker starts again. */
+export function sendBackPlan(task: Task, runId: string): ActionPlan {
+  return {
+    key: `send-back:${task.id}:${runId}`,
+    kind: 'send-back',
+    taskId: task.id,
+    label: 'Send it back with a remark…',
+    confirmLabel: 'Send it back',
+    path: taskPath(task.id, 'send-back'),
+    fields: ['by', 'remark'],
+    binds: [],
+    confirm: true,
+    body: (values) => ({ runId, ...pick(values, 'by', 'remark') }),
+  };
+}
+
+export function featurePlan(feature: string, tasks: readonly Task[]): ActionPlan {
   const accepted = tasks.filter((task) => task.feature === feature && task.status === 'accepted').map((task) => task.id);
   return {
     key: `accept-feature:${feature}`,
@@ -231,7 +296,7 @@ const BUILDERS: Readonly<Record<TurnKind, Builder>> = {
   }),
   review: withTask((task) => reviewPlan(task, false)),
   stale: withTask((task) => reviewPlan(task, true)),
-  start: withTask((task) => startPlan(task)),
+  start: withTask((task, view) => startPlan(task, revisionBaseRun(view, task))),
   'accept-feature': (view, item) => (item.feature === null ? null : featurePlan(item.feature, view.tasks)),
   // A blocked task with no unaccepted dependency lost its approval; with one, there is nothing to confirm.
   blocked: withTask((task) => (task.blockedBy.length === 0 ? approvePlan(task, true) : null)),
@@ -269,11 +334,17 @@ const DONE: Readonly<Record<ActionName, string>> = {
   verify: 'Ran the checks of',
   review: 'Recorded the review of',
   'accept-feature': 'Accepted',
+  go: 'Approved and started the worker for',
+  ok: 'Took the result into the project and recorded your OK for',
+  'send-back': 'Sent back to the worker:',
 };
 
 /** One sentence for the notice after an action went through. */
-export function doneMessage(plan: ActionPlan, by: string | undefined): string {
+export function doneMessage(plan: ActionPlan, by: string | undefined, steps: readonly ActionName[] = []): string {
+  if (plan.kind === 'go' && steps.length === 1) {
+    return `Started the worker for ${plan.taskId ?? 'the task'}. It was already approved.`;
+  }
   const subject = plan.kind === 'accept-feature' ? 'the feature' : (plan.taskId ?? 'the task');
   const who = by === undefined || by === '' ? '' : ` as ${by}`;
-  return `${DONE[plan.kind]} ${subject}${plan.kind === 'start' || plan.kind === 'stop' ? '' : who}.`;
+  return `${DONE[plan.kind]} ${subject}${['start', 'stop', 'go', 'send-back', 'ok'].includes(plan.kind) ? '' : who}.`;
 }

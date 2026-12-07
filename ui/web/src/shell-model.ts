@@ -1,8 +1,8 @@
 import type { ReviewSettingsView } from '../../src/api/review-contract.js';
 import { featuresWithChanges } from './diff/subject.js';
 import { featuresNavCount, waitingDocuments } from './features-model.js';
-import { firstDifference, isActive, type ProjectView } from './model.js';
-import { stageSummary, taskRows, type Tone } from './rows.js';
+import { isActive, isRetired, type ProjectView } from './model.js';
+import { boardOf, type Column } from './stage-model.js';
 import { turnItems, yourTurnCount } from './turn.js';
 
 const THOUSAND = 1000;
@@ -98,33 +98,37 @@ export function navCounts(view: ProjectView | null, conversationCount: number | 
   };
 }
 
-/** The sentence under the inbox heading. */
+const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+
+function countWord(count: number): string {
+  return NUMBER_WORDS[count] ?? String(count);
+}
+
+/** `One part waits for your go`, `Two parts wait for your OK`: a sentence per place of the board that has parts in it. */
+function placeSentence(count: number, one: string, many: string): string | null {
+  return count === 0 ? null : `${countWord(count)} ${count === 1 ? `part ${one}` : `parts ${many}`}.`;
+}
+
+const PLACES: readonly { readonly column: Column; readonly one: string; readonly many: string }[] = [
+  { column: 'go', one: 'waits for your go', many: 'wait for your go' },
+  { column: 'ok', one: 'waits for your OK', many: 'wait for your OK' },
+  { column: 'build', one: 'is being built', many: 'are being built' },
+  { column: 'review', one: 'is being checked by the reviewer', many: 'are being checked by the reviewer' },
+  { column: 'later', one: 'waits for another part', many: 'wait for another part' },
+];
+
+/** The sentence under the inbox heading: how far the parts are, and where the rest of them are. */
 export function inboxLead(view: ProjectView): string {
-  const waiting = inboxCount(view);
-  if (waiting === 0) {
-    return 'Nothing waits for you.';
-  }
-  return `${waiting === 1 ? 'One thing waits' : `${String(waiting)} things wait`} for you. Everything else runs by itself.`;
-}
-
-export interface PipelineChip {
-  readonly taskId: string;
-  readonly tone: Tone;
-  readonly label: string;
-}
-
-/** Every task as a chip, in the order the tasks run (the project's task order), so the strip reads as a pipeline. */
-export function pipelineChips(view: ProjectView): PipelineChip[] {
-  return taskRows(view)
-    .toSorted((a, b) => firstDifference(a.task.order - b.task.order, a.task.id.localeCompare(b.task.id)))
-    .map((row) => ({ taskId: row.task.id, tone: row.pill.tone, label: row.pill.label }));
-}
-
-/** `3 accepted · 1 running · 2 waiting for you`; empty when the project has no tasks. */
-export function pipelineSummary(view: ProjectView): string {
-  return stageSummary(taskRows(view))
-    .map((stage) => `${String(stage.count)} ${stage.label}`)
-    .join(' · ');
+  const documents = waitingDocuments(view.documentLoop);
+  const columns = boardOf(view);
+  const live = view.tasks.filter((task) => !isRetired(task));
+  const done = live.filter((task) => task.status === 'accepted').length;
+  const counts = new Map(columns.map((column) => [column.column, column.chips.length]));
+  const places = PLACES.flatMap((place) => placeSentence(counts.get(place.column) ?? 0, place.one, place.many) ?? []);
+  const paper = documents === 0 ? [] : [`${countWord(documents)} ${documents === 1 ? 'document waits' : 'documents wait'} for you.`];
+  const progress = live.length === 0 ? [] : [`${String(done)} of ${String(live.length)} parts are done.`];
+  const all = [...progress, ...places, ...paper];
+  return all.length === 0 ? 'Nothing waits for you.' : all.join(' ');
 }
 
 export interface StatusFacts {

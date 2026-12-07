@@ -61,7 +61,12 @@ export function activeLaunchOf(view: ProjectView, taskId: string): Launch | unde
 /** A finished launch whose worker completed and recorded a run: what `task apply` takes. */
 export function appliableLaunchOf(view: ProjectView, taskId: string): Launch | undefined {
   const latest = launchesOf(view, taskId)[0];
-  return latest?.state === 'finished' && latest.outcome === 'completed' && latest.runId !== null ? latest : undefined;
+  if (latest?.state !== 'finished' || latest.outcome !== 'completed' || latest.runId === null) {
+    return undefined;
+  }
+  // A run that was sent back (a revision verdict recorded after it finished) is spent: the next run replaces it.
+  const review = view.tasks.find((task) => task.id === taskId)?.review;
+  return review?.verdict === 'revision' && Date.parse(review.reviewedAt) >= Date.parse(latest.finishedAt ?? latest.startedAt) ? undefined : latest;
 }
 
 /** The model a worker is configured with; null when the project config did not say. */
