@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="338" viewBox="0 0 820 338" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="368" viewBox="0 0 820 368" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title id="t">Aider polyglot benchmark: pass@1 and pass@2 per model</title>
-<desc id="d">qwen38nextflash (randal): pass@1 86.5%, pass@2 97.1%; muselim (Titan, 20 min timeout): pass@1 84.5%, pass@2 93.7%; inkling2sq20 (Titan, Pi 1.5.2): pass@1 82.6%, pass@2 95.2%; gemma26lim (Titan, 32k tokens, 20 min): pass@1 78.3%, pass@2 94.2%; qwen4 (Titan, thinking high, Pi 1.5.2): pass@1 71.5%, pass@2 88.4%; qwen38pi (Titan): pass@1 70%, pass@2 86.5%; qwen36mt32 (Titan, 32k tokens): pass@1 66.7%, pass@2 87%; north (Titan): pass@1 52.7%, pass@2 74.9%</desc>
+<desc id="d">qwen38nextflash (randal): pass@1 86.5%, pass@2 97.1%; muselim (Titan, 20 min timeout): pass@1 84.5%, pass@2 93.7%; inkling2sq20 (Titan, Pi 1.5.2): pass@1 82.6%, pass@2 95.2%; caveling (Titan, Pi 1.5.2): pass@1 79.2%, pass@2 96.1%; gemma26lim (Titan, 32k tokens, 20 min): pass@1 78.3%, pass@2 94.2%; qwen4 (Titan, thinking high, Pi 1.5.2): pass@1 71.5%, pass@2 88.4%; qwen38pi (Titan): pass@1 70%, pass@2 86.5%; qwen36mt32 (Titan, 32k tokens): pass@1 66.7%, pass@2 87%; north (Titan): pass@1 52.7%, pass@2 74.9%</desc>
 <style>
   .surface { fill: #ffffff; } .ink { fill: #191919; } .muted { fill: #666666; } .grid { stroke: #e5e5e5; }
   .p1 { fill: #257de0; } .p2 { fill: #f47230; } .gap { stroke: #ffffff; }
@@ -9,20 +9,20 @@
     .p1 { fill: #338ced; } .p2 { fill: #e76624; } .gap { stroke: #191919; }
   }
 </style>
-<rect class="surface" width="820" height="338" rx="6"/>
+<rect class="surface" width="820" height="368" rx="6"/>
 <text class="ink" x="16" y="26" font-size="15" font-weight="600">Aider polyglot, 207 exercises: share solved</text>
 <rect class="p1" x="290" y="38" width="12" height="12" rx="2"/><text class="ink" x="308" y="48" font-size="12">pass@1 (first attempt)</text>
 <rect class="p2" x="460" y="38" width="12" height="12" rx="2"/><text class="ink" x="478" y="48" font-size="12">added by the revision (pass@2)</text>
-<line class="grid" x1="290" y1="60" x2="290" y2="304" stroke-width="1"/>
-<text class="muted" x="290" y="322" font-size="11" text-anchor="middle">0%</text>
-<line class="grid" x1="398.5" y1="60" x2="398.5" y2="304" stroke-width="1"/>
-<text class="muted" x="398.5" y="322" font-size="11" text-anchor="middle">25%</text>
-<line class="grid" x1="507" y1="60" x2="507" y2="304" stroke-width="1"/>
-<text class="muted" x="507" y="322" font-size="11" text-anchor="middle">50%</text>
-<line class="grid" x1="615.5" y1="60" x2="615.5" y2="304" stroke-width="1"/>
-<text class="muted" x="615.5" y="322" font-size="11" text-anchor="middle">75%</text>
-<line class="grid" x1="724" y1="60" x2="724" y2="304" stroke-width="1"/>
-<text class="muted" x="724" y="322" font-size="11" text-anchor="middle">100%</text>
+<line class="grid" x1="290" y1="60" x2="290" y2="334" stroke-width="1"/>
+<text class="muted" x="290" y="352" font-size="11" text-anchor="middle">0%</text>
+<line class="grid" x1="398.5" y1="60" x2="398.5" y2="334" stroke-width="1"/>
+<text class="muted" x="398.5" y="352" font-size="11" text-anchor="middle">25%</text>
+<line class="grid" x1="507" y1="60" x2="507" y2="334" stroke-width="1"/>
+<text class="muted" x="507" y="352" font-size="11" text-anchor="middle">50%</text>
+<line class="grid" x1="615.5" y1="60" x2="615.5" y2="334" stroke-width="1"/>
+<text class="muted" x="615.5" y="352" font-size="11" text-anchor="middle">75%</text>
+<line class="grid" x1="724" y1="60" x2="724" y2="334" stroke-width="1"/>
+<text class="muted" x="724" y="352" font-size="11" text-anchor="middle">100%</text>
 <text class="ink" x="280" y="83" font-size="12" text-anchor="end">qwen38nextflash (randal)</text>
 <rect class="p2" x="290" y="71" width="421.414" height="16" rx="4"/>
 <rect class="p2" x="290" y="71" width="8" height="16"/>
@@ -41,34 +41,40 @@
 <rect class="p1" x="290" y="131" width="358.4839999999999" height="16"/>
 <line class="gap" x1="649.4839999999999" y1="131" x2="649.4839999999999" y2="147" stroke-width="2"/>
 <text class="ink" x="711.168" y="143" font-size="12">82.6 → 95.2</text>
-<text class="ink" x="280" y="173" font-size="12" text-anchor="end">gemma26lim (Titan, 32k tokens, 20 min)</text>
-<rect class="p2" x="290" y="161" width="408.828" height="16" rx="4"/>
+<text class="ink" x="280" y="173" font-size="12" text-anchor="end">caveling (Titan, Pi 1.5.2)</text>
+<rect class="p2" x="290" y="161" width="417.07400000000007" height="16" rx="4"/>
 <rect class="p2" x="290" y="161" width="8" height="16"/>
-<rect class="p1" x="290" y="161" width="339.8219999999999" height="16"/>
-<line class="gap" x1="630.8219999999999" y1="161" x2="630.8219999999999" y2="177" stroke-width="2"/>
-<text class="ink" x="706.828" y="173" font-size="12">78.3 → 94.2</text>
-<text class="ink" x="280" y="203" font-size="12" text-anchor="end">qwen4 (Titan, thinking high, Pi 1.5.2)</text>
-<rect class="p2" x="290" y="191" width="383.65599999999995" height="16" rx="4"/>
+<rect class="p1" x="290" y="161" width="343.72800000000007" height="16"/>
+<line class="gap" x1="634.7280000000001" y1="161" x2="634.7280000000001" y2="177" stroke-width="2"/>
+<text class="ink" x="715.0740000000001" y="173" font-size="12">79.2 → 96.1</text>
+<text class="ink" x="280" y="203" font-size="12" text-anchor="end">gemma26lim (Titan, 32k tokens, 20 min)</text>
+<rect class="p2" x="290" y="191" width="408.828" height="16" rx="4"/>
 <rect class="p2" x="290" y="191" width="8" height="16"/>
-<rect class="p1" x="290" y="191" width="310.30999999999995" height="16"/>
-<line class="gap" x1="601.31" y1="191" x2="601.31" y2="207" stroke-width="2"/>
-<text class="ink" x="681.656" y="203" font-size="12">71.5 → 88.4</text>
-<text class="ink" x="280" y="233" font-size="12" text-anchor="end">qwen38pi (Titan)</text>
-<rect class="p2" x="290" y="221" width="375.40999999999997" height="16" rx="4"/>
+<rect class="p1" x="290" y="191" width="339.8219999999999" height="16"/>
+<line class="gap" x1="630.8219999999999" y1="191" x2="630.8219999999999" y2="207" stroke-width="2"/>
+<text class="ink" x="706.828" y="203" font-size="12">78.3 → 94.2</text>
+<text class="ink" x="280" y="233" font-size="12" text-anchor="end">qwen4 (Titan, thinking high, Pi 1.5.2)</text>
+<rect class="p2" x="290" y="221" width="383.65599999999995" height="16" rx="4"/>
 <rect class="p2" x="290" y="221" width="8" height="16"/>
-<rect class="p1" x="290" y="221" width="303.79999999999995" height="16"/>
-<line class="gap" x1="594.8" y1="221" x2="594.8" y2="237" stroke-width="2"/>
-<text class="ink" x="673.41" y="233" font-size="12">70.0 → 86.5</text>
-<text class="ink" x="280" y="263" font-size="12" text-anchor="end">qwen36mt32 (Titan, 32k tokens)</text>
-<rect class="p2" x="290" y="251" width="377.5799999999999" height="16" rx="4"/>
+<rect class="p1" x="290" y="221" width="310.30999999999995" height="16"/>
+<line class="gap" x1="601.31" y1="221" x2="601.31" y2="237" stroke-width="2"/>
+<text class="ink" x="681.656" y="233" font-size="12">71.5 → 88.4</text>
+<text class="ink" x="280" y="263" font-size="12" text-anchor="end">qwen38pi (Titan)</text>
+<rect class="p2" x="290" y="251" width="375.40999999999997" height="16" rx="4"/>
 <rect class="p2" x="290" y="251" width="8" height="16"/>
-<rect class="p1" x="290" y="251" width="289.47800000000007" height="16"/>
-<line class="gap" x1="580.4780000000001" y1="251" x2="580.4780000000001" y2="267" stroke-width="2"/>
-<text class="ink" x="675.5799999999999" y="263" font-size="12">66.7 → 87.0</text>
-<text class="ink" x="280" y="293" font-size="12" text-anchor="end">north (Titan)</text>
-<rect class="p2" x="290" y="281" width="325.06600000000003" height="16" rx="4"/>
+<rect class="p1" x="290" y="251" width="303.79999999999995" height="16"/>
+<line class="gap" x1="594.8" y1="251" x2="594.8" y2="267" stroke-width="2"/>
+<text class="ink" x="673.41" y="263" font-size="12">70.0 → 86.5</text>
+<text class="ink" x="280" y="293" font-size="12" text-anchor="end">qwen36mt32 (Titan, 32k tokens)</text>
+<rect class="p2" x="290" y="281" width="377.5799999999999" height="16" rx="4"/>
 <rect class="p2" x="290" y="281" width="8" height="16"/>
-<rect class="p1" x="290" y="281" width="228.71800000000007" height="16"/>
-<line class="gap" x1="519.7180000000001" y1="281" x2="519.7180000000001" y2="297" stroke-width="2"/>
-<text class="ink" x="623.066" y="293" font-size="12">52.7 → 74.9</text>
+<rect class="p1" x="290" y="281" width="289.47800000000007" height="16"/>
+<line class="gap" x1="580.4780000000001" y1="281" x2="580.4780000000001" y2="297" stroke-width="2"/>
+<text class="ink" x="675.5799999999999" y="293" font-size="12">66.7 → 87.0</text>
+<text class="ink" x="280" y="323" font-size="12" text-anchor="end">north (Titan)</text>
+<rect class="p2" x="290" y="311" width="325.06600000000003" height="16" rx="4"/>
+<rect class="p2" x="290" y="311" width="8" height="16"/>
+<rect class="p1" x="290" y="311" width="228.71800000000007" height="16"/>
+<line class="gap" x1="519.7180000000001" y1="311" x2="519.7180000000001" y2="327" stroke-width="2"/>
+<text class="ink" x="623.066" y="323" font-size="12">52.7 → 74.9</text>
 </svg>

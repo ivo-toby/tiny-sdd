@@ -30,6 +30,7 @@ Noise between repeats is about ±3 points. Every number below is a single repeat
 | muse (Titan) | 79.7% | 91.8% | 7.8 |
 | gemma26lim (Titan, 32k tokens, 20 min) | 78.3% | 94.2% | 9 |
 | gemma26 (Titan) | 75.8% | 88.4% | 6.0 |
+| caveling (Titan, 2026-12-07, Pi 1.5.2) | 79.2% | 96.1% | 1.4 |
 | qwen4 (Titan, 2026-12-06, Pi 1.5.2, thinking high) | 71.5% | 88.4% | 1.3 |
 | qwen38pi (Titan) | 70.0% | 86.5% | 1.6 |
 | flint (Titan, 188 exercises, no Rust) | 69.7% | 87.8% | 6.2 |
@@ -39,7 +40,7 @@ Noise between repeats is about ±3 points. Every number below is a single repeat
 | qwen36 (Titan) | 63.3% | 81.2% | 2.7 |
 | north (Titan) | 52.7% | 74.9% | 9.3 |
 
-The inkling2sq20 row was added on 2026-11-28 and the qwen4 row on 2026-12-06; see [later runs](#later-run-inkling2sq20-2026-11-28). The other rows used Pi 1.0.0.
+The inkling2sq20 row was added on 2026-11-28 and the qwen4 row on 2026-12-06 and the caveling row on 2026-12-07; see [later runs](#later-run-inkling2sq20-2026-11-28). The other rows used Pi 1.0.0.
 
 Defaults are 16k output tokens and a 10-minute worker timeout. The `randal` route name says Qwen3.6 but serves Qwen3.8-Next-Flash.
 
@@ -104,6 +105,16 @@ Qwen4-35B-A3B on the Titan route `titan/llamacpp/qwen4-35b-a3b-131k` (llama.cpp)
 The language columns are pass@1. 183 of 207 exercises passed within two attempts, with no harness errors.
 
 qwen4 is the fastest model measured so far, mainly because it writes little: the median first attempt produced 1,100 to 2,400 output tokens depending on the language, and about 40% of its model calls contained no reasoning at all (gateway usage data). Its first attempts are shallow, and the revision round adds 17 points. Two worker timeouts and three exercises that hit the 32768-token limit on both attempts were reasoning loops of about 33k tokens, so a longer timeout would not have helped. Compared with qwen36mt32, the previous Qwen 35B-A3B, pass@1 is about 5 points higher at half the time per task, but the thinking level and Pi version differ, so that comparison is not paired. inkling2sq20 stays clearly better (82.6% at 2.4 min). The registry card is `profiles/titan-qwen4-35b-a3b-131k-v1.json`.
+
+## Later run: caveling (2026-12-07)
+
+Caveling-2-Mini (NVFP4, with a DSpark draft model) on the Titan route `titan/llamacpp/caveling-128k` (llama.cpp) was measured with the same method: baseline only, one repeat, 128k context, 32768 output tokens, thinking medium, 10-minute timeout, one task at a time, Pi 1.5.2. It ran as a separate run `caveling` with the same dataset commit and the same 207 exercises.
+
+| pass@1 | pass@2 | min/task | cpp | go | java | javascript | python | rust |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 79.2% | 96.1% | 1.4 | 88.5% | 61.1% | 87.2% | 87.5% | 79.4% | 66.7% |
+
+caveling has the best pass@2 of the Titan models (96.1%; only qwen38nextflash on randal is higher at 97.1%) and it is almost as fast as qwen4. Compared with inkling2sq20, its predecessor, pass@1 is 3.4 points lower (about the noise level) and pass@2 0.9 points higher, at 1.4 instead of 2.4 min per task. The two runs used the same thinking level and Pi version but a different backend (inkling2sq20 ran on Strata), so the comparison is close to paired but not exact. Against qwen4 it is 7.7 points higher on pass@1 and 7.7 on pass@2 at about the same speed. The median first attempt wrote 1,700 to 3,000 output tokens depending on the language. There was one worker timeout (a reasoning loop of about 29k tokens on python/scale-generator) and no response-token-limit hits. Go and Rust remain the weak languages on pass@1, but the revision round brings Go to 94.4%. The registry card is `profiles/titan-caveling-2-mini-128k-v1.json`.
 
 ## Cost
 
