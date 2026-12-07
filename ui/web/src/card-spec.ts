@@ -101,6 +101,11 @@ function outcomeSection(projectId: string, view: ProjectView, task: Task): Secti
   return { kind: 'outcome', title: 'What came out', lines, verify: verifyPlanOf(task, run, lines) };
 }
 
+/** The items joined with commas, or the fallback when there are none. */
+function joinedOr<T extends string | null>(items: readonly string[], fallback: T): string | T {
+  return items.length === 0 ? fallback : items.join(', ');
+}
+
 function detailsOf(task: Task, run: string | null): DetailRow[] {
   const manifest = (key: string): string | null => {
     const value = task.raw[key];
@@ -111,9 +116,9 @@ function detailsOf(task: Task, run: string | null): DetailRow[] {
     ['Brief', task.brief],
     ['Context manifest', manifest('context')],
     ['Checks manifest', manifest('checks')],
-    ['Allowed paths', task.allow.join(', ') || 'none'],
-    ['Protected paths', task.protect.join(', ') || 'none'],
-    ['Depends on', task.dependsOn.join(', ') || null],
+    ['Allowed paths', joinedOr(task.allow, 'none')],
+    ['Protected paths', joinedOr(task.protect, 'none')],
+    ['Depends on', joinedOr(task.dependsOn, null)],
     ['Worker', task.worker],
     ['Run', run],
   ];
@@ -176,6 +181,10 @@ function goCard(parts: Parts, again: boolean): CardSpec {
   };
 }
 
+function startIntro(task: Task): string {
+  return task.review?.verdict === 'revision' ? 'It was sent back with your remark. Start the worker to build it again.' : 'It is approved, but no worker is running on it yet.';
+}
+
 function startCard(parts: Parts): CardSpec {
   const { view, task, projectId } = parts;
   const plan = startPlan(task, revisionBaseRun(view, task));
@@ -183,7 +192,7 @@ function startCard(parts: Parts): CardSpec {
   return {
     ...base(parts, 'YOUR TURN', `${partText(view, task)}: ${titleOf(task)}`),
     subject: null,
-    intro: failed ? null : task.review?.verdict === 'revision' ? 'It was sent back with your remark. Start the worker to build it again.' : 'It is approved, but no worker is running on it yet.',
+    intro: failed ? null : startIntro(task),
     left: builtSections(task),
     right: { title: 'What happens when you start the worker', lines: goFacts(view, task) },
     buttons: [{ type: 'plan', plan, label: failed ? 'Start the worker again' : 'Start the worker', primary: true }, briefLink(projectId, task), { type: 'park', label: 'Not yet' }],
@@ -200,11 +209,18 @@ function okButtons(parts: Parts, run: string | null, primary: boolean): { button
   return { buttons: primary ? [ok, ...changesLink(projectId, run), ...back] : [...back, ok, ...changesLink(projectId, run)], identity: { plan, evidence: report, note: null }, sendBack };
 }
 
+function okHeading(part: string, primary: boolean, reviewed: boolean): string {
+  if (!primary) {
+    return `${part}: the review needs your decision`;
+  }
+  return reviewed ? `${part} is built and reviewed` : `${part} is built`;
+}
+
 function okCard(parts: Parts, primary: boolean): CardSpec {
   const { view, task, projectId } = parts;
   const run = runToAccept(view, task, loopOf(view, task.id));
   const reviewed = loopOf(view, task.id)?.state === 'clean';
-  const heading = primary ? `${partText(view, task)} is built${reviewed ? ' and reviewed' : ''}` : `${partText(view, task)}: the review needs your decision`;
+  const heading = okHeading(partText(view, task), primary, reviewed);
   return {
     ...base(parts, 'YOUR TURN', heading),
     left: [outcomeSection(projectId, view, task)],
@@ -247,31 +263,27 @@ function blockedCard(parts: Parts): CardSpec {
   };
 }
 
+type CardBuilder = (parts: Parts) => CardSpec;
+
+// 'accept-feature' has its own card (`featureCard`); the table stays total by falling back to the blocked card.
+const CARD_BUILDERS: Readonly<Record<TurnItem['kind'], CardBuilder>> = {
+  approve: (parts) => goCard(parts, false),
+  reapprove: (parts) => goCard(parts, true),
+  start: startCard,
+  blocked: blockedCard,
+  stale: staleCard,
+  'review-limit': (parts) => okCard(parts, false),
+  'review-failed': (parts) => okCard(parts, false),
+  'review-clean': (parts) => okCard(parts, true),
+  apply: (parts) => okCard(parts, true),
+  review: (parts) => okCard(parts, true),
+  'accept-feature': blockedCard,
+};
+
 /** The card of a task that waits for the operator or reports a block, in the words of the four steps. */
 export function taskCard(projectId: string, view: ProjectView, item: TurnItem, task: Task): CardSpec {
   const parts: Parts = { projectId, view, item, task, stage: stageOf(view, task) };
-  switch (item.kind) {
-    case 'approve':
-      return goCard(parts, false);
-    case 'reapprove':
-      return goCard(parts, true);
-    case 'start':
-      return startCard(parts);
-    case 'blocked':
-      return blockedCard(parts);
-    case 'stale':
-      return staleCard(parts);
-    case 'review-limit':
-    case 'review-failed':
-      return okCard(parts, false);
-    case 'review-clean':
-    case 'apply':
-    case 'review':
-      return okCard(parts, true);
-    case 'accept-feature':
-      // A feature has its own card (`featureCard`); this keeps the switch exhaustive.
-      return blockedCard(parts);
-  }
+  return CARD_BUILDERS[item.kind](parts);
 }
 
 /** The card of a feature whose parts are all accepted. */

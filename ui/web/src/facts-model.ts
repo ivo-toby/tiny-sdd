@@ -69,11 +69,18 @@ export function typicalRunTime(view: ProjectView, worker: string | null): RunTim
   return took.length === 0 || median === undefined ? null : { runs: took.length, medianMs: median };
 }
 
+function tookText(time: ReturnType<typeof typicalRunTime>): string {
+  if (time === null) {
+    return '';
+  }
+  return time.runs === 1 ? `, last time it took ${roughDuration(time.medianMs)}` : `, usually about ${roughDuration(time.medianMs)}`;
+}
+
 function workerLine(view: ProjectView, task: Task): FactLine {
   const worker = workerOf(view, task);
   const time = typicalRunTime(view, worker.name);
   const who = worker.name === null ? [plain('the default worker')] : [name(worker.name), ...(worker.model === null ? [] : [plain(` (${worker.model})`)])];
-  const took = time === null ? '' : time.runs === 1 ? `, last time it took ${roughDuration(time.medianMs)}` : `, usually about ${roughDuration(time.medianMs)}`;
+  const took = tookText(time);
   return [plain('→ '), ...who, plain(` builds it${took}`)];
 }
 
@@ -128,12 +135,23 @@ function featureComplete(view: ProjectView, task: Task): boolean {
 
 function unlockedLines(view: ProjectView, task: Task): FactLine[] {
   const next = startsAfter(view, task);
-  const asks = next.filter((item) => item.approval === null || !item.approval.current);
+  const asks = next.filter((item) => item.approval?.current !== true);
   const ready = next.filter((item) => !asks.includes(item));
-  return [
-    asks.length === 0 ? null : ([plain('→ '), ...namesOf(asks), plain(asks.length === 1 ? ' asks for your go' : ' ask for your go')] as FactLine),
-    ready.length === 0 ? null : ([plain('→ '), ...namesOf(ready), plain(' can start')] as FactLine),
-  ].filter((line): line is FactLine => line !== null);
+  const lines: FactLine[] = [];
+  if (asks.length > 0) {
+    lines.push([plain('→ '), ...namesOf(asks), plain(asks.length === 1 ? ' asks for your go' : ' ask for your go')]);
+  }
+  if (ready.length > 0) {
+    lines.push([plain('→ '), ...namesOf(ready), plain(' can start')]);
+  }
+  return lines;
+}
+
+function featureLines(view: ProjectView, task: Task): FactLine[] {
+  if (!featureComplete(view, task)) {
+    return [];
+  }
+  return [[plain('→ feature '), name(task.feature ?? ''), plain(' is then ready to accept')]];
 }
 
 /** What happens when the operator says OK: the files, the record, and what the acceptance unlocks. */
@@ -143,7 +161,7 @@ export function okFacts(view: ProjectView, task: Task): FactLine[] {
     [plain(applied ? '→ the files are already in your project' : '→ the files go into your project')],
     [plain('→ this part is recorded as accepted by you')],
     ...unlockedLines(view, task),
-    ...(featureComplete(view, task) ? [[plain('→ feature '), name(task.feature ?? ''), plain(' is then ready to accept')] as FactLine] : []),
+    ...featureLines(view, task),
   ];
 }
 
@@ -181,13 +199,20 @@ export function runToAccept(view: ProjectView, task: Task, loop: ReviewLoopSumma
   const newest = view.launches
     .filter((launch) => launch.task === task.id && launch.state === 'finished' && launch.outcome === 'completed' && launch.runId !== null)
     .toSorted((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0];
-  return loop !== undefined && loop.state === 'clean' ? loop.runId : (newest?.runId ?? null);
+  return loop?.state === 'clean' ? loop.runId : (newest?.runId ?? null);
 }
 
 interface Checked {
   readonly status: 'passed' | 'failed' | 'not_run';
   readonly checks: readonly { readonly id: string; readonly outcome: string }[];
   readonly current?: boolean;
+}
+
+function passedText(total: number): string {
+  if (total === 0) {
+    return 'The checks passed.';
+  }
+  return `${total === 1 ? 'The one check passes' : `All ${String(total)} checks pass`}, run again after the worker finished.`;
 }
 
 function checksLine(verification: Checked | null): OutcomeLine {
@@ -199,7 +224,7 @@ function checksLine(verification: Checked | null): OutcomeLine {
   }
   const total = verification.checks.length;
   if (verification.status === 'passed') {
-    const text = total === 0 ? 'The checks passed.' : `${total === 1 ? 'The one check passes' : `All ${String(total)} checks pass`}, run again after the worker finished.`;
+    const text = passedText(total);
     return verification.current === false ? { tone: 'plain', text: `${text} The files changed since: run them again.` } : { tone: 'ok', text };
   }
   const failed = verification.checks.filter((check) => check.outcome !== 'passed').map((check) => check.id);
@@ -219,22 +244,33 @@ function smallRemarks(loop: ReviewLoopSummary): number {
 }
 
 function reviewLine(view: ProjectView, task: Task, loop: ReviewLoopSummary | undefined): OutcomeLine {
-  if (loop === undefined || loop.mode !== 'loop' || loop.rounds.length === 0) {
+  if (loop?.mode !== 'loop' || loop.rounds.length === 0) {
     return { tone: 'plain', text: hasReviewer(view, task) ? 'No reviewer has looked at this yet.' : 'No second model looked at this: the decision is yours.' };
   }
+  return loopOutcome(loop);
+}
+
+function loopOutcome(loop: ReviewLoopSummary): OutcomeLine {
   const rounds = plural(loop.rounds.length, 'round');
-  const last = loop.rounds.at(-1);
-  const open = last?.blocking ?? 0;
+  const open = loop.rounds.at(-1)?.blocking ?? 0;
   if (loop.state === 'limit' || (loop.state === 'failed' && open > 0)) {
     return { tone: 'bad', text: `The reviewer still sees ${plural(open, 'problem')} after ${rounds}.` };
   }
   if (loop.state === 'failed') {
     return { tone: 'bad', text: `The review stopped after ${rounds} without finishing.` };
   }
-  const fixed = fixedBefore(loop);
-  const remarks = smallRemarks(loop);
-  const text = `The reviewer found nothing serious in ${rounds}${fixed > 0 ? `; ${plural(fixed, 'problem')} from earlier rounds ${fixed === 1 ? 'was' : 'were'} fixed` : ''}${remarks > 0 ? `; ${plural(remarks, 'small remark')} noted` : ''}.`;
-  return { tone: 'ok', text };
+  return { tone: 'ok', text: `The reviewer found nothing serious in ${rounds}${fixedText(fixedBefore(loop))}${remarksText(smallRemarks(loop))}.` };
+}
+
+function fixedText(fixed: number): string {
+  if (fixed <= 0) {
+    return '';
+  }
+  return `; ${plural(fixed, 'problem')} from earlier rounds ${fixed === 1 ? 'was' : 'were'} fixed`;
+}
+
+function remarksText(remarks: number): string {
+  return remarks > 0 ? `; ${plural(remarks, 'small remark')} noted` : '';
 }
 
 function insideText(change: ChangeSummary): string {

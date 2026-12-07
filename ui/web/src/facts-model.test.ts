@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import type { Launch, TaskVerification, TaskVerificationCheck } from '../../src/api/contract.js';
+import type { ReviewRoundSummary } from '../../src/api/review-contract.js';
 import { goFacts, lineText, okFacts, outcomeLines, roughDuration, startsAfter, typicalRunTime, workerOf, type FactLine } from './facts-model.js';
 import { launch, reviewed, reviewLoop, reviewSettings, task, view } from './test-fixtures.js';
 
 const text = (lines: readonly FactLine[]): string[] => lines.map((line) => line.map((segment) => segment.text).join(''));
 const WORKERS = { coder: { provider: 'p', model: 'inkling-2-mini' }, spare: { provider: 'p', model: 'other' } };
 
-function ran(worker: string, minutes: number, startedAt: string, outcome = 'completed') {
+function ran(worker: string, minutes: number, startedAt: string, outcome = 'completed'): Launch {
   const start = Date.parse(startedAt);
   return launch(`t-${startedAt}`, { id: `launch-${startedAt}`, worker, state: 'finished', outcome, startedAt, finishedAt: new Date(start + minutes * 60_000).toISOString() });
 }
@@ -112,10 +114,10 @@ describe('okFacts: what happens when you say OK', () => {
 
 describe('outcomeLines: what came out', () => {
   const t = task('T', { approval: { by: 'a', reason: 'b', approvedAt: '2026-12-01T10:00:00.000Z', current: true } });
-  const check = (id: string, outcome = 'passed') => ({ id, outcome, exitCode: 0, timedOut: false, durationMs: 1, truncated: false, tail: '' });
-  const verified = (status: 'passed' | 'failed', checks: ReturnType<typeof check>[], current = true) => ({ verificationId: 'v', runId: 'worker-r1', status, verifiedAt: '2026-12-01T10:10:00.000Z', current, staleReasons: [], checks });
+  const check = (id: string, outcome = 'passed'): TaskVerificationCheck => ({ id, outcome, exitCode: 0, timedOut: false, durationMs: 1, truncated: false, tail: '' });
+  const verified = (status: 'passed' | 'failed', checks: TaskVerificationCheck[], current = true): TaskVerification => ({ verificationId: 'v', runId: 'worker-r1', status, verifiedAt: '2026-12-01T10:10:00.000Z', current, staleReasons: [], checks });
   const finished = launch('T', { state: 'finished', outcome: 'completed', runId: 'worker-r1' });
-  const lines = (v: ReturnType<typeof view>, change = null as Parameters<typeof outcomeLines>[2]) => outcomeLines(v, v.tasks[0] ?? t, change).map(lineText);
+  const lines = (v: ReturnType<typeof view>, change: Parameters<typeof outcomeLines>[2] = null): string[] => outcomeLines(v, v.tasks[0] ?? t, change).map(lineText);
 
   it('says the checks have not been run again when there is no verification', () => {
     assert.equal(lines(view({ tasks: [t], launches: [finished] }))[0], 'The checks have not been run again since the worker finished.');
@@ -139,7 +141,7 @@ describe('outcomeLines: what came out', () => {
   });
 
   it('counts the rounds and the problems that were fixed on the way', () => {
-    const round = (n: number, blocking: number) => ({ n, runId: 'r', state: 'done' as const, counts: null, blocking, reportPath: null });
+    const round = (n: number, blocking: number): ReviewRoundSummary => ({ n, runId: 'r', state: 'done', counts: null, blocking, reportPath: null });
     const loop = reviewLoop('T', 'clean', { rounds: [round(1, 3), round(2, 0)] });
     assert.equal(lines(reviewed(reviewSettings(), [loop], { tasks: [t], launches: [finished] }))[1], 'The reviewer found nothing serious in 2 rounds; 3 problems from earlier rounds were fixed.');
     const limit = reviewLoop('T', 'limit', { rounds: [round(1, 2), round(2, 2)] });

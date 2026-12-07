@@ -33,8 +33,15 @@ async function taskOf(state: ProjectState, taskId: string): Promise<Task | undef
   return state.snapshot().tasks.find((task) => task.id === taskId);
 }
 
-function done(request: { readonly taskId: string }, action: ActionName, steps: readonly ActionName[], launchId: string | null, warnings: readonly string[]): Result<ActionData> {
-  return ok({ action, taskId: request.taskId, launchId, warnings: [...new Set(warnings)], steps });
+interface DoneFacts {
+  readonly action: ActionName;
+  readonly steps: readonly ActionName[];
+  readonly launchId: string | null;
+  readonly warnings: readonly string[];
+}
+
+function done(request: { readonly taskId: string }, facts: DoneFacts): Result<ActionData> {
+  return ok({ action: facts.action, taskId: request.taskId, launchId: facts.launchId, warnings: [...new Set(facts.warnings)], steps: facts.steps });
 }
 
 /** An approval the CLI would still honour: the task is ready, so it is approved and nothing it binds has changed. */
@@ -58,7 +65,7 @@ export async function go(context: CombinedContext, request: GoRequest): Promise<
   if (!started.ok) {
     return partial('APPROVED_NOT_STARTED', 'Approved, but the worker did not start', started.error);
   }
-  return done(request, 'go', [...steps, 'start'], started.value.launchId, started.value.warnings);
+  return done(request, { action: 'go', steps: [...steps, 'start'], launchId: started.value.launchId, warnings: started.value.warnings });
 }
 
 async function newestReport(projectPath: string, taskId: string): Promise<string | null> {
@@ -80,8 +87,7 @@ export async function okAction(context: CombinedContext, request: OkRequest): Pr
   const task = await taskOf(state, request.taskId);
   const steps: ActionName[] = [];
   const warnings: string[] = [];
-  const needsApply = request.runId !== undefined && task?.applied?.runId !== request.runId;
-  if (request.runId !== undefined && needsApply) {
+  if (request.runId !== undefined && task?.applied?.runId !== request.runId) {
     const applied = await client.applyRun(projectPath, { taskId: request.taskId, runId: request.runId, by: request.by });
     if (!applied.ok) {
       return applied;
@@ -94,8 +100,12 @@ export async function okAction(context: CombinedContext, request: OkRequest): Pr
   if (!reviewed.ok) {
     return request.runId === undefined ? reviewed : partial('APPLIED_NOT_ACCEPTED', 'The files are in your project, but your OK was not recorded', reviewed.error);
   }
-  return done(request, 'ok', [...steps, 'review'], null, [...warnings, ...reviewed.value.warnings]);
+  return done(request, { action: 'ok', steps: [...steps, 'review'], launchId: null, warnings: [...warnings, ...reviewed.value.warnings] });
 }
+
+const HEX_RADIX = 16;
+const SUFFIX_DIGITS = 4;
+const SUFFIX_RANGE = HEX_RADIX ** SUFFIX_DIGITS;
 
 function stamp(now: Date): string {
   return now.toISOString().replaceAll(':', '-').replaceAll('.', '-');
@@ -118,7 +128,7 @@ export async function sendBack(context: CombinedContext, request: SendBackReques
   }
   let written: Result<string>;
   try {
-    const suffix = Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0');
+    const suffix = Math.floor(Math.random() * SUFFIX_RANGE).toString(HEX_RADIX).padStart(SUFFIX_DIGITS, '0');
     written = writeReportFile(projectPath, { folder: ['docs', 'reviews', request.taskId], name: `operator-${stamp(now)}-${suffix}.md`, replace: false }, remarkText(request, now.toISOString()));
   } catch (error) {
     written = fail('REVIEW_IO', `The remark could not be written: ${describeError(error)}`);
@@ -135,7 +145,7 @@ export async function sendBack(context: CombinedContext, request: SendBackReques
   if (!started.ok) {
     return partial('SENT_BACK_NOT_STARTED', 'Sent back, but the worker did not start', started.error);
   }
-  return done(request, 'send-back', ['review', 'start'], started.value.launchId, [...reviewed.value.warnings, ...started.value.warnings]);
+  return done(request, { action: 'send-back', steps: ['review', 'start'], launchId: started.value.launchId, warnings: [...reviewed.value.warnings, ...started.value.warnings] });
 }
 
 /** One request at a time per task, so a repeated click waits for the first and then sees what it did. */

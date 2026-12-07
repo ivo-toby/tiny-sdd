@@ -21,6 +21,13 @@ interface Section {
   readonly lines: readonly string[];
 }
 
+/** The title and level of a `#` or `##` heading line outside a code fence, otherwise null. */
+function headingOf(raw: string, fenced: boolean): { title: string; level: number } | null {
+  const heading = fenced ? null : HEADING.exec(raw);
+  const level = heading?.[1]?.length ?? 0;
+  return heading !== null && level <= 2 ? { title: heading[2] ?? '', level } : null;
+}
+
 /** The `##` sections of a brief; lines in a code fence are text, never a heading. */
 function sectionsOf(text: string): Section[] {
   const sections: { title: string; level: number; lines: string[] }[] = [];
@@ -29,10 +36,9 @@ function sectionsOf(text: string): Section[] {
     if (FENCE.test(raw)) {
       fenced = !fenced;
     }
-    const heading = fenced ? null : HEADING.exec(raw);
-    const level = heading?.[1]?.length ?? 0;
-    if (heading !== null && level <= 2) {
-      sections.push({ title: heading[2] ?? '', level, lines: [] });
+    const heading = headingOf(raw, fenced);
+    if (heading !== null) {
+      sections.push({ ...heading, lines: [] });
     } else {
       sections.at(-1)?.lines.push(raw);
     }

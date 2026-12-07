@@ -12,31 +12,41 @@ const RETRY_LABELS: Readonly<Record<PartialCode, string>> = {
   APPLIED_NOT_ACCEPTED: 'Try recording my OK again',
 };
 
+function planButtonEl(projectId: string, cardKey: string, button: Extract<ButtonSpec, { type: 'plan' }>): HTMLElement {
+  const half = button.primary ? entryOf(projectId, cardKey)?.partial : null;
+  const label = half === null || half === undefined ? button.label : RETRY_LABELS[half.code];
+  return runPlanOf({ projectId, cardKey }, button.plan, button.primary ? 'primary' : 'plain', label);
+}
+
+function panelButtonEl(projectId: string, cardKey: string, spec: CardSpec, button: Extract<ButtonSpec, { type: 'panel' }>): HTMLElement {
+  const open = entryOf(projectId, cardKey)?.panel === 'send-back';
+  const toggle = el('button', { type: 'button', class: button.primary ? 'button turn-button action-button' : 'button', 'aria-expanded': String(open), 'data-key': `${cardKey}:panel` }, button.label);
+  toggle.addEventListener('click', () => {
+    setPanel(projectId, cardKey, spec.taskId, open ? 'none' : 'send-back');
+  });
+  return toggle;
+}
+
+function parkButtonEl(projectId: string, spec: CardSpec, button: Extract<ButtonSpec, { type: 'park' }>): HTMLElement {
+  const park = el('button', { type: 'button', class: 'button ghost' }, button.label);
+  park.addEventListener('click', () => {
+    if (spec.taskId !== null) {
+      setParked(projectId, spec.taskId, true);
+    }
+  });
+  return park;
+}
+
 function buttonEl(projectId: string, cardKey: string, spec: CardSpec, button: ButtonSpec): HTMLElement {
   switch (button.type) {
-    case 'plan': {
-      const half = button.primary ? entryOf(projectId, cardKey)?.partial : null;
-      return runPlanOf(projectId, cardKey, button.plan, button.primary ? 'primary' : 'plain', half === null || half === undefined ? button.label : RETRY_LABELS[half.code]);
-    }
+    case 'plan':
+      return planButtonEl(projectId, cardKey, button);
     case 'link':
       return el('a', { class: 'button', href: button.href }, button.label);
-    case 'panel': {
-      const open = entryOf(projectId, cardKey)?.panel === 'send-back';
-      const toggle = el('button', { type: 'button', class: button.primary ? 'button turn-button action-button' : 'button', 'aria-expanded': String(open), 'data-key': `${cardKey}:panel` }, button.label);
-      toggle.addEventListener('click', () => {
-        setPanel(projectId, cardKey, spec.taskId, open ? 'none' : 'send-back');
-      });
-      return toggle;
-    }
-    case 'park': {
-      const park = el('button', { type: 'button', class: 'button ghost' }, button.label);
-      park.addEventListener('click', () => {
-        if (spec.taskId !== null) {
-          setParked(projectId, spec.taskId, true);
-        }
-      });
-      return park;
-    }
+    case 'panel':
+      return panelButtonEl(projectId, cardKey, spec, button);
+    case 'park':
+      return parkButtonEl(projectId, spec, button);
   }
 }
 
@@ -45,17 +55,29 @@ export function buttonsEl(projectId: string, cardKey: string, spec: CardSpec): H
   return el('div', { class: 'card-buttons' }, ...spec.buttons.map((button) => buttonEl(projectId, cardKey, spec, button)));
 }
 
-function fieldEl(projectId: string, cardKey: string, spec: CardSpec, plan: ActionPlan, field: FieldName): HTMLElement {
+interface FieldTarget {
+  readonly projectId: string;
+  readonly cardKey: string;
+  readonly spec: CardSpec;
+  readonly plan: ActionPlan;
+}
+
+function fieldEl(target: FieldTarget, field: FieldName): HTMLElement {
+  const { projectId, cardKey, spec, plan } = target;
+  const card = { projectId, cardKey, taskId: spec.taskId };
   const value = valuesOf(projectId, cardKey, plan)[field] ?? '';
   const control = el('input', { name: field, type: 'text', autocomplete: 'off', spellcheck: 'false', value, 'data-key': `${cardKey}:${field}` });
   control.addEventListener('input', () => {
-    setCardValue(projectId, cardKey, spec.taskId, field, control.value);
+    setCardValue(card, field, control.value);
   });
   const labelled = el('label', { class: 'action-field' }, el('span', { class: 'field-label' }, fieldLabel(field)), control);
   if (field !== 'evidence') {
     return labelled;
   }
-  const choices = attachSuggestions({ projectId, taskId: spec.taskId, id: `suggest-${cardKey}`, control, onChoose: (path) => setCardValue(projectId, cardKey, spec.taskId, 'evidence', path) });
+  const choices = attachSuggestions({ projectId, taskId: spec.taskId, id: `suggest-${cardKey}`, control, onChoose: (path) => {
+      setCardValue(card, 'evidence', path);
+    },
+  });
   return el('div', { class: 'action-evidence' }, labelled, ...choices);
 }
 
@@ -65,7 +87,7 @@ function shownFields(identity: IdentitySpec): FieldName[] {
 
 /** The fields the operator is asked for: shown while a value is missing (the name, once; a notes file when no report exists) or after "change". */
 function fieldsEl(projectId: string, cardKey: string, spec: CardSpec, identity: IdentitySpec): HTMLElement {
-  const form = el('div', { class: 'identity-fields', role: 'group', 'aria-label': 'Who is recorded, and what' }, ...shownFields(identity).map((field) => fieldEl(projectId, cardKey, spec, identity.plan, field)));
+  const form = el('div', { class: 'identity-fields', role: 'group', 'aria-label': 'Who is recorded, and what' }, ...shownFields(identity).map((field) => fieldEl({ projectId, cardKey, spec, plan: identity.plan }, field)));
   form.addEventListener('keydown', (event) => {
     // Choosing a suggestion with Enter is not a request to run the plan: the list has already taken the key.
     if (event.key === 'Enter' && !event.defaultPrevented && event.target instanceof HTMLInputElement && !event.isComposing) {
@@ -77,7 +99,8 @@ function fieldsEl(projectId: string, cardKey: string, spec: CardSpec, identity: 
 }
 
 function summaryText(identity: IdentitySpec, by: string, evidence: string): string {
-  const what = identity.note === null ? (identity.evidence === null ? `evidence ${evidence}` : `evidence ${identity.evidence}`) : `note “${identity.note}”`;
+  const shown = `evidence ${identity.evidence ?? evidence}`;
+  const what = identity.note === null ? shown : `note “${identity.note}”`;
   return `as ${by} · ${what} · `;
 }
 

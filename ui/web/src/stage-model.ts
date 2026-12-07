@@ -1,5 +1,5 @@
 import type { Launch, Task } from '../../src/api/contract.js';
-import type { ReviewLoopSummary, ReviewSettingsView } from '../../src/api/review-contract.js';
+import type { ReviewLoopState, ReviewLoopSummary, ReviewSettingsView } from '../../src/api/review-contract.js';
 import { activeLaunchOf, appliableLaunchOf, firstDifference, isRetired, launchesOf, type ProjectView } from './model.js';
 import { isLoopActive, isLoopHeld, loopOf } from './review-model.js';
 
@@ -58,23 +58,26 @@ function reviewPending(view: ProjectView, launch: Launch): boolean {
   return settings.armedAt === null || Number.isNaN(finished) || finished >= Date.parse(settings.armedAt);
 }
 
-const NO_PROBLEM = null;
+interface StageExtras {
+  readonly note?: string | null;
+  readonly problem?: Problem | null;
+}
 
-function stage(column: Column, step: StepId | null, tone: StageTone, note: string | null = null, problem: Problem | null = NO_PROBLEM): TaskStage {
-  return { column, step, tone, note, problem };
+function stage(column: Column, step: StepId | null, tone: StageTone, extras: StageExtras = {}): TaskStage {
+  return { column, step, tone, note: extras.note ?? null, problem: extras.problem ?? null };
 }
 
 function retiredStage(task: Task): TaskStage {
   const replaced = task.closure?.kind === 'superseded' || task.status === 'superseded';
   const by = task.closure?.supersededBy ?? [];
-  return stage('done', null, 'quiet', replaced ? `replaced by ${by.join(', ')}`.trim() : 'closed');
+  return stage('done', null, 'quiet', { note: replaced ? `replaced by ${by.join(', ')}`.trim() : 'closed' });
 }
 
 function blockedStage(task: Task): TaskStage {
   if (task.blockedBy.length > 0) {
-    return stage('later', null, 'quiet', `needs ${task.blockedBy.join(', ')} first`);
+    return stage('later', null, 'quiet', { note: `needs ${task.blockedBy.join(', ')} first` });
   }
-  return stage('later', null, 'quiet', 'marked blocked in a review; needs a new go');
+  return stage('later', null, 'quiet', { note: 'marked blocked in a review; needs a new go' });
 }
 
 /** Why the worker's newest launch did not give a run, in a sentence a product manager can act on. */
@@ -102,54 +105,103 @@ function roundWord(count: number): string {
   return `${String(count)} ${count === 1 ? 'round' : 'rounds'}`;
 }
 
+function reasonCode(loop: ReviewLoopSummary): string | null {
+  return loop.reason === null ? null : `${loop.reason.code}: ${loop.reason.message}`;
+}
+
+function reviewingStage(loop: ReviewLoopSummary): TaskStage {
+  return stage('review', 'review', 'live', { note: loop.state === 'verifying' ? 'checking the result' : `round ${String(loop.round)}` });
+}
+
+function limitStage(loop: ReviewLoopSummary): TaskStage {
+  return stage('review', 'review', 'problem', {
+    note: 'round limit reached',
+    problem: {
+      sentence: `The reviewer still sees problems after ${roundWord(loop.rounds.length)}, the most you allowed. Read its report, then take it as it is, send it back with a remark, or allow more rounds in Settings.`,
+      code: reasonCode(loop),
+    },
+  });
+}
+
+const fixingStage = (): TaskStage => stage('build', 'build', 'live', { note: 'fixing what the reviewer found' });
+const acceptingStage = (): TaskStage => stage('review', 'review', 'live', { note: 'being accepted by itself' });
+const cleanStage = (): TaskStage => stage('ok', 'accept', 'turn', { note: 'review clean' });
+const noStage = (): null => null;
+
+const LOOP_STAGES: Readonly<Record<ReviewLoopState, (loop: ReviewLoopSummary) => TaskStage | null>> = {
+  reviewing: reviewingStage,
+  verifying: reviewingStage,
+  recording: fixingStage,
+  starting: fixingStage,
+  awaiting_run: fixingStage,
+  applying: acceptingStage,
+  accepting: acceptingStage,
+  clean: cleanStage,
+  limit: limitStage,
+  failed: (loop) => failedLoopStage(loop),
+  accepted: noStage,
+  reviewed: noStage,
+  stopped: noStage,
+};
+
 function loopStage(loop: ReviewLoopSummary): TaskStage | null {
-  switch (loop.state) {
-    case 'reviewing':
-    case 'verifying':
-      return stage('review', 'review', 'live', loop.state === 'verifying' ? 'checking the result' : `round ${String(loop.round)}`);
-    case 'recording':
-    case 'starting':
-    case 'awaiting_run':
-      return stage('build', 'build', 'live', 'fixing what the reviewer found');
-    case 'applying':
-    case 'accepting':
-      return stage('review', 'review', 'live', 'being accepted by itself');
-    case 'clean':
-      return stage('ok', 'accept', 'turn', 'review clean');
-    case 'limit':
-      return stage('review', 'review', 'problem', 'round limit reached', {
-        sentence: `The reviewer still sees problems after ${roundWord(loop.rounds.length)}, the most you allowed. Read its report, then take it as it is, send it back with a remark, or allow more rounds in Settings.`,
-        code: loop.reason === null ? null : `${loop.reason.code}: ${loop.reason.message}`,
-      });
-    case 'failed':
-      return failedLoopStage(loop);
-    default:
-      return null;
-  }
+  return LOOP_STAGES[loop.state](loop);
 }
 
 function failedLoopStage(loop: ReviewLoopSummary): TaskStage {
-  const code = loop.reason === null ? null : `${loop.reason.code}: ${loop.reason.message}`;
+  const code = reasonCode(loop);
   if (loop.reason?.code === 'RUN_NOT_COMPLETED') {
-    return stage('build', 'build', 'problem', 'the revision run failed', { sentence: 'The worker did not finish the fixes the reviewer asked for. Start it again, or take the result as it is.', code });
+    return stage('build', 'build', 'problem', { note: 'the revision run failed', problem: { sentence: 'The worker did not finish the fixes the reviewer asked for. Start it again, or take the result as it is.', code } });
   }
-  return stage('review', 'review', 'problem', 'the review failed', { sentence: 'The review could not finish. Take the result as it is, or send it back with a remark.', code });
+  return stage('review', 'review', 'problem', { note: 'the review failed', problem: { sentence: 'The review could not finish. Take the result as it is, or send it back with a remark.', code } });
+}
+
+function latestProblemStage(view: ProjectView, task: Task): TaskStage | null {
+  const latest = launchesOf(view, task.id)[0];
+  const problem = latest === undefined ? null : workerProblem(latest);
+  if (problem === null) {
+    return null;
+  }
+  return stage('build', 'build', 'problem', { note: problem.code?.startsWith('outcome stopped') === true ? 'stopped' : 'did not finish', problem });
+}
+
+function finishedStage(view: ProjectView, task: Task): TaskStage | null {
+  const finished = appliableLaunchOf(view, task.id);
+  if (finished === undefined || task.applied?.runId === finished.runId) {
+    return null;
+  }
+  return reviewPending(view, finished) ? stage('review', 'review', 'live', { note: 'the reviewer starts soon' }) : stage('ok', 'accept', 'turn', { note: 'built, waits for your OK' });
 }
 
 function readyStage(view: ProjectView, task: Task): TaskStage {
   if (task.applied !== null && task.review === null) {
-    return stage('ok', 'accept', 'turn', 'in your project, waits for your OK');
+    return stage('ok', 'accept', 'turn', { note: 'in your project, waits for your OK' });
   }
-  const finished = appliableLaunchOf(view, task.id);
-  if (finished !== undefined && task.applied?.runId !== finished.runId) {
-    return reviewPending(view, finished) ? stage('review', 'review', 'live', 'the reviewer starts soon') : stage('ok', 'accept', 'turn', 'built, waits for your OK');
+  return finishedStage(view, task) ?? latestProblemStage(view, task) ?? stage('build', 'build', 'turn', { note: task.review?.verdict === 'revision' ? 'sent back, waits for the worker' : 'approved, not started' });
+}
+
+function approvalStage(task: Task): TaskStage | null {
+  if (task.status !== 'pending_approval' && task.status !== 'stale_approval') {
+    return null;
   }
-  const latest = launchesOf(view, task.id)[0];
-  const problem = latest === undefined ? null : workerProblem(latest);
-  if (problem !== null) {
-    return stage('build', 'build', 'problem', problem.code?.startsWith('outcome stopped') === true ? 'stopped' : 'did not finish', problem);
+  return stage('go', 'go', 'turn', { note: task.status === 'stale_approval' ? 'changed since your go' : null });
+}
+
+function statusStage(task: Task): TaskStage | null {
+  if (task.status === 'accepted') {
+    return stage('done', null, 'ok');
   }
-  return stage('build', 'build', 'turn', task.review?.verdict === 'revision' ? 'sent back, waits for the worker' : 'approved, not started');
+  return task.status === 'blocked' ? blockedStage(task) : approvalStage(task);
+}
+
+function activeStage(view: ProjectView, task: Task): TaskStage | null {
+  const active = activeLaunchOf(view, task.id);
+  return active === undefined ? null : stage('build', 'build', 'live', { note: active.state === 'stopping' ? 'stopping' : null });
+}
+
+function heldLoopStage(view: ProjectView, task: Task): TaskStage | null {
+  const loop = loopOf(view, task.id);
+  return loop !== undefined && (isLoopActive(loop) || isLoopHeld(loop)) ? loopStage(loop) : null;
 }
 
 /** Where a task is: its column on the board, its step, and what it waits for. */
@@ -157,28 +209,11 @@ export function stageOf(view: ProjectView, task: Task): TaskStage {
   if (isRetired(task)) {
     return retiredStage(task);
   }
-  if (task.status === 'accepted') {
-    return stage('done', null, 'ok');
+  const early = statusStage(task) ?? activeStage(view, task) ?? heldLoopStage(view, task);
+  if (early !== null) {
+    return early;
   }
-  if (task.status === 'blocked') {
-    return blockedStage(task);
-  }
-  if (task.status === 'pending_approval' || task.status === 'stale_approval') {
-    return stage('go', 'go', 'turn', task.status === 'stale_approval' ? 'changed since your go' : null);
-  }
-  const active = activeLaunchOf(view, task.id);
-  if (active !== undefined) {
-    return stage('build', 'build', 'live', active.state === 'stopping' ? 'stopping' : null);
-  }
-  const loop = loopOf(view, task.id);
-  const fromLoop = loop !== undefined && (isLoopActive(loop) || isLoopHeld(loop)) ? loopStage(loop) : null;
-  if (fromLoop !== null) {
-    return fromLoop;
-  }
-  if (task.status === 'stale') {
-    return stage('ok', 'accept', 'turn', 'changed since you accepted it');
-  }
-  return readyStage(view, task);
+  return task.status === 'stale' ? stage('ok', 'accept', 'turn', { note: 'changed since you accepted it' }) : readyStage(view, task);
 }
 
 export interface Part {

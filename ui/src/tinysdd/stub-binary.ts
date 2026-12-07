@@ -128,7 +128,7 @@ export function createStub(directory: string = makeTempDir()): Stub {
     path,
     directory,
     set(control) {
-      current = { ...current, ...control, replay: { ...current.replay, ...control.replay }, passthrough: { ...current.passthrough, ...control.passthrough }, failing: control.failing === undefined ? current.failing : control.failing };
+      current = { ...current, ...control, replay: { ...current.replay, ...control.replay }, passthrough: { ...current.passthrough, ...control.passthrough }, failing: control.failing ?? current.failing };
       write(current);
     },
     calls() {

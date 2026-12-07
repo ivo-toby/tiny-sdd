@@ -31,6 +31,32 @@ function parkedEl(projectId: string, spec: CardSpec): HTMLLIElement {
   return el('li', { class: 'card turn-item card-parked', id: spec.anchor, tabindex: '-1', 'data-task': spec.taskId ?? undefined }, el('span', { class: 'mono muted' }, spec.heading), ' ', el('span', { class: 'muted' }, 'Not yet, as you chose in this browser. It still waits for you.'), ' ', back);
 }
 
+function bodyEl(projectId: string, cardKey: string, spec: CardSpec): HTMLElement {
+  return el(
+    'div',
+    { class: 'card-body' },
+    el('div', { class: 'card-left' }, ...spec.left.map((section) => sectionEl(projectId, cardKey, section))),
+    spec.right === null ? null : el('div', { class: 'card-right' }, factsEl(spec.right.title, spec.right.lines)),
+  );
+}
+
+function actionsEl(projectId: string, cardKey: string, spec: CardSpec): HTMLElement | null {
+  return spec.buttons.length === 0 ? null : el('div', { class: 'card-actions' }, buttonsEl(projectId, cardKey, spec), identityEl(projectId, cardKey, spec));
+}
+
+function introEls(spec: CardSpec): (HTMLElement | null)[] {
+  return [
+    spec.subject === null ? null : el('p', { class: 'turn-subject' }, spec.subject),
+    spec.steps.length === 0 ? null : stepsEl(spec.steps),
+    spec.problem === null ? null : problemEl(spec.problem.sentence, spec.problem.code, 'stage'),
+    spec.intro === null ? null : el('p', { class: 'card-intro' }, spec.intro),
+  ];
+}
+
+function headEl(spec: CardSpec): HTMLElement {
+  return el('div', { class: 'card-head' }, el('span', { class: 'badge mono' }, spec.tag), el('h3', { class: 'turn-title' }, spec.heading), helpButton('your-turn'));
+}
+
 /** One card of the inbox: what the part is, which step it is at, what the button does and what follows. */
 export function taskCardEl(projectId: string, spec: CardSpec): HTMLLIElement {
   if (spec.taskId !== null && isParked(projectId, spec.taskId)) {
@@ -40,19 +66,11 @@ export function taskCardEl(projectId: string, spec: CardSpec): HTMLLIElement {
   return el(
     'li',
     { class: `card turn-item task-card${spec.tag === 'YOUR TURN' ? '' : ' turn-blocked'}`, id: spec.anchor, tabindex: '-1', 'data-task': spec.taskId ?? undefined, 'data-feature-card': spec.taskId === null ? spec.key : undefined },
-    el('div', { class: 'card-head' }, el('span', { class: 'badge mono' }, spec.tag), el('h3', { class: 'turn-title' }, spec.heading), helpButton('your-turn')),
-    spec.subject === null ? null : el('p', { class: 'turn-subject' }, spec.subject),
-    spec.steps.length === 0 ? null : stepsEl(spec.steps),
-    spec.problem === null ? null : problemEl(spec.problem.sentence, spec.problem.code, 'stage'),
-    spec.intro === null ? null : el('p', { class: 'card-intro' }, spec.intro),
-    el(
-      'div',
-      { class: 'card-body' },
-      el('div', { class: 'card-left' }, ...spec.left.map((section) => sectionEl(projectId, cardKey, section))),
-      spec.right === null ? null : el('div', { class: 'card-right' }, factsEl(spec.right.title, spec.right.lines)),
-    ),
+    headEl(spec),
+    ...introEls(spec),
+    bodyEl(projectId, cardKey, spec),
     failureEl(projectId, cardKey),
-    spec.buttons.length === 0 ? null : el('div', { class: 'card-actions' }, buttonsEl(projectId, cardKey, spec), identityEl(projectId, cardKey, spec)),
+    actionsEl(projectId, cardKey, spec),
     sendBackEl(projectId, cardKey, spec),
     detailsEl(projectId, spec),
   );

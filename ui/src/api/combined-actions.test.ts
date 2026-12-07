@@ -238,7 +238,7 @@ describe('the one-click routes', () => {
       const sent = writes().slice(before);
       assert.equal(sent.length, 2);
       const match = /^task review --id=alpha --verdict=revision --evidence=(docs\/reviews\/alpha\/operator-[^ ]+\.md) --by=ivo$/u.exec(sent[0] ?? '');
-      assert.ok(match?.[1], sent[0]);
+      assert.ok(match?.[1] !== undefined && match[1] !== '', sent[0]);
       assert.equal(sent[1], `worker start --task=alpha --base-run=${RUN}`);
       const text = readFileSync(join(h.projectPath('alpha'), match[1]), 'utf8');
       assert.match(text, /Please keep the old flag\./u);

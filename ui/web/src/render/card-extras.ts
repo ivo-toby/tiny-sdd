@@ -39,7 +39,7 @@ export function sendBackEl(projectId: string, cardKey: string, spec: CardSpec): 
   const remark = el('textarea', { name: 'remark', rows: '4', 'data-key': `${cardKey}:remark` });
   remark.value = values.remark ?? '';
   remark.addEventListener('input', () => {
-    setCardValue(projectId, cardKey, spec.taskId, 'remark', remark.value);
+    setCardValue({ projectId, cardKey, taskId: spec.taskId }, 'remark', remark.value);
   });
   const busy = entry.busy === plan.key;
   const send = el('button', { type: 'submit', class: 'button turn-button action-button', ...(busy ? { 'aria-busy': 'true' } : {}) }, busy ? 'Working…' : 'Send it back and start the worker');

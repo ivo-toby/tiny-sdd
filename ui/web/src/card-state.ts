@@ -7,6 +7,13 @@ import type { Failure } from './api.js';
 import { activeLaunchOf, type ProjectView } from './model.js';
 import { notify } from './store.js';
 
+/** Where a card lives: its project, its key and the task it belongs to, if any. */
+export interface CardAddress {
+  readonly projectId: string;
+  readonly cardKey: string;
+  readonly taskId: string | null;
+}
+
 /** Failures that come after a first step went through: the card says so and offers the second step again. */
 export type PartialCode = 'APPROVED_NOT_STARTED' | 'APPLIED_NOT_ACCEPTED' | 'SENT_BACK_NOT_STARTED';
 
@@ -77,8 +84,8 @@ export function ready(projectId: string, cardKey: string, plan: ActionPlan): boo
 }
 
 /** Typing changes no view, so it does not redraw. */
-export function setCardValue(projectId: string, cardKey: string, taskId: string | null, field: FieldName, value: string): void {
-  ensure(projectId, cardKey, taskId).values[field] = value;
+export function setCardValue(card: CardAddress, field: FieldName, value: string): void {
+  ensure(card.projectId, card.cardKey, card.taskId).values[field] = value;
 }
 
 export function setEditing(projectId: string, cardKey: string, taskId: string | null, editing: boolean): void {
@@ -105,8 +112,9 @@ function partialOf(error: Failure): HalfDone | null {
   return { code, text: error.message, cliCode: error.cli?.code ?? null };
 }
 
-function succeeded(projectId: string, cardKey: string, plan: ActionPlan, values: Values, data: ActionData): void {
-  const entry = ensure(projectId, cardKey, plan.taskId);
+function succeeded(card: Pick<CardAddress, 'projectId' | 'cardKey'>, plan: ActionPlan, reply: { readonly values: Values; readonly data: ActionData }): void {
+  const { values, data } = reply;
+  const entry = ensure(card.projectId, card.cardKey, plan.taskId);
   Object.assign(entry, { busy: null, error: null, partial: null, panel: 'none', editing: false });
   entry.values = Object.fromEntries(Object.entries(entry.values).filter(([field]) => field === 'by' || field === 'reason'));
   const by = values.by?.trim();
@@ -136,7 +144,7 @@ export async function runCard(projectId: string, cardKey: string, plan: ActionPl
   changed();
   const reply = await api.postAction(projectId, plan.path, plan.body(values));
   if (reply.ok) {
-    succeeded(projectId, cardKey, plan, values, reply.data);
+    succeeded({ projectId, cardKey }, plan, { values, data: reply.data });
   } else if (lost(reply.error)) {
     entry.busy = null;
   } else {

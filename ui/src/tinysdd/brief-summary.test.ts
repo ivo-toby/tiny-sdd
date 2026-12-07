@@ -51,6 +51,6 @@ describe('briefSummary', () => {
     assert.equal(briefSummary('## For the operator\r\n\r\nWhat gets built:\r\n- a\r\n')?.built, '- a');
     const long = briefSummary(`## Outcome and boundaries\n\n${'word '.repeat(600)}\n`);
     assert.ok((long?.built.length ?? 0) <= MAX_SUMMARY_CHARS);
-    assert.ok(long?.built.endsWith('…'));
+    assert.equal(long?.built.endsWith('…'), true);
   });
 });

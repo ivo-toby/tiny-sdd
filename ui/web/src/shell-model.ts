@@ -106,7 +106,11 @@ function countWord(count: number): string {
 
 /** `One part waits for your go`, `Two parts wait for your OK`: a sentence per place of the board that has parts in it. */
 function placeSentence(count: number, one: string, many: string): string | null {
-  return count === 0 ? null : `${countWord(count)} ${count === 1 ? `part ${one}` : `parts ${many}`}.`;
+  if (count === 0) {
+    return null;
+  }
+  const what = count === 1 ? `part ${one}` : `parts ${many}`;
+  return `${countWord(count)} ${what}.`;
 }
 
 const PLACES: readonly { readonly column: Column; readonly one: string; readonly many: string }[] = [

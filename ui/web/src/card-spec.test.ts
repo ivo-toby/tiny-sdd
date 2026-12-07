@@ -143,7 +143,7 @@ describe('the other cards', () => {
     assert.ok(item !== undefined);
     const spec = featureCard('p', v, item);
     assert.equal(spec?.heading, 'Feature f is ready to accept');
-    assert.equal(spec?.buttons[0]?.label, 'Accept the feature');
-    assert.equal(spec?.right?.title, 'What happens when you accept');
+    assert.equal(spec.buttons[0]?.label, 'Accept the feature');
+    assert.equal(spec.right?.title, 'What happens when you accept');
   });
 });

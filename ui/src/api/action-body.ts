@@ -143,8 +143,11 @@ export function parseOk(params: Params, raw: unknown): Result<OkRequest> {
   if (by === undefined) {
     return invalid(NEEDS.by);
   }
-  if (!runId.ok || (given !== undefined && evidence === undefined)) {
-    return runId.ok ? invalid(NEEDS.evidence) : runId;
+  if (!runId.ok) {
+    return runId;
+  }
+  if (given !== undefined && evidence === undefined) {
+    return invalid(NEEDS.evidence);
   }
   return ok({ taskId, by, ...(runId.value === undefined ? {} : { runId: runId.value }), ...(evidence === undefined ? {} : { evidence }) });
 }
