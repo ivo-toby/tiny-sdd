@@ -23,6 +23,7 @@ repeat). Baselines, pass@1 / pass@2 / minutes per task:
 | gemma26lim (32k tokens, 20 min timeout) | titan/llamacpp/gemma4-26b-a4b-2x64k | 78.3 | 94.2 | 9.0 |
 | gemma26 | titan/llamacpp/gemma4-26b-a4b-2x64k | 75.8 | 88.4 | 6.0 |
 | qwen4 (2026-12-06, run `qwen4`, Pi 1.5.2, thinking high) | titan/llamacpp/qwen4-35b-a3b-131k | 71.5 | 88.4 | 1.3 |
+| caveling (2026-12-07, run `caveling`, Pi 1.5.2) | titan/llamacpp/caveling-128k | 79.2 | 96.1 | 1.4 |
 | qwen38pi | titan/llamacpp/qwen3.8-pi-q4km-128k | 70.0 | 86.5 | 1.6 |
 | flint (partial, 188/207, no Rust) | titan/llamacpp/flint-ud-q3-256k | 69.7 | 87.8 | 6.2 |
 | qwen38q3 | titan/llamacpp/qwen3.8-q3-2x64k | 69.6 | 84.5 | 3.4 |
@@ -66,6 +67,8 @@ high**, parallel 1, 10 minute timeout, one repeat.
 - Failure features: 14 tests failed, 5 compile errors, 3 response token limit, 3 no edits, 2 worker timeouts, 2 test timeouts. The token limit hits and the worker timeouts were runaway generation (about 33k output tokens in 8 to 10 minutes), so a longer timeout would not have helped; two-bucket hit the limit in Go and in Java.
 - Compared with qwen36mt32 (the previous Qwen 35B-A3B, 66.7 / 87.0), pass@1 is about 5 points higher and it is twice as fast (1.3 vs 2.7 min/task), but the thinking level and Pi version differ, so the comparison is not paired.
 - The card is `profiles/titan-qwen4-35b-a3b-131k-v1.json`. No instruction candidates were tried.
+
+**caveling (2026-12-07).** Caveling-2-Mini NVFP4 on `titan/llamacpp/caveling-128k`, thinking medium (same as inkling2sq20), Pi 1.5.2, run `caveling`. pass@1 79.2, pass@2 96.1, 1.4 min/task: best Titan pass@2, close to inkling2sq20 at 60% of its time. One runaway timeout, no token-limit hits. Card `profiles/titan-caveling-2-mini-128k-v1.json`.
 
 **Instruction candidates so far (Phase 3):** none was kept.
 - **qwen38nextflash:** 3 rounds, 9 candidates. On holdout, pass@1 improved by +3.8 and +2.9 points. Both were rejected because the improvement was not above 5 points and Go dropped.
@@ -183,6 +186,15 @@ $B card --run main --model qwen4 --into profiles/titan-qwen4-35b-a3b-131k-v1.jso
 ```
 
 The run uses Pi 1.5.2, like inkling2sq20; the older baselines used Pi 1.0.0.
+### Step 4: caveling baseline (done 2026-12-07: pass@1 79.2, pass@2 96.1, 1.4 min/task)
+
+Caveling-2-Mini (NVFP4, llama.cpp, route `titan/llamacpp/caveling-128k`) as model
+key `caveling`, thinking `medium` like `inkling2sq20`, so the two compare
+directly. Run dir `$DATA/runs/caveling`, start with `runs/caveling/start.sh`
+(Pi 1.5.2, LAN gateway). If the chat template rejects `medium` (400 on every
+request, as with qwen4), switch to `high` and note it. Afterwards: `report`,
+`card --into profiles/<new id>.json`, update the README table and run
+`node bench/polyglot/readme-chart.mjs`.
 
 ### Rules that stay in force
 
