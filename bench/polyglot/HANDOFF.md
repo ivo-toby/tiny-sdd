@@ -196,7 +196,7 @@ request, as with qwen4), switch to `high` and note it. Afterwards: `report`,
 `card --into profiles/<new id>.json`, update the README table and run
 `node bench/polyglot/readme-chart.mjs`.
 
-### Step 4: qwen4xh, Qwen4 with reasoning effort xhigh (prepared 2026-12-06)
+### Step 5: qwen4xh, Qwen4 with reasoning effort xhigh (prepared 2026-12-06)
 
 qwen4 thinks briefly (median about 1,400 output tokens per attempt) and scored
 71.5 / 88.4. The Qwen4 template turns the effort level into one sentence in
