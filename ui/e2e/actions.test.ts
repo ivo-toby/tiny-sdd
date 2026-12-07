@@ -123,7 +123,8 @@ describe('task actions in a browser', () => {
   it('says go with one click: the name is asked once, then the part is approved and the worker starts', async () => {
     projectBecomes('waiting');
     const { page, card, problems, close } = await openCard(false);
-    await card.getByRole('heading', { name: /^Part 1 of 1: / }).waitFor();
+    await card.getByRole('heading', { name: 'Part 1 of 1: validate reservations' }).waitFor();
+    assert.equal(await card.locator('.task-id').innerText(), 'T-001', 'the id is a small label, not part of the title');
     await card.getByText('What gets built').waitFor();
     const go = card.getByRole('button', { name: 'Go: build this part' });
     // No name is known: the click opens the fields and sends nothing.
@@ -212,7 +213,7 @@ describe('task actions in a browser', () => {
     writeFileSync(join(project(), 'docs', 'reviews', 'T-001.md'), '# Review of T-001\n');
     touchTasks(project(), (counter += 1));
     const { page, card, problems, close } = await openCard();
-    await card.getByRole('heading', { name: 'Part 1 of 1 is built' }).waitFor();
+    await card.getByText('It is built.', { exact: true }).waitFor();
     await card.getByText('What came out').waitFor();
     await card.getByText('What happens when you say OK').waitFor();
     const ok = card.getByRole('button', { name: 'OK: take it into the project' });
@@ -289,7 +290,7 @@ describe('task actions in a browser', () => {
     touchTasks(project(), (counter += 1));
     await card.getByText('Reservations with a bad date range are refused.').waitFor();
     assert.equal(await card.getByText('A second paragraph that stays out of the card.').count(), 0);
-    await card.getByText("The first paragraph of the brief's outcome.").waitFor();
+    await card.getByText('The first paragraph of the brief.').waitFor();
     assert.equal(await card.getByText('Done when').count(), 0, 'no "Done when" is invented');
     assert.match((await card.getByRole('link', { name: 'Read the full brief' }).getAttribute('href')) ?? '', /\/t\/T-001$/u);
     assert.equal(readFileSync(brief, 'utf8').includes('## For the operator'), false, 'the daemon edits no brief');

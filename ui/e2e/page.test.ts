@@ -437,7 +437,7 @@ describe('the page in a browser', () => {
       return marker;
     }), 1, 'the page did not reload');
     await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Inbox/ }).click();
-    await turn.locator('#card-T-002').getByRole('heading', { name: 'Part 2 of 4 is built' }).waitFor();
+    await turn.locator('#card-T-002').getByText('It is built.', { exact: true }).waitFor();
     await showCli(turn.locator('#card-T-002'));
     assert.match(await turn.innerText(), /task review --id T-002 --verdict <accepted\|revision\|blocked> --evidence <path> --by <you>/);
     await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();

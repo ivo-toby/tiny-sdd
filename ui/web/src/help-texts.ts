@@ -14,11 +14,11 @@ const topic = (title: string, ...lines: readonly (string | HelpLine)[]): HelpTop
 const WAITS = 'waits for you';
 
 const STATUS_LINES: readonly HelpLine[] = [
-  { term: WAITS, text: 'A decision is yours: approve the task, apply a finished run, or review an applied run.' },
+  { term: WAITS, text: 'A decision is yours: say go to the part, or say OK to a part that is built.' },
   { term: 'running', text: 'A worker is working on it in a copy of the project. Your files are not touched.' },
   { term: 'ready', text: 'Approved, and every task it depends on is accepted. A worker can start.' },
   { term: 'blocked', text: 'It cannot start: a task it depends on is not accepted yet, or its review said blocked.' },
-  { term: 'accepted', text: 'You reviewed the applied run and accepted it. The verdict binds the project files.' },
+  { term: 'accepted', text: 'You said OK. The files are in your project and the part is recorded as accepted.' },
   { term: 'stale', text: 'It was accepted, but its inputs or files changed since. Review it again.' },
   { term: 'closed', text: 'No longer needed. It asks nothing of you.' },
   { term: 'superseded', text: 'Retired in favour of one or more replacement tasks.' },
@@ -36,7 +36,7 @@ export const HELP = {
   'status:stale': topic('Stale', statusLine('stale')),
   'status:closed': topic('Closed', statusLine('closed')),
   'status:superseded': topic('Superseded', statusLine('superseded')),
-  'your-turn': topic('Your turn', 'These are the things only you can do: approve a task, start a worker, apply a finished run, review an applied run, accept a feature.', 'TinySDD does none of them on its own. Each step waits until you press its button.'),
+  'your-turn': topic('Your turn', 'These are the things only you can do: say go to a part, say OK to a part that is built, accept a feature, read a document.', 'TinySDD does none of them on its own. Each step waits until you press its button.'),
   approve: topic('Approve', 'Approving says you read the task and let a worker be dispatched for it.', 'The approval binds the task as it is now: its brief, checks, allowed and protected paths and dependencies. If one of them changes, the approval goes stale and you approve again.', 'Approving does not start a worker.'),
   start: topic('Start a worker', 'Starts a worker in the background for this task. It works in a disposable copy of the project, not in your files, and hands back a candidate.', 'You can follow the run while it works, and stop it.'),
   go: topic('Go', 'Says you read the part and starts the worker, in one click. TinySDD records your name and note with the approval; it binds the brief, the checks and the paths as they are now.', 'If the worker cannot start, the approval stands. The card says so and offers to start the worker again.'),
@@ -97,4 +97,4 @@ export function statusHelpKey(label: string): HelpKey {
   }
 }
 
-export const FIRST_VISIT_HINT = 'TinySDD works one small task at a time. You approve a task, then start a worker; it edits a copy of the project, not your files. When it finishes, you apply the run and review it, and your verdict binds the files. Only the items in the Inbox need you, and every ? button explains the word next to it.';
+export const FIRST_VISIT_HINT = 'Every part goes through the same steps, and two of them are yours: you say go, and you say OK. The Inbox shows what waits for you; every ? button explains the word next to it.';

@@ -130,7 +130,7 @@ export function inboxLead(view: ProjectView): string {
   const counts = new Map(columns.map((column) => [column.column, column.chips.length]));
   const places = PLACES.flatMap((place) => placeSentence(counts.get(place.column) ?? 0, place.one, place.many) ?? []);
   const paper = documents === 0 ? [] : [`${countWord(documents)} ${documents === 1 ? 'document waits' : 'documents wait'} for you.`];
-  const progress = live.length === 0 ? [] : [`${String(done)} of ${String(live.length)} parts are done.`];
+  const progress = live.length === 0 ? [] : [`${String(done)} of ${String(live.length)} ${live.length === 1 ? 'part is' : 'parts are'} done.`];
   const all = [...progress, ...places, ...paper];
   return all.length === 0 ? 'Nothing waits for you.' : all.join(' ');
 }

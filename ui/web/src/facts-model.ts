@@ -42,7 +42,8 @@ export interface WorkerChoice {
 
 export function workerOf(view: ProjectView, task: Task): WorkerChoice {
   const names = Object.keys(view.workers);
-  const chosen = task.worker ?? (names.length === 1 ? (names[0] ?? null) : null);
+  const defaultName = names.find((name) => view.workers[name]?.isDefault === true) ?? (names.length === 1 ? (names[0] ?? null) : null);
+  const chosen = task.worker ?? defaultName;
   return { name: chosen, model: modelOf(view, chosen) };
 }
 

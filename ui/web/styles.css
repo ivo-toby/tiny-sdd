@@ -4427,3 +4427,13 @@ a.button.primary {
     transition: none;
   }
 }
+
+.task-id {
+  align-self: center;
+  padding: 1px 6px;
+  color: var(--muted);
+  font-size: 11px;
+  background: var(--status-bg);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}

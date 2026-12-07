@@ -302,7 +302,7 @@ describe('reading the page in a browser', () => {
     await page.goto(url('/p/alpha'));
     const hint = page.locator('.first-hint');
     await hint.waitFor();
-    assert.match(await hint.innerText(), /Only the items in the Inbox need you/);
+    assert.match(await hint.innerText(), /two of them are yours/);
     await hint.getByRole('button', { name: 'Got it' }).click();
     await hint.waitFor({ state: 'hidden' });
     await page.reload();

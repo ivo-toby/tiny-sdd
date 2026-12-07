@@ -73,6 +73,14 @@ describe('goFacts: what happens when you say go', () => {
     assert.equal(text(goFacts(often, t))[0], '→ coder (inkling-2-mini) builds it, usually about 4 min');
   });
 
+  it('falls back to the worker the project names as default, else the only worker, else "the default worker"', () => {
+    const plain = task('P');
+    const named = { coder: { provider: 'p', model: 'inkling-2-mini' }, spare: { provider: 'p', model: 'other', isDefault: true } };
+    assert.deepEqual(workerOf(view({ workers: named }), plain), { name: 'spare', model: 'other' });
+    assert.equal(text(goFacts(view({ tasks: [plain], workers: named }), plain))[0], '→ spare (other) builds it');
+    assert.deepEqual(workerOf(view({ workers: named }), task('Q', { worker: 'coder' })), { name: 'coder', model: 'inkling-2-mini' });
+  });
+
   it('falls back to the only worker of the project, and to "the default worker" when the project has several', () => {
     const plain = task('P');
     assert.deepEqual(workerOf(view({ workers: { coder: WORKERS.coder } }), plain), { name: 'coder', model: 'inkling-2-mini' });

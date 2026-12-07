@@ -35,7 +35,7 @@ describe('briefSummary', () => {
 
   it('falls back when the operator section is empty, and gives null when neither section has text', () => {
     assert.equal(briefSummary(`## For the operator\n\n\n${OUTCOME}`)?.source, 'outcome');
-    assert.equal(briefSummary('# Only a title\n\nplain text'), null);
+    assert.equal(briefSummary('# Only a title\n\n## Sources\n\nplain text'), null);
     assert.equal(briefSummary('## Outcome and boundaries\n\n\n## Sources\n\ntext'), null);
     assert.equal(briefSummary(''), null);
   });
@@ -52,5 +52,33 @@ describe('briefSummary', () => {
     const long = briefSummary(`## Outcome and boundaries\n\n${'word '.repeat(600)}\n`);
     assert.ok((long?.built.length ?? 0) <= MAX_SUMMARY_CHARS);
     assert.equal(long?.built.endsWith('…'), true);
+  });
+
+  it('reads a brief shaped like the ones in a project: a "Task brief:" title, a Status line, then the outcome', () => {
+    const real = [
+      '# Task brief: check command on the command line',
+      '',
+      'Status: approved in conversation',
+      '',
+      '## Outcome and boundaries',
+      '',
+      'The command `check` reports every problem it finds and exits non-zero.',
+      'It does not change any file.',
+      '',
+      'Out of scope: the editor plugin.',
+      '',
+      '## Sources and open decisions',
+      '',
+      '- docs/spec.md: the exit codes.',
+      '',
+    ].join('\n');
+    assert.deepEqual(briefSummary(real), { source: 'outcome', built: 'The command `check` reports every problem it finds and exits non-zero.\nIt does not change any file.', doneWhen: null });
+  });
+
+  it('takes the text under the title, after the Status line, when a brief has no outcome section', () => {
+    const summary = briefSummary('# Task brief: x\n\nStatus: draft\n\nIt adds a thing.\n\n## Sources\n\n- a\n');
+    assert.equal(summary?.built, 'It adds a thing.');
+    assert.equal(briefSummary('# Task brief: x\n\nStatus: draft\n\n## Sources\n\n- a\n'), null);
+    assert.equal(briefSummary('## 1. Outcome and boundaries\n\nNumbered heading text.\n')?.built, 'Numbered heading text.');
   });
 });

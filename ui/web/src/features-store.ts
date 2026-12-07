@@ -88,3 +88,27 @@ export function setFlag(key: string, value: boolean): void {
 export function isBehind(open: OpenDocument): boolean {
   return open.view !== null && open.shown !== null && open.view.digest !== open.shown.digest;
 }
+
+/** What the page can say of a document when it decides which version is on screen. */
+interface Readable {
+  readonly digest: string | null;
+  readonly loop: { readonly state: string } | null;
+}
+
+function working(view: Readable | null): boolean {
+  return view?.loop?.state === 'writing' || view?.loop?.state === 'reviewing';
+}
+
+/**
+ * The version on screen after a read. Nothing was on screen to read yet (no file): the first text that appears is the one the
+ * reader sees, not a change. While a model writes or reviews the document, and in the read that finds it just ended, the page
+ * follows the file too: the operator has not been offered a version yet, and the files land one after the other, so a read in
+ * the middle must not become the version every later one is compared with. After that the version on screen stays until the
+ * operator reads the newer one.
+ */
+export function shownAfter<T extends Readable>(previous: T | null, shown: T | null, view: T): T {
+  if (working(view) || working(previous) || (shown?.digest ?? null) === null) {
+    return view;
+  }
+  return shown ?? view;
+}

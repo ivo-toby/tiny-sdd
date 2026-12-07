@@ -62,7 +62,7 @@ describe('project state', () => {
     assert.deepEqual(snapshot.launches.map((launch) => launch.state), ['finished']);
     assert.equal(snapshot.usage['feat-one']?.frontier.knownSubtotals['input'], 100);
     assert.deepEqual(snapshot.features, { 'feat-one': { accepted: false, stale: true, eligible: false } }, 'the acceptance state comes from the same report');
-    assert.deepEqual(snapshot.workers, { qwen: { provider: 'local', model: 'qwen3-coder-30b' }, glm: { provider: 'zai', model: 'glm-4.6' } });
+    assert.deepEqual(snapshot.workers, { qwen: { provider: 'local', model: 'qwen3-coder-30b', isDefault: true }, glm: { provider: 'zai', model: 'glm-4.6' } });
     assert.equal(snapshot.lastError, null);
     assert.match(snapshot.refreshedAt ?? '', /^\d{4}-/);
   });

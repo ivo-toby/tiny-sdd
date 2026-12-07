@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { featureCard, taskCard, type ButtonSpec, type CardSpec } from './card-spec.js';
+import { featureCard, plainTitle, taskCard, type ButtonSpec, type CardSpec } from './card-spec.js';
 import { launch, reviewed, reviewLoop, reviewSettings, task, view } from './test-fixtures.js';
 import { turnItems } from './turn.js';
 
@@ -65,7 +65,7 @@ describe('the card of a part that waits for your OK', () => {
     const t = task('T', { approval: APPROVAL, title: 'The check command' });
     const v = reviewed(reviewSettings(), [reviewLoop('T', 'clean', { rounds: [round] })], { tasks: [t], launches: [finished] });
     const spec = cardFor(v);
-    assert.equal(spec.heading, 'Part 1 of 1 is built and reviewed');
+    assert.equal(spec.intro, 'It is built and reviewed.');
     assert.deepEqual(spec.left.map((section) => section.title), ['What came out']);
     assert.equal(spec.right?.title, 'What happens when you say OK');
     assert.deepEqual(labels(spec.buttons), ['OK: take it into the project', 'Look at the changes', 'Send it back with a remark…']);
@@ -78,7 +78,7 @@ describe('the card of a part that waits for your OK', () => {
   it('asks for the evidence file when there is no report (the review loop is off) and never offers one it does not have', () => {
     const t = task('T', { approval: APPROVAL });
     const spec = cardFor(view({ tasks: [t], launches: [finished] }));
-    assert.equal(spec.heading, 'Part 1 of 1 is built');
+    assert.equal(spec.intro, 'It is built.');
     const [ok] = spec.buttons;
     assert.ok(ok?.type === 'plan' && ok.plan.fields.join() === 'by,evidence');
     assert.equal(spec.identity?.evidence, null);
@@ -95,14 +95,14 @@ describe('the card of a part that waits for your OK', () => {
     const t = task('T', { approval: APPROVAL });
     const limit = reviewLoop('T', 'limit', { rounds: [{ ...round, blocking: 2 }], reason: { code: 'ROUND_LIMIT', message: 'two open' } });
     const spec = cardFor(reviewed(reviewSettings(), [limit], { tasks: [t], launches: [finished] }));
-    assert.equal(spec.heading, 'Part 1 of 1: the review needs your decision');
+    assert.equal(spec.intro, 'The review needs your decision.');
     assert.deepEqual(labels(spec.buttons), ['Send it back with a remark…', 'OK anyway: take it into the project', 'Look at the changes']);
     assert.equal(spec.problem?.code, 'ROUND_LIMIT: two open');
   });
 
   it('asks again for the OK when the task went stale', () => {
     const spec = cardFor(view({ tasks: [task('T', { status: 'stale', applied: { runId: 'worker-r1', appliedAt: '2026-12-01T10:00:00.000Z', files: 1 } })] }));
-    assert.match(spec.heading, /changed since you accepted it/u);
+    assert.match(spec.intro ?? '', /^It changed since you accepted it/u);
     assert.equal(spec.buttons[0]?.label, 'OK: take it into the project');
   });
 });
@@ -145,5 +145,29 @@ describe('the other cards', () => {
     assert.equal(spec?.heading, 'Feature f is ready to accept');
     assert.equal(spec.buttons[0]?.label, 'Accept the feature');
     assert.equal(spec.right?.title, 'What happens when you accept');
+  });
+});
+
+describe('plainTitle', () => {
+  it('drops "Task brief:", "Task:" and the task id from the front of a title', () => {
+    assert.equal(plainTitle('Task brief: check command', 'T-007'), 'check command');
+    assert.equal(plainTitle('Task T-007: check command', 'T-007'), 'check command');
+    assert.equal(plainTitle('T-007 - check command', 'T-007'), 'check command');
+    assert.equal(plainTitle('Task brief: T-007: check command', 'T-007'), 'check command');
+    assert.equal(plainTitle('check command', 'T-007'), 'check command');
+  });
+
+  it('is null when nothing but the label or the id is left', () => {
+    assert.equal(plainTitle(null, 'T-007'), null);
+    assert.equal(plainTitle('Task brief:', 'T-007'), null);
+    assert.equal(plainTitle('T-007', 'T-007'), null);
+  });
+
+  it('puts the part and the plain title in the heading and leaves the id to its own label', () => {
+    const t = task('T-007', { status: 'pending_approval', title: 'Task brief: check command', order: 1 });
+    const v = view({ tasks: [t] });
+    const item = turnItems(v).find((candidate) => candidate.taskId === 'T-007');
+    assert.ok(item !== undefined);
+    assert.equal(taskCard('p', v, item, t).heading, 'Part 1 of 1: check command');
   });
 });

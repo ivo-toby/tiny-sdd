@@ -120,6 +120,8 @@ export interface Task {
 export interface WorkerInfo {
   readonly provider: string;
   readonly model: string;
+  /** True for the worker the project's `defaultWorker` names: the one a task without a worker of its own gets. */
+  readonly isDefault?: boolean;
 }
 
 export interface NextAction {

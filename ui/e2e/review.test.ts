@@ -253,7 +253,7 @@ describe('the review loop in a browser', () => {
     await rig.revisionRunFinishes(2, RUN_2, RUN_1);
     await goTo(page, 'inbox');
     const turn = page.locator('#card-T-001');
-    await turn.getByRole('heading', { name: 'Part 1 of 1 is built and reviewed' }).waitFor();
+    await turn.getByText('It is built and reviewed.').waitFor();
     await turn.getByRole('button', { name: 'OK: take it into the project' }).waitFor();
     await turn.getByText('All 2 checks pass, run again after the worker finished.').waitFor();
     await turn.getByText(/The reviewer found nothing serious in 2 rounds/u).waitFor();
@@ -297,7 +297,7 @@ describe('the review loop in a browser', () => {
     // 2. The worker builds, 3. the reviewer checks without being asked: the board follows. The recorded project holds launch 1.
     rig.startedRunFinishes(2);
     await page.locator('.board-ok .chip', { hasText: 'T-001' }).waitFor({ timeout: 30_000 });
-    await card.getByRole('heading', { name: 'Part 1 of 1 is built and reviewed' }).waitFor();
+    await card.getByText('It is built and reviewed.').waitFor();
     assert.deepEqual(await card.locator('.steps .step').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('class') ?? '')), ['step step-done', 'step step-done', 'step step-done', 'step step-now']);
     await card.getByText('All 2 checks pass, run again after the worker finished.').waitFor();
     assert.equal(rig.commands('task review').filter((line) => line.includes('--verdict=accepted')).length, 0, 'nothing is accepted before the click');
@@ -347,7 +347,7 @@ describe('the review loop in a browser', () => {
     await card.getByRole('button', { name: 'Go: build this part' }).click();
     await page.locator('.action-notice', { hasText: 'Approved and started the worker for T-001.' }).waitFor();
     rig.startedRunFinishes(2);
-    await card.getByRole('heading', { name: 'Part 1 of 1 is built and reviewed' }).waitFor({ timeout: 30_000 });
+    await card.getByText('It is built and reviewed.').waitFor({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Dismiss' }).click();
     await shoot('step4');
     assert.deepEqual(problems, []);
@@ -390,7 +390,7 @@ describe('the review loop in a browser', () => {
     const { page, problems } = await rig.open(await chromiumOnce());
     rig.firstRunFinishes();
     const turn = page.locator('#card-T-001');
-    await turn.getByRole('heading', { name: 'Part 1 of 1 is built and reviewed' }).waitFor();
+    await turn.getByText('It is built and reviewed.').waitFor();
     await turn.getByText('1 of 2 checks fail after the worker finished: unit.').waitFor();
     assert.equal(rig.commands('task apply').length, 0);
     assert.equal(rig.commands('task review').length, 0);
@@ -463,7 +463,7 @@ describe('the review loop in a browser', () => {
     await rig.revisionRunFinishes(2, RUN_2, RUN_1);
     await goTo(page, 'inbox');
     const turn = page.locator('#card-T-001');
-    await turn.getByRole('heading', { name: 'Part 1 of 1: the review needs your decision' }).waitFor();
+    await turn.getByText('The review needs your decision.').waitFor();
     await turn.getByText(/after 2 rounds, the most you allowed/u).waitFor();
     assert.deepEqual(await turn.locator('.card-buttons button, .card-buttons a').allInnerTexts(), ['Send it back with a remark…', 'OK anyway: take it into the project', 'Look at the changes']);
     await goTo(page, 'tasks');
@@ -487,7 +487,7 @@ describe('the review loop in a browser', () => {
     await row(page).getByText('in review, round 1').waitFor({ state: 'detached' });
     await page.getByRole('button', { name: 'Close' }).click();
     await goTo(page, 'inbox');
-    await page.locator('#card-T-001').getByRole('heading', { name: 'Part 1 of 1 is built' }).waitFor();
+    await page.locator('#card-T-001').getByText('It is built.', { exact: true }).waitFor();
     assert.equal(rig.commands('task review').length, 0, 'a stopped review records nothing');
     assert.ok(readFileSync(join(rig.project, '.tinysdd', 'launches', launchId(1), 'request.json'), 'utf8').length > 0);
     assert.deepEqual(problems, []);

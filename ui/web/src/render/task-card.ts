@@ -1,7 +1,6 @@
 import type { CardSpec } from '../card-spec.js';
 import { entryOf, isParked, setParked } from '../card-state.js';
 import { el } from '../dom.js';
-import { helpButton } from '../help.js';
 import { buttonsEl, identityEl } from './card-controls.js';
 import { detailsEl, sendBackEl } from './card-extras.js';
 import { factsEl, sectionEl } from './card-sections.js';
@@ -54,7 +53,7 @@ function introEls(spec: CardSpec): (HTMLElement | null)[] {
 }
 
 function headEl(spec: CardSpec): HTMLElement {
-  return el('div', { class: 'card-head' }, el('span', { class: 'badge mono' }, spec.tag), el('h3', { class: 'turn-title' }, spec.heading), helpButton('your-turn'));
+  return el('div', { class: 'card-head' }, el('span', { class: 'badge mono' }, spec.tag), el('h3', { class: 'turn-title' }, spec.heading), spec.taskId === null ? null : el('code', { class: 'task-id mono' }, spec.taskId));
 }
 
 /** One card of the inbox: what the part is, which step it is at, what the button does and what follows. */

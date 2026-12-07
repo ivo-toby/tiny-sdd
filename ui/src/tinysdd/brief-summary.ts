@@ -6,7 +6,8 @@ export const MAX_SUMMARY_CHARS = 1200;
 const FENCE = /^\s*(```|~~~)/u;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/u;
 const OPERATOR_SECTION = /^for the operator\b/iu;
-const OUTCOME_SECTION = /^outcome and boundaries\b/iu;
+const OUTCOME_SECTION = /^(?:\d+[.)]\s*)?outcome\b/iu;
+const STATUS_LINE = /^status\s*:/iu;
 const BUILT_LABEL = /^(?:#{1,6}\s*)?(?:\*\*|__)?\s*what gets built\s*:?\s*(?:\*\*|__)?\s*:?\s*(.*)$/iu;
 const DONE_LABEL = /^(?:#{1,6}\s*)?(?:\*\*|__)?\s*done when\s*:?\s*(?:\*\*|__)?\s*:?\s*(.*)$/iu;
 const ELLIPSIS = '…';
@@ -90,7 +91,8 @@ function firstParagraph(lines: readonly string[]): string {
 
 /**
  * What the page shows as "what gets built" and "done when", without a model: the brief's "For the operator" section
- * as written, else the first paragraph of "Outcome and boundaries"; null when the brief has neither.
+ * as written, else the first paragraph of "Outcome and boundaries" (or, without that section, the text under the title
+ * after the `Status:` line); null when the brief has neither.
  */
 export function briefSummary(text: string): TaskSummary | null {
   const sections = sectionsOf(text);
@@ -100,6 +102,8 @@ export function briefSummary(text: string): TaskSummary | null {
     return fromOperator;
   }
   const outcome = sections.find((section) => OUTCOME_SECTION.test(section.title));
-  const paragraph = outcome === undefined ? '' : firstParagraph(outcome.lines);
+  const title = sections.find((section) => section.level === 1);
+  const intro = title === undefined ? [] : title.lines.filter((line) => !STATUS_LINE.test(line.trim()));
+  const paragraph = firstParagraph(outcome === undefined ? intro : outcome.lines);
   return paragraph === '' ? null : { source: 'outcome', built: clip(paragraph), doneWhen: null };
 }

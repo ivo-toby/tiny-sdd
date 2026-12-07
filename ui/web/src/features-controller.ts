@@ -1,4 +1,4 @@
-import type { DocName, DocumentView } from '../../src/api/feature-contract.js';
+import type { DocName } from '../../src/api/feature-contract.js';
 import type { InterviewAnswerBody } from '../../src/api/interview-contract.js';
 import { rememberedOperator, rememberOperator } from './actions.js';
 import type { Failure, Reply } from './api.js';
@@ -6,7 +6,7 @@ import { coalesced } from './coalesce.js';
 import { lost } from './controller.js';
 import * as featuresApi from './features-api.js';
 import type { FeatureTarget } from './features-api.js';
-import { documentKey, emptyOpen, features, isBehind, type FeatureNotice } from './features-store.js';
+import { documentKey, emptyOpen, features, isBehind, shownAfter, type FeatureNotice } from './features-store.js';
 import { getProjectSettings } from './settings-api.js';
 import { shellProjectId, type Route } from './routes.js';
 import { notify, state } from './store.js';
@@ -56,11 +56,6 @@ async function loadOperator(projectId: string): Promise<void> {
   }
 }
 
-/** Nothing was on screen to read yet (no file): the first text that appears is the one the reader sees, not a change. */
-function firstSight(shown: DocumentView | null, view: DocumentView): DocumentView {
-  return (shown?.digest ?? null) === null ? view : (shown ?? view);
-}
-
 async function loadDocument(): Promise<void> {
   const { projectId, feature, doc, key } = features.open;
   if (projectId === null || feature === null || doc === null || key === null) {
@@ -72,8 +67,9 @@ async function loadDocument(): Promise<void> {
   }
   const { open } = features;
   if (reply.ok) {
+    const previous = open.view;
     open.view = reply.data;
-    open.shown = firstSight(open.shown, reply.data);
+    open.shown = shownAfter(previous, open.shown, reply.data);
     open.error = null;
   } else if (!lost(reply.error)) {
     open.error = reply.error;

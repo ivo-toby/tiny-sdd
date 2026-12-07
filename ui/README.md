@@ -278,7 +278,7 @@ by keyboard and fits a phone.
     Every task is in exactly one column (the mapping is below); a chip links to
     its card (or to the task when it has none), an empty column says "nothing
     right now", and a task in "later" says what it waits for. Under the board
-    one **card** per thing that needs you, most urgent first. A part's card has:
+    one **card** per thing that needs you, most urgent first. A part's card is headed "Part N of M: <title>" (the brief's title without "Task brief:" and without the task id, which sits beside it as a small label). It has:
     - the **four steps** of the part (you say go, the worker builds it, the
       reviewer checks it, you accept the result), the current one marked and the
       finished ones done. They follow the project's settings: without the review

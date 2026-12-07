@@ -69,7 +69,7 @@ describe('the inbox lead', () => {
 
   it('counts a document that waits beside the parts', () => {
     const waiting = [{ feature: 'a', title: 'A', doc: 'brief' as const, kind: 'approve' as const, text: 'clean' }];
-    assert.equal(inboxLead(view({ tasks: [task('a', { status: 'accepted' })], documentLoop: { support: null, waiting, readAt: null } })), '1 of 1 parts are done. One document waits for you.');
+    assert.equal(inboxLead(view({ tasks: [task('a', { status: 'accepted' })], documentLoop: { support: null, waiting, readAt: null } })), '1 of 1 part is done. One document waits for you.');
   });
 
   it('uses the plural for several parts and leaves retired parts out of the count', () => {

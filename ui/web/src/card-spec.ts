@@ -56,13 +56,35 @@ export interface CardSpec {
   readonly sendBack: ActionPlan | null;
 }
 
-function titleOf(task: Task): string {
-  return task.title ?? task.id;
+const TITLE_LEAD = /^task\s+brief\s*[:\-–—]\s*|^task\s*[:\-–—]\s*/iu;
+
+function escaped(text: string): string {
+  return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
+}
+
+/** The brief's title as a person says it: without "Task brief:" and without the task id in front. Null when nothing is left. */
+export function plainTitle(title: string | null, id: string): string | null {
+  if (title === null) {
+    return null;
+  }
+  const idLead = new RegExp(`^(?:task\\s+)?${escaped(id)}\\s*[:\\-–—]\\s*`, 'iu');
+  const plain = title.trim().replace(TITLE_LEAD, '').replace(idLead, '').trim();
+  return plain === '' || plain.toLowerCase() === id.toLowerCase() ? null : plain;
 }
 
 function partText(view: ProjectView, task: Task): string {
   const part = partOf(view, task);
-  return part === null ? `Task ${task.id}` : `Part ${String(part.number)} of ${String(part.of)}`;
+  return part === null ? 'This part' : `Part ${String(part.number)} of ${String(part.of)}`;
+}
+
+/** "Part 7 of 8: the check command", or the part alone when the brief has no title. The id has its own label. */
+function headingOf(view: ProjectView, task: Task): string {
+  const part = partOf(view, task);
+  const title = plainTitle(task.title, task.id);
+  if (part === null) {
+    return title ?? task.id;
+  }
+  return title === null ? partText(view, task) : `${partText(view, task)}: ${title}`;
 }
 
 function builtSections(task: Task): Section[] {
@@ -70,7 +92,7 @@ function builtSections(task: Task): Section[] {
   if (summary === null) {
     return [{ kind: 'text', title: 'What gets built', text: 'The brief has no short summary. Read the full brief to see what this part is.' }];
   }
-  const built: Section[] = summary.built === '' ? [] : [{ kind: 'markdown', title: 'What gets built', markdown: summary.built, caption: summary.source === 'outcome' ? "The first paragraph of the brief's outcome." : null }];
+  const built: Section[] = summary.built === '' ? [] : [{ kind: 'markdown', title: 'What gets built', markdown: summary.built, caption: summary.source === 'outcome' ? 'The first paragraph of the brief.' : null }];
   const done: Section[] = summary.doneWhen === null ? [] : [{ kind: 'markdown', title: 'Done when', markdown: summary.doneWhen, caption: null }];
   return [...built, ...done];
 }
@@ -152,7 +174,7 @@ function base(parts: Parts, tag: string, heading: string): Pick<CardSpec, 'key' 
     anchor: `card-${task.id}`,
     tag,
     heading,
-    subject: titleOf(task),
+    subject: null,
     intro: null,
     steps: stepsOf(view, task, stage),
     problem: stage.problem,
@@ -171,7 +193,7 @@ function goCard(parts: Parts, again: boolean): CardSpec {
   const plan = goPlan(task, again);
   const approveOnly: ActionPlan = { ...plan, key: `approve:${task.id}`, kind: 'approve', label: 'Approve without starting', confirmLabel: 'Approve task', path: `tasks/${encodeURIComponent(task.id)}/approve` };
   return {
-    ...base(parts, 'YOUR TURN', `${partText(view, task)}: ${titleOf(task)}`),
+    ...base(parts, 'YOUR TURN', headingOf(view, task)),
     subject: null,
     intro: again ? 'Something this part depends on changed after you said go, so it needs your go again.' : null,
     left: builtSections(task),
@@ -190,7 +212,7 @@ function startCard(parts: Parts): CardSpec {
   const plan = startPlan(task, revisionBaseRun(view, task));
   const failed = parts.stage.problem !== null;
   return {
-    ...base(parts, 'YOUR TURN', `${partText(view, task)}: ${titleOf(task)}`),
+    ...base(parts, 'YOUR TURN', headingOf(view, task)),
     subject: null,
     intro: failed ? null : startIntro(task),
     left: builtSections(task),
@@ -209,20 +231,20 @@ function okButtons(parts: Parts, run: string | null, primary: boolean): { button
   return { buttons: primary ? [ok, ...changesLink(projectId, run), ...back] : [...back, ok, ...changesLink(projectId, run)], identity: { plan, evidence: report, note: null }, sendBack };
 }
 
-function okHeading(part: string, primary: boolean, reviewed: boolean): string {
+function okIntro(primary: boolean, reviewed: boolean): string {
   if (!primary) {
-    return `${part}: the review needs your decision`;
+    return 'The review needs your decision.';
   }
-  return reviewed ? `${part} is built and reviewed` : `${part} is built`;
+  return reviewed ? 'It is built and reviewed.' : 'It is built.';
 }
 
 function okCard(parts: Parts, primary: boolean): CardSpec {
   const { view, task, projectId } = parts;
   const run = runToAccept(view, task, loopOf(view, task.id));
   const reviewed = loopOf(view, task.id)?.state === 'clean';
-  const heading = okHeading(partText(view, task), primary, reviewed);
   return {
-    ...base(parts, 'YOUR TURN', heading),
+    ...base(parts, 'YOUR TURN', headingOf(view, task)),
+    intro: okIntro(primary, reviewed),
     left: [outcomeSection(projectId, view, task)],
     right: { title: 'What happens when you say OK', lines: okFacts(view, task) },
     ...okButtons(parts, run, primary),
@@ -232,8 +254,8 @@ function okCard(parts: Parts, primary: boolean): CardSpec {
 function staleCard(parts: Parts): CardSpec {
   const { view, task, projectId } = parts;
   return {
-    ...base(parts, 'YOUR TURN', `${partText(view, task)} changed since you accepted it`),
-    intro: 'Its files or its inputs changed after your OK. Look at the changes, then say OK again to record it as accepted.',
+    ...base(parts, 'YOUR TURN', headingOf(view, task)),
+    intro: 'It changed since you accepted it. Its files or its inputs changed after your OK. Look at the changes, then say OK again to record it as accepted.',
     right: { title: 'What happens when you say OK', lines: okFacts(view, task) },
     ...okButtons({ ...parts, projectId }, task.applied?.runId ?? null, true),
   };
@@ -244,7 +266,7 @@ function blockedCard(parts: Parts): CardSpec {
   const waiting = task.blockedBy;
   if (waiting.length > 0) {
     return {
-      ...base(parts, 'WAITING', `${partText(view, task)}: ${titleOf(task)}`),
+      ...base(parts, 'WAITING', headingOf(view, task)),
       subject: null,
       intro: `It waits for ${waiting.join(', ')} to be accepted first. There is nothing to do here yet.`,
       left: builtSections(task),
@@ -253,7 +275,7 @@ function blockedCard(parts: Parts): CardSpec {
   }
   const plan = goPlan(task, true);
   return {
-    ...base(parts, 'WAITING', `${partText(view, task)}: ${titleOf(task)}`),
+    ...base(parts, 'WAITING', headingOf(view, task)),
     subject: null,
     intro: 'A review said this part is blocked, and its approval no longer counts. When the cause is fixed, say go again.',
     left: builtSections(task),

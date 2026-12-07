@@ -155,8 +155,24 @@ describe('the product stage in a browser', () => {
     const { page, problems } = await cleanBrief(rig);
     const view = visibleDocument(page);
     const file = join(rig.project, BRIEF_FILE);
+    // The page must still show the old version when the button is pressed: a file change reaches it by itself within moments, and then
+    // the button is rightly off ("read the new version first"). Holding back the page's reads makes the click land first, every time.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`**/api/projects/alpha/features/${ID}/brief`, async (route) => {
+      if (route.request().method() === 'GET') {
+        await held;
+      }
+      await route.continue();
+    });
     writeFileSync(file, `${readFileSync(file, 'utf8')}\nOne more line added by hand.\n`);
-    await view.getByRole('button', { name: /^Approve brief/u }).click();
+    await Promise.all([
+      page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/approve')),
+      view.getByRole('button', { name: /^Approve brief/u }).click(),
+    ]);
+    release();
     await visibleDocument(page).locator('.feature-notice', { hasText: 'changed after you opened it' }).waitFor();
     await visibleDocument(page).locator('.doc-block-body', { hasText: 'One more line added by hand.' }).first().waitFor();
     assert.equal(await view.locator('.doc-states .pill', { hasText: 'approved' }).count(), 0);
