@@ -1,0 +1,172 @@
+// The worker rows without a DOM: what a draft changes, which field a refusal belongs to, what the profile line says
+// and how a saved change is described. Everything the page says about a profile comes from the CLI's answers.
+import type { ProfileChoice, ProfileOptionsData, ProfileState, WorkerChange, WorkerEntry } from '../../src/api/settings-contract.js';
+import type { Failure } from './api.js';
+
+/** The text of the three controls of a worker. `profile` is an explicit choice; empty means the CLI decides. */
+export interface WorkerDraft {
+  readonly provider: string;
+  readonly model: string;
+  readonly profile: string;
+}
+
+export type WorkerField = 'name' | 'provider' | 'model' | 'profile' | 'row';
+
+export function draftOf(entry: WorkerEntry | null): WorkerDraft {
+  return { provider: entry?.provider ?? '', model: entry?.model ?? '', profile: '' };
+}
+
+/** Only what differs from the saved worker; a new worker sends its provider and model whatever they are. */
+export function buildBody(saved: WorkerEntry | null, draft: WorkerDraft): Readonly<Record<string, string>> {
+  const body: Record<string, string> = {};
+  const before = draftOf(saved);
+  for (const key of ['provider', 'model', 'profile'] as const) {
+    const text = draft[key].trim();
+    if (text !== '' && (saved === null || text !== before[key])) {
+      body[key] = text;
+    }
+  }
+  return body;
+}
+
+export function isChanged(saved: WorkerEntry | null, draft: WorkerDraft): boolean {
+  return Object.keys(buildBody(saved, draft)).length > 0;
+}
+
+const ROW_CODES = ['WORKER_LAUNCH_RUNNING', 'WORKER_IS_DEFAULT', 'WORKER_IN_USE', 'WORKER_REFERENCED', 'WORKER_LOCAL_OVERRIDE', 'WORKER_NOT_FOUND'];
+const QUOTED = /"(provider|model|profile)"/u;
+
+function fieldInText(message: string): WorkerField {
+  const quoted = QUOTED.exec(message)?.[1];
+  if (quoted === 'provider' || quoted === 'model' || quoted === 'profile') {
+    return quoted;
+  }
+  if (/--provider|provider/u.test(message)) {
+    return 'provider';
+  }
+  return /--model|model/u.test(message) ? 'model' : 'row';
+}
+
+/** The code the CLI printed, or the daemon's own when the CLI was not asked. */
+export function refusalCode(error: Failure): string {
+  return error.cli?.code ?? error.code;
+}
+
+/** The CLI's words, not ours. */
+export function refusalText(error: Failure): string {
+  return error.cli?.message ?? error.message;
+}
+
+/** Which field of the worker a refusal is about; a refusal that names none belongs to the row. */
+export function refusalField(error: Failure): WorkerField {
+  const code = refusalCode(error);
+  if (code.startsWith('PROFILE_')) {
+    return 'profile';
+  }
+  if (code === 'INVALID_TASK_ID') {
+    return 'name';
+  }
+  if (ROW_CODES.includes(code)) {
+    return 'row';
+  }
+  return code === 'INVALID_ARGUMENT' || code === 'INVALID_BODY' ? fieldInText(refusalText(error)) : 'row';
+}
+
+export interface ProfileLine {
+  readonly state: ProfileState | 'unknown';
+  readonly text: string;
+  /** Several profiles fit the model: the operator picks one. */
+  readonly choose: readonly ProfileChoice[];
+}
+
+const NONE_SAVED = 'No profile: this worker runs without model settings, and none are made up. A profile is made with tinysdd profiles new.';
+const NONE_FOUND = 'No profile is measured on this model. The worker will run without model settings, and none are made up. A profile is made with tinysdd profiles new.';
+
+function describeProfile(id: string, state: Exclude<ProfileState, 'absent'>, status: string | null): string {
+  return state === 'measured' ? `${id}, measured (${status ?? 'baseline'})` : `${id}, proposed: no benchmark has measured it`;
+}
+
+function savedLine(saved: WorkerEntry): ProfileLine {
+  const { profile } = saved;
+  return profile === null ? { state: 'absent', text: NONE_SAVED, choose: [] } : { state: profile.state, text: `Profile ${describeProfile(profile.id, profile.state, profile.status)}.`, choose: [] };
+}
+
+function optionsLine(options: ProfileOptionsData, picked: string): ProfileLine {
+  const [only, ...others] = options.candidates;
+  if (only === undefined) {
+    return { state: 'absent', text: NONE_FOUND, choose: [] };
+  }
+  const chosen = others.length === 0 ? only : options.candidates.find((candidate) => candidate.id === picked);
+  if (chosen !== undefined) {
+    return { state: chosen.state, text: `Will use profile ${describeProfile(chosen.id, chosen.state, chosen.status)}.`, choose: others.length === 0 ? [] : options.candidates };
+  }
+  return { state: 'unknown', text: `${String(options.candidates.length)} profiles are measured on this model. Choose the one to use.`, choose: options.candidates };
+}
+
+export interface ProfileInput {
+  readonly saved: WorkerEntry | null;
+  readonly draft: WorkerDraft;
+  /** What the CLI listed for the draft's model, null before the answer. */
+  readonly options: ProfileOptionsData | null;
+}
+
+/** Which profile the worker will use, for the model in the draft: the saved one while the model is unchanged, else what the CLI lists. */
+export function profileLine(input: ProfileInput): ProfileLine {
+  const { saved, draft, options } = input;
+  const model = draft.model.trim();
+  if (saved !== null && model === saved.model) {
+    return savedLine(saved);
+  }
+  if (model === '') {
+    return { state: 'unknown', text: 'Choose a model to see which profile fits it.', choose: [] };
+  }
+  if (options?.model !== model) {
+    return { state: 'unknown', text: 'Looking for a profile for this model…', choose: [] };
+  }
+  return optionsLine(options, draft.profile);
+}
+
+const LATER = 'It takes effect at the next worker start; a launch that is already running keeps its old settings.';
+
+function profileSentence(change: WorkerChange): string {
+  const { profile } = change;
+  if (profile.id === null) {
+    return 'The worker has no profile.';
+  }
+  return `Profile ${profile.id} (${profile.state === 'measured' ? 'measured' : 'proposed, not measured'}).`;
+}
+
+/** The sentence after a save: what happened, when it takes effect, and what the CLI warned about. */
+export function savedMessage(change: WorkerChange): string {
+  if (!change.created && !change.changed) {
+    return `Nothing changed for ${change.worker}.`;
+  }
+  const head = change.created ? `Added worker ${change.worker}.` : `Saved worker ${change.worker}.`;
+  return [head, LATER, profileSentence(change), ...change.warnings].join(' ');
+}
+
+export function removedMessage(name: string): string {
+  return `Removed worker ${name}. A launch that already started keeps running with what it began with; none was running, or the CLI would have refused.`;
+}
+
+export function defaultMessage(name: string): string {
+  return `${name} is the default worker. Tasks without a worker of their own use it from their next worker start; approvals do not change.`;
+}
+
+/** The note on a row while a launch of that worker is running; null when none is. */
+export function launchNote(entry: WorkerEntry): string | null {
+  const [first] = entry.launches;
+  if (first === undefined) {
+    return null;
+  }
+  const more = entry.launches.length > 1 ? ` and ${String(entry.launches.length - 1)} more` : '';
+  return `A launch of this worker is running (${first.id} for task ${first.task}${more}). The CLI refuses a change or removal until it ends or you stop it.`;
+}
+
+/** Why a row cannot be edited, or null when it can. */
+export function readOnlyReason(entry: WorkerEntry, supported: boolean, supportMessage: string | null): string | null {
+  if (!supported) {
+    return supportMessage;
+  }
+  return entry.source === 'config.local.json' ? 'This worker is defined in .tinysdd/config.local.json, which wins over config.json. Edit it there.' : null;
+}
