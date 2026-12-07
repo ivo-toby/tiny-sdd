@@ -13,6 +13,11 @@ Use the [slice](../templates/slice.json), [brief](../templates/slice-brief.md),
 [context](../templates/context.json) and [checks](../templates/checks.json)
 templates with the shared [phase workflow reference](../references/phase-workflow.md).
 
+Fill the brief template's optional "For the operator" section for every new
+slice: a few plain bullets under "What gets built:" and "Done when:", in
+product words, with no file paths, requirement IDs or TinySDD terms. The
+operator page shows it as written.
+
 If the change adopts a constitution, load
 [the constitution skill](../../../../constitution/SKILL.md). Include exact context
 ranges covering every line of its approved Markdown in each slice, count those

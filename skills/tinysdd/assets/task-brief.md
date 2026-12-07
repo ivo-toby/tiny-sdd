@@ -2,6 +2,22 @@
 
 Status: draft / approved in conversation / needs revision / ready for user review
 
+## For the operator
+
+Optional. A few plain bullets for the person who approves this task and may not
+know the code: the product, not the process. No file paths, internal names or
+TinySDD terms. The operator UI shows this section as written; without it the UI
+falls back to the first paragraph of "Outcome and boundaries". Delete the
+section if you cannot say it simply. Keep the two labels as they are.
+
+What gets built:
+
+- <One plain sentence on what exists or behaves differently afterwards.>
+
+Done when:
+
+- <One plain sentence on how the operator can tell it works.>
+
 ## Outcome and boundaries
 
 <The requested observable change. State what is intentionally out of scope and

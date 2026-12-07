@@ -74,6 +74,12 @@ convention; if none exists, propose docs/tasks/<change-name>.md. Do not create
 a parallel set of requirements, design and planning documents for the same
 small change.
 
+Give a new brief the template's optional "For the operator" section: under the
+labels "What gets built:" and "Done when:", a few bullets in plain product
+words for the person who approves it, with no paths or internal names. The
+operator UI shows it as written to someone who may not know the code. Never add
+it to an existing brief: an approval binds the brief's bytes.
+
 For a change using the #20 portable format, keep the canonical layout under one
 changes/<change-id>/ directory: proposal.md, design.md, feature-checks.json,
 deltas/*.json and slices/<slice-id>/{slice.json,brief.md,context.json,checks.json}.

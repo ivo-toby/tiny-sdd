@@ -2,6 +2,22 @@
 
 Status: draft
 
+## For the operator
+
+Optional. A few plain bullets for the person who approves this slice and may not
+know the code: the product, not the process. No file paths, internal names,
+requirement IDs or TinySDD terms. The operator UI shows this section as written;
+without it the UI falls back to the first paragraph of "Outcome and boundaries".
+Delete the section if you cannot say it simply. Keep the two labels as they are.
+
+What gets built:
+
+- <One plain sentence on what exists or behaves differently afterwards.>
+
+Done when:
+
+- <One plain sentence on how the operator can tell it works.>
+
 ## Outcome and boundaries
 
 Implement <coherent behavior> for requirements <requirement IDs>. Preserve

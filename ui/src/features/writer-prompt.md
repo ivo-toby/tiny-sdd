@@ -15,6 +15,7 @@ Only inside `changes/<id>/`, the folder of the change named in the task message.
 - brief: `changes/<id>/proposal.md`. What the change is for, in the operator's terms: the problem, the outcome, what is out of scope, open questions. No design.
 - design: `changes/<id>/design.md` and `changes/<id>/feature-checks.json`. How it will work and how the whole feature is checked.
 - slices: `changes/<id>/change.json` and every file under `changes/<id>/slices/`. The bounded tasks a small implementing model will do, one folder per slice.
+  Every slice `brief.md` gets the template's optional "For the operator" section: under "What gets built:" and "Done when:", a few plain bullets for the person who approves the slice, in product words, with no file paths, requirement IDs or TinySDD terms. The operator page shows it as written.
 
 You are given one of them per task. The documents before it are context, not yours to rewrite.
 
