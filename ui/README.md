@@ -791,6 +791,7 @@ never reads `.tinysdd` itself: every stage change, approval, skip and registrati
 | `controller.*` | as for conversations | The **writer** is the controller model (`provider`, `model`, `thinking`, `piBin`, `skillPath`, `envPassthrough`). It needs the `tinysdd` skill, like a conversation. |
 | `documentReviewer.provider`, `documentReviewer.model` | none | The **reviewer for specs and plans**. There is **no fallback** to `reviewer`: without both, a run is refused with `DOCUMENT_REVIEWER_NOT_CONFIGURED`, naming the key. |
 | `documentReviewer.thinking`, `.piBin`, `.envPassthrough`, `.timeoutMinutes` | as for `reviewer` | Same meaning as there (`timeoutMinutes` 1 to 240, default 30). The process gets only `PATH`, `HOME`, `PI_CODING_AGENT_DIR` and the variables named. |
+| `review.maxQuestions` | 8 | The most questions an interview asks (1 to 30), global and per project, applied live: the next answer reads the new value. At the maximum the interview ends by itself and says so. See [The interview](#the-interview). |
 | `review.threshold`, `review.maxRounds` | `P2`, 3 | **Reused** from the review loop: findings of class P0 to the threshold go back to the writer; a run takes at most `maxRounds` rounds. `review.enabled`, `review.operator` and `review.autoAccept` have no effect here (the document loop never records a verdict as anyone; you approve). |
 | writer time limit | 30 minutes | A constant (`WRITER_TIMEOUT_MINUTES` in `src/features/settings.ts`), not a setting. One writer turn that takes longer is stopped and the round fails. |
 
@@ -901,14 +902,17 @@ changed.
 **Features** (`/p/:id/features`, in the navigation above Tasks) has a card per feature: title, `changes/<id>`, the stage strip
 `idea > brief > design > slices > build > accepted`, and a facts line (writer, reviewer, rounds, findings, open questions). The next-step
 buttons come from `waits` of the server, never from the page's own rules. Amber means you are the one waited for (the navigation count and the
-Inbox say the same); a feature a model works on is marked live, an invalid change shows its error. A "New feature" form (title, optional id)
-stands in until #259. With an older CLI the whole view is one notice that carries the server's `TINYSDD_CHANGE_UNSUPPORTED` message.
+Inbox say the same); a feature a model works on is marked live, an invalid change shows its error. The card starts with **New idea** (one
+sentence and "Start interview", or "I have a brief already...") and lists the interviews in progress below it, see [The interview](#the-interview).
+The status sentence of a card is a line of its own in the normal text face. With an older CLI the whole view is one notice that carries the server's `TINYSDD_CHANGE_UNSUPPORTED` message.
 
 **Document** (`/p/:id/features/:feature/:doc`) shows the files of one document, Markdown rendered and JSON in monospace (the slices have
 several files: a list, one open at a time), with path, version, short digest, state and the stage strip. The side column has the comment
 threads (a proposal shows old and new text with "Take it", "Not like this..." which opens a reply, and "Reject"), the findings below your
 threshold ("Send to the writer", "Leave it") and the review rounds (the report path with a copy button, and a live follow of a running writer
-or reviewer). Buttons: approve, another review round with an optional note, stop, skip design, register tasks.
+or reviewer). Buttons: approve and "Ask for another review round" on one row (the optional note hangs below the row), stop, skip design,
+register tasks. The top bar shows the breadcrumb project / features / feature / document. A brief that an interview made carries the disclosure
+"How this brief came about: an interview" (the idea, each question with its answer, what was left to the writer, how it ended).
 
 - **Approval binds what you saw.** Approve sends the digest of the version on screen and the operator name from the review settings (the
   review snapshot has only `operatorSet`; the name is read from the settings, then the remembered or a typed one). If the document changed
@@ -928,13 +932,54 @@ or reviewer). Buttons: approve, another review round with an optional note, stop
 - **Redraws.** Text in forms and the open state of rounds survive redraws; the page follows the daemon's events, so a file changed outside the
   daemon appears at the next event or when an approval is refused.
 
+### The interview
+
+"New idea" turns one sentence into a brief. The controller model runs read-only in a headless Pi process (tools `read,grep,find,ls`, 10 minutes a
+turn) and each turn gets the whole interview so far in one message, so no turn depends on an earlier session. The model ends its turn with a final
+json block: `{ "tinysddInterview": 1, "status": "question", "question", "options" (2 to 4, distinct), "estimate"? }`, or `{ "tinysddInterview": 1,
+"status": "done", "title", "id"?, "summary"?, "open"? }`. A reply that does not parse (no block, another version, one option, an unknown key) is shown
+as a plain question with only the text field; the daemon never guesses a structure from prose and never asks again by itself. An empty reply, a
+failed or a timed-out turn shows the error with *Try again*. "question N of about M" is shown only when the model gave an estimate.
+
+You can answer with a suggested answer, with text, or with "You decide and write it down" (stored as a decision left to the writer). "Enough, write
+the brief" ends it with what there is (also before the first answer, and after a failed turn). Changing an earlier answer drops every later question,
+stops a turn that runs for the old answers (its reply is ignored) and continues from there. The same answer again is a no-op. At `review.maxQuestions`
+answered questions the interview ends by itself, with no model call, and the card says so.
+
+When it ends, the daemon creates the change with `change new` (the id the model proposed, or the slug of the title; made unique with `-2`, `-3`, ...;
+the id is stored before the call so a restart finds it), then starts the brief stage with the whole interview as the writer's instruction (the idea,
+`Q1:`/`A1:` lines, the decisions left to the writer, how it ended) and an order to put unsettled points under "Open questions". The brief then waits
+for you like any other. "I have a brief already..." takes a title and a file of the project (the file suggestions of the review notes field), creates the
+change and writes the file as `changes/<id>/proposal.md` (never replacing one); the brief is a draft you can send to review ("Send the brief to
+review as it is"), rework or approve.
+
+**Stored** by the daemon only, in `features/<project id>/interviews/<interview id>.json` (atomic; a file that cannot be read is reported and left
+in place) and the turn sessions in `features/<project id>/sessions/`. An interview in progress survives a reload and a restart; a turn without an answer
+is asked again at most twice, then the interview waits with *Try again*. A finished interview (`created`) stays in the data directory and is shown on the
+brief as a disclosure; *Discard* removes one that has no feature.
+
+| Route (all `POST`, session, Host and Origin checks) | Body | Answer |
+| --- | --- | --- |
+| `/api/projects/:id/interviews` | `{ "sentence" }` | `InterviewView` |
+| `.../interviews/:interview/answer` | `{ "question", "option" (index) \| "text" \| "delegate": true }` | `InterviewView` |
+| `.../interviews/:interview/enough`, `/retry`, `/discard` | `{}` | `InterviewView`, or `{ "discarded": true }` |
+| `/api/projects/:id/features/from-file` | `{ "title", "file" }` | `FeatureCreated` |
+
+`FeaturesData.interviews` lists the unfinished ones and `DocumentView.interview` the one that made a feature (types in `src/api/interview-contract.d.ts`).
+New codes: `INTERVIEW_NOT_FOUND` (404) and `INTERVIEW_NOT_POSSIBLE` (409: a question that is not the open one, an answer outside the suggested ones,
+an empty answer, a file that is not a brief of the project, an interview that is not in the state the action needs). The refusals of the loop
+(`CONTROLLER_NOT_CONFIGURED`, `DOCUMENT_REVIEWER_NOT_CONFIGURED`, `FEATURE_SAME_MODEL`, `TINYSDD_CHANGE_UNSUPPORTED`) are shown on the New idea card
+before anything is typed (`settings.problem`) and again by the routes.
+
 ### Not verified
 
 Everything above ran against the fake Pi (scripted writer, reviewer and comment answers: `FAKE_PI_SCRIPT`) and the real `tinysdd` CLI of
 this checkout, in unit and engine tests. Not verified: any real model (whether it writes a brief, a design or a slice plan that the validator
 accepts, follows the `tinysddProposal` block, and keeps to `changes/<id>/`; how long a turn takes), the `tinysdd` skill in a live Pi with the writer's
 tools, a very large document (files are shown up to 256 KiB, a proposal is only applied to a file up to 2 MiB), a project whose files change under
-the guard from another process during a turn, and the "New idea" and "Interview" entries of #259 (the Features view has a place for them and a plain title-and-id form for now).
+the guard from another process during a turn, and the interview with a real model: whether it ends its turn with the `tinysddInterview` block (a reply that lacks it is only shown as a plain
+question), asks questions worth answering, proposes a usable title and id, and whether the brief writer honours "Decisions left to the writer" and
+"Open questions" in the instruction it is given. The interview ran against the fake Pi and the real CLI only.
 
 ## Settings routes
 

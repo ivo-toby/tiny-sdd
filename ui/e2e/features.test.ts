@@ -33,14 +33,6 @@ function briefSteps(rig: FeatureRig, reviews: readonly string[], extra: readonly
 const visibleView = (page: Page): ReturnType<Page['locator']> => page.locator('.view-features:not([hidden])');
 const visibleDocument = (page: Page): ReturnType<Page['locator']> => page.locator('.view-document:not([hidden])');
 
-async function createFeature(page: Page, title: string, id: string): Promise<void> {
-  const view = visibleView(page);
-  await view.getByLabel('Title of the new feature').fill(title);
-  await view.getByLabel('Id of the new feature').fill(id);
-  await view.getByRole('button', { name: 'Create feature' }).click();
-  await view.locator(`section[data-feature="${id}"]`).waitFor();
-}
-
 /** Opens the document of the feature from its card, and asks the writer to write it. */
 async function writeDocument(page: Page, doc: string, idea: string): Promise<void> {
   const card = visibleView(page).locator(`section[data-feature="${ID}"]`);
@@ -74,12 +66,11 @@ describe('the product stage in a browser', () => {
     }
   });
 
-  it('takes a feature from its title through brief, design and slices to registered tasks', async () => {
+  it('takes a feature made with change new through brief, design and slices to registered tasks', async () => {
     const rig = await newRig();
     rig.setScript(happyPath(rig));
+    rig.createChange(ID, 'Broker recut');
     const { page, problems } = await rig.open(await chromiumOnce());
-    await visibleView(page).getByText('No feature yet').waitFor();
-    await createFeature(page, 'Broker recut', ID);
     const card = visibleView(page).locator(`section[data-feature="${ID}"]`);
     await card.locator('.badge', { hasText: 'YOUR TURN' }).waitFor();
     await card.getByRole('link', { name: 'Write the brief' }).waitFor();
@@ -103,8 +94,8 @@ describe('the product stage in a browser', () => {
 
   /** A feature whose brief the writer wrote and the reviewer found clean, with its document view open. */
   const cleanBrief = async (rig: FeatureRig, size?: { width: number; height: number }): Promise<{ page: Page; problems: string[] }> => {
+    rig.createChange(ID, 'Broker recut');
     const { page, problems } = await rig.open(await chromiumOnce(), size === undefined ? {} : { size });
-    await createFeature(page, 'Broker recut', ID);
     await writeDocument(page, 'brief', 'A broker between two systems.');
     return { page, problems };
   };

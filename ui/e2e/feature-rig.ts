@@ -17,6 +17,7 @@ import { createSettingsRig } from './settings-rig.ts';
 
 const WEB_ROOT = fileURLToPath(new URL('../dist/web/', import.meta.url));
 const WRITER_PROMPT = fileURLToPath(new URL('../dist/features/writer-prompt.md', import.meta.url));
+const INTERVIEW_PROMPT = fileURLToPath(new URL('../dist/features/interview-prompt.md', import.meta.url));
 const REVIEWER_PROMPT = fileURLToPath(new URL('../dist/features/doc-reviewer-prompt.md', import.meta.url));
 export const DESKTOP = { width: 1280, height: 900 };
 export const PHONE = { width: 400, height: 800 };
@@ -28,12 +29,20 @@ export interface FeatureRig {
   readonly project: string;
   readonly fixture: string;
   setScript(steps: readonly Step[]): void;
+  /** `tinysdd change new`, as an operator would run it in a terminal. */
+  createChange(id: string, title: string): void;
   open(browser: Browser, options?: { readonly size?: { readonly width: number; readonly height: number }; readonly scheme?: 'light' | 'dark'; readonly path?: string }): Promise<{ readonly context: BrowserContext; readonly page: Page; readonly problems: string[] }>;
 }
 
 export interface RigOptions {
   /** A `tinysdd` that lists only `validate` and `export` under `change`. */
   readonly oldCli?: boolean;
+  /** No controller setting at all: the interview and the writer are refused. */
+  readonly noController?: boolean;
+  /** The time limit of every model turn, in milliseconds; for a test that needs a turn to fail. */
+  readonly runTimeoutMs?: number;
+  /** `review.maxQuestions`. */
+  readonly maxQuestions?: number;
 }
 
 /** Copies the example project's files into the work tree and runs the real `tinysdd init`, so `change` and `register` have what they read. */
@@ -60,11 +69,13 @@ function serviceFor(options: RigOptions, scriptFile: string): NonNullable<Harnes
       hub,
       dataDir,
       binary: { path: binary, version: old ? '0.9.0' : 'test' },
-      config: { controller: () => ({ piBin, provider: 'wp', model: 'writer-model', skillPath, envPassthrough: ['FAKE_PI_SCRIPT'] }), documentReviewer: { provider: 'rp', model: 'reviewer-model', piBin, envPassthrough: ['FAKE_PI_SCRIPT'] }, review: { threshold: 'P2', maxRounds: 3 } },
+      config: { controller: () => (options.noController === true ? undefined : { piBin, provider: 'wp', model: 'writer-model', skillPath, envPassthrough: ['FAKE_PI_SCRIPT'] }), documentReviewer: { provider: 'rp', model: 'reviewer-model', piBin, envPassthrough: ['FAKE_PI_SCRIPT'] }, review: { threshold: 'P2', maxRounds: 3, ...(options.maxQuestions === undefined ? {} : { maxQuestions: options.maxQuestions }) } },
       writerPromptFile: WRITER_PROMPT,
+      interviewPromptFile: INTERVIEW_PROMPT,
       reviewerPromptFile: REVIEWER_PROMPT,
       env: { PATH: process.env['PATH'], HOME: root, FAKE_PI_SCRIPT: scriptFile },
       skipSkillCheck: true,
+      ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
     });
   };
 }
@@ -86,6 +97,9 @@ export async function startFeatureRig(options: RigOptions = {}): Promise<Feature
     setScript(steps) {
       writeFileSync(scriptFile, JSON.stringify({ steps }));
       writeFileSync(`${scriptFile}.counts.json`, '{}');
+    },
+    createChange(id, title) {
+      execFileSync(process.execPath, [REAL_CLI, '--json', '--project', project, 'change', 'new', `--id=${id}`, `--title=${title}`], { stdio: 'ignore' });
     },
     async open(browser, opened = {}) {
       const scheme = opened.scheme ?? 'dark';
