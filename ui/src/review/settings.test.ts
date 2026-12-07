@@ -27,12 +27,12 @@ function message(parsed: unknown): string {
 
 describe('review settings', () => {
   it('defaults: off, P2, 3 rounds, no auto-accept, no operator', () => {
-    assert.deepEqual(resolveReview({}, {}), { enabled: false, threshold: 'P2', maxRounds: 3, autoAccept: false, operator: undefined });
+    assert.deepEqual(resolveReview({}, {}), { enabled: false, threshold: 'P2', maxRounds: 3, maxQuestions: 8, autoAccept: false, operator: undefined });
   });
 
   it('merges a project override over the daemon config, key by key', () => {
     const config = { enabled: true, threshold: 'P1' as const, maxRounds: 5, operator: 'ivo' };
-    assert.deepEqual(resolveReview(config, { threshold: 'P3', autoAccept: true }), { enabled: true, threshold: 'P3', maxRounds: 5, autoAccept: true, operator: 'ivo' });
+    assert.deepEqual(resolveReview(config, { threshold: 'P3', autoAccept: true }), { enabled: true, threshold: 'P3', maxRounds: 5, maxQuestions: 8, autoAccept: true, operator: 'ivo' });
     assert.equal(resolveReview(config, { enabled: false }).enabled, false);
   });
 
@@ -49,7 +49,7 @@ describe('review settings', () => {
   });
 
   it('reads a full review block', () => {
-    assert.deepEqual(value(parseReviewConfig({ enabled: true, threshold: 'P0', maxRounds: 2, autoAccept: true, operator: ' ivo ' })), { enabled: true, threshold: 'P0', maxRounds: 2, autoAccept: true, operator: 'ivo' });
+    assert.deepEqual(value(parseReviewConfig({ enabled: true, threshold: 'P0', maxRounds: 2, autoAccept: true, operator: ' ivo ' })), { enabled: true, threshold: 'P0', maxRounds: 2, maxQuestions: undefined, autoAccept: true, operator: 'ivo' });
   });
 });
 

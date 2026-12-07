@@ -3119,8 +3119,9 @@ a.run-row:hover {
 }
 
 .feature-where {
-  margin-left: auto;
-  font-size: 12px;
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .badge-live {
@@ -3800,16 +3801,208 @@ a.button.primary {
     padding: 14px;
   }
 
-  .feature-where {
-    margin-left: 0;
-    flex-basis: 100%;
-  }
-
   .doc-actions input {
     width: 100%;
   }
 
   .stage-strip .stage {
     padding: 4px 8px;
+  }
+}
+
+/* The interview (#259): one sentence becomes a brief. */
+
+.idea-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.idea-form .button {
+  min-height: 36px;
+}
+
+.idea-input {
+  flex: 1 1 320px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+
+.idea-refusal:empty,
+.brief-slot:empty,
+.interview-list:empty {
+  display: none;
+}
+
+.brief-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 560px;
+  padding-top: 4px;
+}
+
+.brief-file {
+  position: relative;
+}
+
+.brief-file label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.interview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.interview .card-head {
+  gap: 4px 12px;
+}
+
+.interview-progress {
+  color: var(--accent-ink);
+  font-size: 12px;
+}
+
+.interview-meta {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.interview-idea {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.interview-answers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.interview-answer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.interview-tick {
+  color: var(--ok);
+}
+
+.interview-q {
+  overflow-wrap: anywhere;
+}
+
+.interview-a {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.interview-delegated {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.interview-answer-row .button {
+  margin-left: auto;
+}
+
+.interview-change {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 4px 18px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--turn-line);
+}
+
+.interview-question {
+  max-width: 64ch;
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.interview-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.interview-options,
+.interview-typed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.interview-options .button,
+.interview-typed .button {
+  min-height: 36px;
+  text-align: left;
+}
+
+.interview-typed input {
+  flex: 1 1 260px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+
+.interview-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.interview-end {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.doc-interview .interview-answers {
+  margin-bottom: 4px;
+}
+
+@media (max-width: 899px) {
+  .interview-meta {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+
+  .interview-options .button {
+    flex: 1 1 100%;
   }
 }

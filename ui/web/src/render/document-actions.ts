@@ -25,7 +25,29 @@ function endedLine(view: Document): Node | null {
   return el('p', { class: FILE_ERROR }, `${reason.message} `, mono(reason.code, 'muted'), outside);
 }
 
-/** The writer's first run (the idea of a brief), or a fresh run after one that failed or was stopped. */
+interface StartCopy {
+  readonly heading: string;
+  readonly intro: string | null;
+  readonly label: string;
+  readonly placeholder: string;
+  readonly verb: string;
+}
+
+/** The words of the start panel: a document that exists is a draft to read, review or rework; one that does not is asked for. */
+function startCopy(view: Document, ended: boolean): StartCopy {
+  const exists = view.files.length > 0;
+  const idea = view.doc === 'brief' && !exists;
+  const heading = exists ? 'A DRAFT NOBODY REVIEWED HERE' : 'ASK THE WRITER';
+  return {
+    heading: ended ? 'THE LAST RUN ENDED' : heading,
+    intro: exists && !ended ? `The ${view.doc} exists as a draft. Read it, then send it to review, approve it below, or ask the writer to rework it.` : null,
+    label: idea ? 'The idea' : 'A note for the writer',
+    placeholder: idea ? 'Describe the idea in a few sentences: who it is for and what it should do.' : 'Anything the writer should know (optional).',
+    verb: exists ? `Have the writer rework the ${view.doc}` : `Write the ${view.doc}`,
+  };
+}
+
+/** The writer's first run (the idea of a brief), a review of a draft that exists, or a fresh run after one that failed or was stopped. */
 export function startPanel(view: Document, key: string): HTMLElement | null {
   const { loop } = view;
   const ended = loop !== null && (loop.state === 'failed' || loop.state === 'stopped');
@@ -33,23 +55,30 @@ export function startPanel(view: Document, key: string): HTMLElement | null {
     return null;
   }
   const draftKey = `start:${key}`;
-  const label = view.doc === 'brief' ? 'The idea' : 'A note for the writer';
-  const placeholder = view.doc === 'brief' ? 'Describe the idea in a few sentences: who it is for and what it should do.' : 'Anything the writer should know (optional).';
-  const instruction = textField(draftKey, 'textarea', { 'aria-label': `What the ${view.doc} should cover`, rows: '4', placeholder });
-  const start = featureButton({ label: ended ? 'Start again' : `Write the ${view.doc}`, busy: 'start', turn: true, refusal: refusalOf(view.actions.start) }, () => {
+  const exists = view.files.length > 0;
+  const copy = startCopy(view, ended);
+  const instruction = textField(draftKey, 'textarea', { 'aria-label': `What the ${view.doc} should cover`, rows: '4', placeholder: copy.placeholder });
+  const refusal = refusalOf(view.actions.start);
+  const start = featureButton({ label: ended ? 'Start again' : copy.verb, busy: 'start', turn: !exists, ghost: exists, refusal }, () => {
     void startDocument(instruction.value).then((started) => {
       if (started) {
         setDraft(draftKey, '');
       }
     });
   });
+  const review = exists
+    ? featureButton({ label: `Send the ${view.doc} to review as it is`, busy: 'review-only', turn: true, refusal }, () => {
+        void startDocument('', { reviewOnly: true });
+      })
+    : null;
   return el(
     'section',
     { class: 'card feature-card doc-start', 'aria-label': `Start the ${view.doc}` },
-    el('h2', { class: 'section-label mono' }, ended ? 'THE LAST RUN ENDED' : 'ASK THE WRITER'),
+    el('h2', { class: 'section-label mono' }, copy.heading),
     endedLine(view),
-    el('label', { class: 'feature-field' }, el('span', { class: 'field-label' }, label), instruction),
-    el('div', { class: 'feature-buttons' }, start),
+    copy.intro === null ? null : el('p', { class: 'muted' }, copy.intro),
+    el('label', { class: 'feature-field' }, el('span', { class: 'field-label' }, copy.label), instruction),
+    el('div', { class: 'feature-buttons' }, review, start),
     reasonLine('Starting', view.actions.start),
   );
 }
@@ -65,9 +94,10 @@ function approveControls(view: Document, behind: boolean): Node[] {
   return present(approve, name);
 }
 
-function roundControls(view: Document, noteKey: string): Node {
+/** The button sits in the row of the other buttons; the note field hangs below the row, so every button shares one baseline. */
+function roundControls(view: Document, noteKey: string): { readonly button: HTMLButtonElement; readonly note: HTMLElement } {
   const note = textField(noteKey, 'textarea', { 'aria-label': 'A note for the writer in the next round', placeholder: 'A note for the writer (optional)', rows: '2' });
-  const round = featureButton({ label: 'Ask for another review round', busy: 'round', refusal: refusalOf(view.actions.round) }, () => {
+  const button = featureButton({ label: 'Ask for another review round', busy: 'round', refusal: refusalOf(view.actions.round) }, () => {
     void anotherRound(note.value).then((started) => {
       if (started) {
         setDraft(noteKey, '');
@@ -75,7 +105,7 @@ function roundControls(view: Document, noteKey: string): Node {
       }
     });
   });
-  return el('div', { class: 'doc-round' }, round, el('details', { class: 'feature-disclosure doc-note-details' }, el('summary', {}, 'Add a note for the next round'), note));
+  return { button, note: el('details', { class: 'feature-disclosure doc-note-details' }, el('summary', {}, 'Add a note for the next round'), note) };
 }
 
 function skipControl(view: Document): Node | null {
@@ -112,8 +142,10 @@ export function actionsNodes(view: Document, shown: Document, projectId: string)
   const behind = isBehind({ ...features.open, view, shown });
   const stop = view.actions.stop.ok ? featureButton({ label: 'Stop', busy: 'stop' }, () => void stopDocument()) : null;
   const skipOpen = flagOf(`skip:${view.feature.id}:open`);
+  const round = roundControls(view, `note:${documentKey(projectId, view.feature.id, view.doc)}`);
   return present(
-    el('div', { class: 'doc-actions' }, ...approveControls(view, behind), roundControls(view, `note:${documentKey(projectId, view.feature.id, view.doc)}`), stop, skipControl(view), registerControl(view, projectId)),
+    el('div', { class: 'doc-actions' }, ...approveControls(view, behind), round.button, stop, skipControl(view), registerControl(view, projectId)),
+    round.note,
     skipOpen && view.doc === 'design' ? skipForm(view.feature.id) : null,
     ...footNotes(view, shown),
     behind ? el('p', { class: 'feature-refusal muted' }, 'Approve is off: the document changed; read the new version first.') : reasonLine('Approve', view.actions.approve),

@@ -11,6 +11,7 @@ import { createDocumentBody, type DocumentBody } from './document-body.js';
 import { fileBar, openFile } from './document-file-bar.js';
 import { belowNode, roundsNode, threadsNode } from './document-side.js';
 import { noticeNode } from './feature-ui.js';
+import { interviewRecord } from './interview-view.js';
 import { stageStripEl } from './stage-strip.js';
 
 export interface DocumentPage {
@@ -58,6 +59,7 @@ function headNodes(view: Document, shown: Document, projectId: string): Node[] {
       shown.skip === null ? null : el('span', { class: 'muted mono' }, `skipped by ${shown.skip.by}: ${shown.skip.reason}`),
     ),
     stageStripEl(documentWaits(view)),
+    view.interview === null ? null : interviewRecord(view.interview, documentKey(projectId, view.feature.id, view.doc)),
   );
 }
 

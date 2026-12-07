@@ -176,7 +176,7 @@ describe('registry file handling', () => {
     writeFileSync(registryPath(dataDir), entry(',"review":{"enabled":true,"threshold":"P1"},"reviewer":{"model":"m2"}'));
     const loaded = loadRegistry(dataDir);
     assert.ok(loaded.ok);
-    assert.deepEqual(loaded.value.projects[0]?.review, { enabled: true, threshold: 'P1', maxRounds: undefined, autoAccept: undefined, operator: undefined });
+    assert.deepEqual(loaded.value.projects[0]?.review, { enabled: true, threshold: 'P1', maxRounds: undefined, maxQuestions: undefined, autoAccept: undefined, operator: undefined });
     assert.deepEqual(loaded.value.projects[0].reviewer, { provider: undefined, model: 'm2', thinking: undefined });
     for (const extra of [',"review":{"enabled":"yes"}', ',"review":{"threshold":"P9"}', ',"review":[]', ',"reviewer":{"piBin":"/bin/sh"}', ',"reviewer":{"model":"-x"}', ',"review":{"bogus":1}']) {
       writeFileSync(registryPath(dataDir), entry(extra));

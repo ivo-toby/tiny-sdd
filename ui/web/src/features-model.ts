@@ -59,12 +59,17 @@ function readAction(name: DocName, label: string, primary: boolean): CardAction 
 
 const READ_STEPS: readonly FeatureStep[] = ['approve', 'limit', 'failed', 'stopped'];
 
+/** A draft that came from a file or an interview is read first; only a missing document is "written". */
+function startLabel(summary: FeatureSummary, name: DocName): string {
+  return summary.documents?.[name].state === 'draft' ? `Read the ${name}` : `Write the ${name}`;
+}
+
 /** The step's own button or buttons. */
 function stepActions(summary: FeatureSummary): CardAction[] {
   const { step, doc } = summary.waits;
   const name = doc ?? 'brief';
   if (step === 'start') {
-    return [readAction(name, `Write the ${name}`, true)];
+    return [readAction(name, startLabel(summary, name), true)];
   }
   if (READ_STEPS.includes(step)) {
     return [readAction(name, `Read the ${name}`, true)];

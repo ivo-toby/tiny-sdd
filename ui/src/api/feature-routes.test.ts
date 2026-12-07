@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createFakePi } from '../conversations/fake-pi.js';
 import { createFeatureService } from '../features/wiring.js';
-import { clean } from '../features/engine-rig.js';
+import { asks, clean } from '../features/engine-rig.js';
 import { isRecord } from '../result.js';
 import { REAL_CLI } from '../tinysdd/stub-binary.js';
 import { bearer, errorCode, eventually, json, sameOrigin, send, startHarness, type Harness, type Reply } from './harness.js';
@@ -129,5 +129,70 @@ describe('feature routes', () => {
     assert.ok(isRecord(detail['summary']) && isRecord(detail['summary']['waits']));
     const snapshot = dataOf(await send(h, { path: '/api/projects/alpha', headers: bearer() }));
     assert.ok(isRecord(snapshot['documentLoop']));
+  });
+});
+
+describe('interview routes', () => {
+  let h: Harness;
+  const path = (rest: string): string => `/api/projects/alpha${rest}`;
+  const call = (rest: string, body: unknown, headers: Record<string, string> = { ...bearer(), ...sameOrigin(h) }): Promise<Reply> => send(h, { method: 'POST', path: path(rest), headers, body: JSON.stringify(body) });
+
+  before(async () => {
+    h = await startHarness({
+      features: ({ hub, dataDir, root }) => {
+        const piBin = createFakePi(root);
+        const script = join(root, 'script.json');
+        writeFileSync(script, JSON.stringify({ steps: [{ when: ['Interview turn: question 1 of'], answers: [{ text: asks('Who will use it?', ['Me', 'You']) }] }] }));
+        return createFeatureService({
+          hub,
+          dataDir,
+          binary: { path: REAL_CLI, version: 'test' },
+          config: { controller: () => ({ piBin, provider: 'wp', model: 'wm', skillPath: root, envPassthrough: ['FAKE_PI_SCRIPT'] }), documentReviewer: { provider: 'rp', model: 'rm', piBin, envPassthrough: ['FAKE_PI_SCRIPT'] }, review: {} },
+          writerPromptFile: join(root, 'writer.md'),
+          reviewerPromptFile: join(root, 'reviewer.md'),
+          interviewPromptFile: join(root, 'interview.md'),
+          env: { PATH: process.env['PATH'], HOME: root, FAKE_PI_SCRIPT: script },
+          skipSkillCheck: true,
+        });
+      },
+    });
+  });
+
+  after(async () => {
+    await h.close();
+  });
+
+  it('needs a session and the Host and Origin checks on every POST', async () => {
+    for (const rest of ['/interviews', '/interviews/i-000000000000/answer', '/interviews/i-000000000000/enough', '/interviews/i-000000000000/retry', '/interviews/i-000000000000/discard', '/features/from-file']) {
+      assert.equal((await call(rest, {}, { ...bearer() })).status, 403, rest);
+      assert.equal((await call(rest, {}, { ...sameOrigin(h) })).status, 401, rest);
+    }
+  });
+
+  it('validates the bodies and names unknown interviews', async () => {
+    for (const [rest, body] of [['/interviews', {}], ['/interviews', { sentence: 'x', extra: 1 }], ['/interviews/i-000000000000/answer', { question: 1 }], ['/interviews/i-000000000000/answer', { question: 1, text: 'a', option: 'b' }], ['/features/from-file', { title: 'x' }]] as const) {
+      const reply = await call(rest, body);
+      assert.equal(reply.status, 400, `${rest}: ${reply.text}`);
+      assert.equal(errorCode(reply), 'INVALID_BODY');
+    }
+    const unknown = await call('/interviews/i-000000000000/discard', {});
+    assert.equal(unknown.status, 404);
+    assert.equal(errorCode(unknown), 'INTERVIEW_NOT_FOUND');
+  });
+
+  it('starts an interview, lists it, takes an answer and discards it', async () => {
+    const started = await call('/interviews', { sentence: 'Notify me on Telegram' });
+    assert.equal(started.status, 200, started.text);
+    const id = String(dataOf(started)['id']);
+    await eventually(async () => {
+      const list = dataOf(await get(h));
+      const views = list['interviews'];
+      return Array.isArray(views) && isRecord(views[0]) && views[0]['phase'] === 'asking';
+    }, 20_000);
+    assert.equal((await call(`/interviews/${id}/answer`, { question: 1, option: 7 })).status, 409);
+    assert.equal((await call(`/interviews/${id}/answer`, { question: 1, option: 0 })).status, 200);
+    assert.equal((await call(`/interviews/${id}/discard`, {})).status, 200);
+    const list = dataOf(await get(h));
+    assert.deepEqual(list['interviews'], []);
   });
 });

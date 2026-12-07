@@ -1,4 +1,5 @@
 import type { DocName, DocumentView } from '../../src/api/feature-contract.js';
+import type { InterviewAnswerBody } from '../../src/api/interview-contract.js';
 import { rememberedOperator, rememberOperator } from './actions.js';
 import type { Failure, Reply } from './api.js';
 import { coalesced } from './coalesce.js';
@@ -216,31 +217,42 @@ function refuse(text: string): false {
   return false;
 }
 
-const SLUG_MAX = 100;
-
-/** `Notify me on Telegram` becomes `notify-me-on-telegram`. */
-export function slugOf(title: string): string {
-  return title
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/gu, '-')
-    .replaceAll(/^-+|-+$/gu, '')
-    .slice(0, SLUG_MAX)
-    .replaceAll(/-+$/gu, '');
-}
-
-/** `change new`; the id is the title's slug when none is typed. True when the feature was made. */
-export async function createFeature(id: string, title: string): Promise<boolean> {
-  const { projectId } = features.list;
-  const chosen = id.trim() === '' ? slugOf(title) : id.trim();
-  if (projectId === null || chosen === '' || title.trim() === '') {
-    return refuse('A new feature needs a title; the id is made from it when you leave it empty.');
-  }
-  return act('create', () => featuresApi.createFeature(projectId, chosen, title.trim()), { success: `Created changes/${chosen}. Write its brief next.` });
-}
-
-export function startDocument(instruction: string): Promise<boolean> {
+export function startDocument(instruction: string, options: { readonly reviewOnly?: boolean } = {}): Promise<boolean> {
   const text = instruction.trim();
-  return onDocument('start', 'start', text === '' ? {} : { instruction: text });
+  return onDocument(options.reviewOnly === true ? 'review-only' : 'start', 'start', { ...(text === '' ? {} : { instruction: text }), ...(options.reviewOnly === true ? { reviewOnly: true } : {}) });
+}
+
+/** The key of every busy label of one interview: its buttons lock together while a call of it is out. */
+export function interviewBusy(interviewId: string): string {
+  return `iv:${interviewId}`;
+}
+
+/** The interview of a sentence: refused before anything is stored when the writer cannot run. True when it started. */
+export async function startInterview(sentence: string): Promise<boolean> {
+  const { projectId } = features.list;
+  if (projectId === null || sentence.trim() === '') {
+    return refuse('Write the idea in a sentence first.');
+  }
+  return act('interview-start', () => featuresApi.startInterview(projectId, sentence.trim()));
+}
+
+export function answerInterview(interviewId: string, label: string, body: InterviewAnswerBody): Promise<boolean> {
+  const { projectId } = features.list;
+  return projectId === null ? Promise.resolve(false) : act(`${interviewBusy(interviewId)}:${label}`, () => featuresApi.answerInterview(projectId, interviewId, body));
+}
+
+export function interviewStep(interviewId: string, step: 'enough' | 'retry' | 'discard'): Promise<boolean> {
+  const { projectId } = features.list;
+  return projectId === null ? Promise.resolve(false) : act(`${interviewBusy(interviewId)}:${step}`, () => featuresApi.interviewStep(projectId, interviewId, step));
+}
+
+/** "I have a brief already": a feature from a file of the project. True when it was made. */
+export async function createFromFile(title: string, file: string): Promise<boolean> {
+  const { projectId } = features.list;
+  if (projectId === null || title.trim() === '' || file.trim() === '') {
+    return refuse('Give the brief a title and name the file of the project that holds it.');
+  }
+  return act('from-file', () => featuresApi.createFromFile(projectId, title.trim(), file.trim()), { success: 'The feature is made and the file is its brief. Read it, then send it to review or approve it.' });
 }
 
 export function anotherRound(note: string): Promise<boolean> {

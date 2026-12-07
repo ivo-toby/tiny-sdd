@@ -4,6 +4,8 @@ import { el, mono } from '../dom.js';
 import type { Child } from '../dom.js';
 
 /** A single-line or multi-line field whose text lives in the store, so a redraw or a refresh never loses it. */
+export function textField(key: string, kind: 'input', attrs: Readonly<Record<string, string>>): HTMLInputElement;
+export function textField(key: string, kind: 'textarea', attrs: Readonly<Record<string, string>>): HTMLTextAreaElement;
 export function textField(key: string, kind: 'input' | 'textarea', attrs: Readonly<Record<string, string>>): HTMLInputElement | HTMLTextAreaElement {
   const control = kind === 'input' ? el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', ...attrs, 'data-key': key }) : el('textarea', { rows: '3', ...attrs, 'data-key': key });
   control.value = draftOf(key);

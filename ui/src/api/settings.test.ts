@@ -283,7 +283,7 @@ describe('project settings routes', () => {
       controller: { provider: 'anthropic', model: 'claude-a', thinking: null },
       reviewer: { provider: null, model: null, thinking: null },
       documentReviewer: { provider: null, model: null, thinking: null },
-      review: { enabled: false, threshold: 'P2', maxRounds: 3, autoAccept: false, operator: null },
+      review: { enabled: false, threshold: 'P2', maxRounds: 3, maxQuestions: 8, autoAccept: false, operator: null },
     });
     assert.equal(view['available'], true);
     assert.deepEqual(view['workers'], [
@@ -301,7 +301,7 @@ describe('project settings routes', () => {
       controller: { provider: 'anthropic', model: 'claude-z', thinking: null },
       reviewer: { provider: 'openai', model: 'gpt-y', thinking: null },
       documentReviewer: { provider: null, model: null, thinking: null },
-      review: { enabled: true, threshold: 'P1', maxRounds: 3, autoAccept: false, operator: null },
+      review: { enabled: true, threshold: 'P1', maxRounds: 3, maxQuestions: 8, autoAccept: false, operator: null },
     });
     const saved = jsonFile(join(r.h.dataDir, 'projects.json'));
     assert.equal(saved['extra'], true);

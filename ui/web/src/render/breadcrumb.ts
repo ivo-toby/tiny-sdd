@@ -1,6 +1,6 @@
 import { el, mono } from '../dom.js';
 import { changes } from '../diff/store.js';
-import { projectPath, runPath, taskPath, viewPath } from '../routes.js';
+import { documentPath, projectPath, runPath, taskPath, viewPath } from '../routes.js';
 import type { State } from '../store.js';
 import { launchOf } from './run-header.js';
 
@@ -35,6 +35,17 @@ function changesCrumbs(state: State, route: Extract<State['route'], { name: 'cha
   const taskId = changes.run?.taskId ?? launchOf(state, subject.id)?.task ?? null;
   const task: Crumb[] = taskId === null ? [] : [{ text: taskId, href: taskPath(projectId, taskId), code: true }];
   return [project, ...task, { text: subject.id, href: runPath(projectId, subject.id), code: true }, here];
+}
+
+/** project / features / feature / document: the feature links to its brief, the first document. */
+function documentCrumbs(state: State, route: Extract<State['route'], { name: 'feature-doc' }>): Crumb[] {
+  const { projectId, feature, doc } = route;
+  return [
+    { text: projectName(state, projectId), href: projectPath(projectId) },
+    { text: 'features', href: viewPath(projectId, 'features') },
+    { text: feature, href: documentPath(projectId, feature, 'brief'), code: true },
+    { text: doc, href: null },
+  ];
 }
 
 const PLAIN_PAGES: Readonly<Partial<Record<State['route']['name'], string>>> = { add: 'Add project', settings: 'Settings' };
@@ -73,6 +84,9 @@ export function crumbsOf(state: State): Crumb[] {
   }
   if (route.name === 'changes') {
     return changesCrumbs(state, route);
+  }
+  if (route.name === 'feature-doc') {
+    return documentCrumbs(state, route);
   }
   return isProjectPage(route) ? projectCrumbs(state, route) : [];
 }

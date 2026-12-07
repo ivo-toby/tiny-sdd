@@ -1,12 +1,14 @@
 import type { FeatureSummary, FeaturesData } from '../../../src/api/feature-contract.js';
-import { createFeature, redraw, registerTasks, UNSUPPORTED } from '../features-controller.js';
+import { redraw, registerTasks, UNSUPPORTED } from '../features-controller.js';
 import { badgeOf, cardActions, factsOf, type CardAction } from '../features-model.js';
-import { draftOf, features, flagOf, setDraft, setFlag } from '../features-store.js';
+import { features, flagOf, setFlag } from '../features-store.js';
 import { el, mono } from '../dom.js';
 import { Region } from '../region.js';
 import { documentPath, viewPath } from '../routes.js';
 import type { State } from '../store.js';
-import { featureButton, noticeNode, skipForm, textField } from './feature-ui.js';
+import { featureButton, noticeNode, skipForm } from './feature-ui.js';
+import { interviewCard, interviewsKey } from './interview-view.js';
+import { createNewIdea } from './new-idea.js';
 import { stageStripEl } from './stage-strip.js';
 
 export interface FeaturesView {
@@ -68,40 +70,14 @@ function card(projectId: string, summary: FeatureSummary, data: FeaturesData): H
       el('span', { class: `badge badge-${badge.tone} mono` }, badge.tone === 'live' ? el('span', { class: 'pulse', 'aria-hidden': 'true' }) : null, badge.text),
       el('h2', { class: 'turn-title' }, title),
       mono(`changes/${summary.id}`, 'muted feature-path'),
-      el('span', { class: 'feature-where mono muted' }, summary.waits.text),
     ),
+    el('p', { class: 'feature-where muted' }, summary.waits.text),
     problemLine(summary),
     summary.valid ? stageStripEl(summary) : null,
     summary.valid ? factsEl(summary, data) : null,
     actions.length === 0 ? null : el('div', { class: 'feature-buttons' }, ...actions.map((action) => actionNode(projectId, summary, action))),
     open ? skipForm(summary.id) : null,
   );
-}
-
-function newForm(): { readonly form: HTMLFormElement; readonly submit: HTMLButtonElement } {
-  const title = textField('new:title', 'input', { 'aria-label': 'Title of the new feature', placeholder: 'Notifications for new reviews', required: 'required' });
-  const id = textField('new:id', 'input', { 'aria-label': 'Id of the new feature', placeholder: 'made from the title', class: 'mono' });
-  const submit = featureButton({ label: 'Create feature', busy: 'create', primary: true }, () => undefined);
-  submit.type = 'submit';
-  const form = el(
-    'form',
-    { class: 'feature-new-form' },
-    el('label', { class: 'feature-field' }, el('span', { class: 'field-label' }, 'Title'), title),
-    el('label', { class: 'feature-field' }, el('span', { class: 'field-label' }, 'Id (optional)'), id),
-    submit,
-  );
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    void createFeature(draftOf('new:id'), draftOf('new:title')).then((made) => {
-      if (made) {
-        setDraft('new:title', '');
-        setDraft('new:id', '');
-        title.value = '';
-        id.value = '';
-      }
-    });
-  });
-  return { form, submit };
 }
 
 function unsupported(message: string): HTMLElement {
@@ -120,17 +96,17 @@ function body(projectId: string): Node[] {
   const cards = data.features.map((summary) => card(projectId, summary, data));
   return [
     problem === null ? null : el('p', { class: 'feature-problem' }, `A run cannot start yet: ${problem.message} `, mono(problem.code, 'muted')),
-    ...(cards.length === 0 ? [el('p', { class: 'quiet' }, 'No feature yet. Make the first one above.')] : cards),
+    ...(cards.length === 0 ? [el('p', { class: 'quiet' }, 'No feature yet. Start with an idea above.')] : cards),
   ].filter((node) => node !== null);
 }
 
-/** The Features view of a project: a card for every feature (the document loop of #257) and a small form to start one. */
+/** The Features view of a project: the new idea (an interview, or a brief that exists), the interviews in progress, and a card for every feature. */
 export function createFeaturesView(): FeaturesView {
   const notice = new Region(el('div', { class: 'feature-notices' }));
   const cards = new Region(el('div', { class: 'feature-list' }));
-  const { form, submit } = newForm();
-  const fresh = el('section', { class: 'card feature-card feature-new', 'aria-label': 'New feature', 'data-slot': 'new-idea' }, el('h2', { class: 'section-label mono' }, 'NEW FEATURE'), form, el('p', { class: 'muted help' }, 'Give it a title. The writer asks nothing yet: you describe the idea when you start the brief.'));
-  const root = el('div', { class: 'view view-features', hidden: '' }, el('div', { class: 'view-head' }, el('h1', { class: 'view-title' }, 'Features'), el('span', { class: 'muted' }, 'From an idea to accepted code. Each stage ends with your approval.')), notice.root, fresh, cards.root);
+  const idea = createNewIdea();
+  const interviews = new Region(el('div', { class: 'interview-list' }));
+  const root = el('div', { class: 'view view-features', hidden: '' }, el('div', { class: 'view-head' }, el('h1', { class: 'view-title' }, 'Features'), el('span', { class: 'muted' }, 'From an idea to accepted code. Each stage ends with your approval.')), notice.root, idea.root, interviews.root, cards.root);
   return {
     root,
     update(state) {
@@ -139,8 +115,10 @@ export function createFeaturesView(): FeaturesView {
         return;
       }
       const blocked = features.list.error?.code === UNSUPPORTED;
-      fresh.hidden = blocked;
-      submit.disabled = features.busy.has('create');
+      idea.root.hidden = blocked;
+      idea.update(route.projectId);
+      const shown = features.list.data?.interviews ?? [];
+      interviews.set(interviewsKey(shown), () => shown.map(interviewCard));
       notice.set(features.version, () => [noticeNode()].filter((node) => node !== null));
       cards.set([features.version, route.projectId], () => body(route.projectId));
     },
