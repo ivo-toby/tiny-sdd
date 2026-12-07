@@ -21,6 +21,8 @@ export interface ActionPlan {
   /** Under `/api/projects/:id/`. */
   readonly path: string;
   readonly fields: readonly FieldName[];
+  /** The note the form starts with; TinySDD wants one for every approval, and the operator can change it. */
+  readonly note?: string;
   /** What the action binds or changes, in plain lines; shown before the operator confirms. */
   readonly binds: readonly string[];
   /** False runs the action at the click, without a form. */
@@ -31,7 +33,7 @@ export interface ActionPlan {
 
 const FIELD_NAMES: Readonly<Record<FieldName, string>> = {
   by: 'Your name',
-  reason: 'Reason',
+  reason: 'Note for the record',
   evidence: 'Review notes file',
   verdict: 'Verdict',
 };
@@ -89,6 +91,7 @@ function approvePlan(task: Task, again: boolean): ActionPlan {
     confirmLabel: 'Approve task',
     path: taskPath(task.id, 'approve'),
     fields: ['by', 'reason'],
+    note: 'Brief, checks and allowed paths read and agreed.',
     binds: approveBinds(task),
     confirm: true,
     body: (values) => pick(values, 'by', 'reason'),
@@ -178,6 +181,7 @@ function featurePlan(feature: string, tasks: readonly Task[]): ActionPlan {
     confirmLabel: 'Accept feature',
     path: `features/${encodeURIComponent(feature)}/accept`,
     fields: ['by', 'reason'],
+    note: 'All tasks accepted and the result checked.',
     binds: [`Feature ${feature}`, `Accepted tasks: ${listOf(accepted)}`, 'TinySDD runs the configured feature integration check first when it is enabled.'],
     confirm: true,
     body: (values) => pick(values, 'by', 'reason'),

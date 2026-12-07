@@ -131,16 +131,18 @@ describe('task actions in a browser', () => {
     await form.getByRole('button', { name: 'Approve task' }).click();
     await form.getByText('Your name is required.').waitFor();
     await form.getByLabel('Your name').fill('ivo');
+    assert.equal(await form.getByLabel('Note for the record').inputValue(), 'Brief, checks and allowed paths read and agreed.', 'the note is filled in, so the operator does not have to invent one');
+    await form.getByLabel('Note for the record').fill('');
     await form.getByRole('button', { name: 'Approve task' }).click();
-    await form.getByText('Reason is required.').waitFor();
+    await form.getByText('Note for the record is required.').waitFor();
     assert.deepEqual(commands('task approve'), [], 'an incomplete form runs nothing');
 
     // A CLI refusal shows at the button, with its code, and keeps what was typed.
-    await form.getByLabel('Reason').fill('brief matches the spec');
+    await form.getByLabel('Note for the record').fill('brief matches the spec');
     harness.stub.set({ mode: 'error', errorCode: 'APPROVAL_STALE' });
     await form.getByRole('button', { name: 'Approve task' }).click();
     await form.getByText('stub says APPROVAL_STALE (APPROVAL_STALE)').waitFor();
-    assert.equal(await form.getByLabel('Reason').inputValue(), 'brief matches the spec');
+    assert.equal(await form.getByLabel('Note for the record').inputValue(), 'brief matches the spec');
     harness.stub.set({ mode: 'replay' });
 
     // While it runs the button is disabled and says so; one click sends one command.
@@ -253,7 +255,7 @@ describe('task actions in a browser', () => {
     await feature.getByRole('button', { name: 'Accept feature…' }).click();
     const featureForm = feature.getByRole('form', { name: 'Accept feature' });
     await featureForm.getByText('Accepted tasks: T-001').waitFor();
-    await featureForm.getByLabel('Reason').fill('all slices accepted');
+    await featureForm.getByLabel('Note for the record').fill('all slices accepted');
     await featureForm.getByRole('button', { name: 'Accept feature', exact: true }).click();
     await page.locator('.action-notice', { hasText: 'Accepted the feature as ivo.' }).waitFor();
     assert.deepEqual(commands('feature accept'), ['feature accept --feature=feat-one --by=ivo --reason=all slices accepted']);
