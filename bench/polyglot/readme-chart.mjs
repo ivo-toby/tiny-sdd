@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Draws the README benchmark table as docs/assets/polyglot-scores.svg, so the chart
-// and the table stay in step. Rerun after editing the table:
+// Sorts the README benchmark table on pass@1 and draws it as
+// docs/assets/polyglot-scores.svg, so the chart and the table stay in step.
+// Rerun after editing the table:
 //   node bench/polyglot/readme-chart.mjs
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -16,10 +17,18 @@ export function readmeRows(readme) {
   for (const line of section.split('\n')) {
     const cells = line.split('|').slice(1, -1).map((cell) => cell.trim());
     if (cells.length !== 4 || !/%$/.test(cells[1])) continue;
-    rows.push({ label: cells[0], pass1: Number.parseFloat(cells[1]), pass2: Number.parseFloat(cells[2]), minutes: cells[3] });
+    rows.push({ line, label: cells[0], pass1: Number.parseFloat(cells[1]), pass2: Number.parseFloat(cells[2]), minutes: cells[3] });
   }
   if (rows.length === 0) throw new Error('README benchmark table has no rows');
-  return rows;
+  return rows.sort((a, b) => b.pass1 - a.pass1 || b.pass2 - a.pass2);
+}
+
+// Rewrites the table rows in pass@1 order; the rows are contiguous, so replace the block.
+export function sortedReadme(readme, rows) {
+  const lines = readme.split('\n');
+  const first = lines.findIndex((line) => rows.some((row) => row.line === line));
+  lines.splice(first, rows.length, ...rows.map((row) => row.line));
+  return lines.join('\n');
 }
 
 const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -75,7 +84,10 @@ export function chartSvg(rows) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const rows = readmeRows(readFileSync(join(root, 'README.md'), 'utf8'));
+  const readmePath = join(root, 'README.md');
+  const readme = readFileSync(readmePath, 'utf8');
+  const rows = readmeRows(readme);
+  writeFileSync(readmePath, sortedReadme(readme, rows));
   const target = join(root, 'docs', 'assets', 'polyglot-scores.svg');
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, chartSvg(rows));

@@ -38,9 +38,10 @@ What the measurements show:
 - Generic instruction candidates did not help. Seven candidates on five models were confirmed on held-out exercises, and none was kept.
 - Looser limits helped more. Higher token limits and longer timeouts raised pass@1 by 2.5 to 4.8 points on every model tried.
 - The revision round is the strongest mechanism. It adds 9 to 22 points from pass@1 to pass@2.
+- On Titan, caveling has the best pass@2 (96.1%) at 1.4 min per task. Qwen4 at reasoning effort xhigh gains 9 points of pass@1 over high, at 2.5 times the time per task.
 - A fast worker with escalation to a strong worker solves more than the strong worker alone in about half the time (simulated, issue #164).
 
-The full table, the method, the caveats and the cost are in the [results report](docs/polyglot-benchmark-results-2026-10-28.md). Exercism exercises are public and probably in the training data, so absolute scores are inflated and the ranking carries more information than the numbers. The inkling2sq20, qwen4 and caveling runs used a newer Pi version than the other rows, so they are not paired with them; qwen4 also ran with thinking high, because its chat template has no medium level, and qwen4xh with reasoning effort xhigh, which TinySDD profiles cannot select yet. The benchmark code is in `bench/polyglot` and is not shipped in the npm package.
+The full table, the method, the caveats and the cost are in the [results report](docs/polyglot-benchmark-results-2026-10-28.md). Exercism exercises are public and probably in the training data, so absolute scores are inflated and the ranking carries more information than the numbers. The inkling2sq20, qwen4, qwen4xh and caveling runs used a newer Pi version than the other rows, so they are not paired with them; qwen4 also ran with thinking high, because its chat template has no medium level, and qwen4xh with reasoning effort xhigh, which TinySDD profiles cannot select yet. The benchmark code is in `bench/polyglot` and is not shipped in the npm package.
 
 ## Current state
 
