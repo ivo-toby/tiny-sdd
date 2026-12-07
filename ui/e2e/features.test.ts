@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
+import { eventually } from '../dist/api/harness.js';
 import { clean, finding, findings, happyPath, type Step } from '../dist/features/engine-rig.js';
 import { assertQuiet, DESKTOP, PHONE, SHOTS, startFeatureRig, type FeatureRig } from './feature-rig.ts';
 
@@ -155,6 +156,26 @@ describe('the product stage in a browser', () => {
     const { page, problems } = await cleanBrief(rig);
     const view = visibleDocument(page);
     const file = join(rig.project, BRIEF_FILE);
+    // A read that was already on its way when the file changes would bring the change to the page; let the page settle first: no read
+    // of this document is running and none has started for a while.
+    let reading = 0;
+    let lastRead = Date.now();
+    const isRead = (url: string, method: string): boolean => method === 'GET' && url.endsWith(`/features/${ID}/brief`);
+    page.on('request', (request) => {
+      if (isRead(request.url(), request.method())) {
+        reading += 1;
+        lastRead = Date.now();
+      }
+    });
+    const ended = (request: { url(): string; method(): string }): void => {
+      if (isRead(request.url(), request.method())) {
+        reading = Math.max(0, reading - 1);
+        lastRead = Date.now();
+      }
+    };
+    page.on('requestfinished', ended);
+    page.on('requestfailed', ended);
+    await eventually(() => reading === 0 && Date.now() - lastRead > 800, 20_000);
     // The page must still show the old version when the button is pressed: a file change reaches it by itself within moments, and then
     // the button is rightly off ("read the new version first"). Holding back the page's reads makes the click land first, every time.
     let release: () => void = () => undefined;
