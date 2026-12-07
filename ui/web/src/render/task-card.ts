@@ -17,7 +17,8 @@ function failureEl(projectId: string, cardKey: string): HTMLElement | null {
   if (entry?.partial !== null && entry?.partial !== undefined) {
     return el('p', { class: 'card-problem card-partial', role: 'alert', 'data-problem': 'partial' }, entry.partial.text, ...(entry.partial.cliCode === null ? [] : [' ', el('code', { class: 'mono' }, `(${entry.partial.cliCode})`)]));
   }
-  return el('p', { class: 'action-error', role: 'alert' }, entry?.error ?? '');
+  // The send-back form shows its own error beside the field it is about.
+  return el('p', { class: 'action-error', role: 'alert' }, entry?.panel === 'send-back' ? '' : (entry?.error ?? ''));
 }
 
 function parkedEl(projectId: string, spec: CardSpec): HTMLLIElement {

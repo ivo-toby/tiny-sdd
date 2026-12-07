@@ -3,6 +3,7 @@ import { request, type IncomingHttpHeaders, type Server } from 'node:http';
 import { join } from 'node:path';
 import { isRecord } from '../result.js';
 import { makeProjectDir } from '../projects/fixtures.js';
+import { writeRun } from '../review/engine-fixtures.js';
 import type { ReviewEngine } from '../review/engine.js';
 import type { FeatureEngine } from '../features/engine.js';
 import { createProjectHub, type HubOptions, type ProjectHub } from '../projects/hub.js';
@@ -16,6 +17,8 @@ export interface ProjectSpec {
   readonly name: string;
   /** False leaves the git repository without `.tinysdd`. Default true. */
   readonly initialised?: boolean;
+  /** Also writes the run folder the recorded launch names, so a page that reads its changes finds it. Default false. */
+  readonly withRun?: boolean;
 }
 
 export interface HarnessOptions {
@@ -62,11 +65,17 @@ export interface SendOptions {
 
 type Port = Pick<Harness, 'port'>;
 
+const RECORDED_RUN = 'worker-2026-12-01T10-00-05-000Z-abcd1234';
+
 /** A project folder: a git work tree, with the recorded `.tinysdd` copied in unless opted out. */
-export function makeApiProject(root: string, name: string, initialised = true): string {
+export function makeApiProject(root: string, name: string, initialised = true, withRun = false): string {
   const path = makeProjectDir(root, name, { initialised });
   if (initialised) {
     cpSync(FIXTURE_PROJECT, join(path, '.tinysdd'), { recursive: true });
+  }
+  if (initialised && withRun) {
+    // The recorded launch names a run; its folder exists, as it does after a real worker run.
+    writeRun(path, RECORDED_RUN, 'alpha');
   }
   return path;
 }
@@ -80,7 +89,7 @@ export function writeRegistry(dataDir: string, paths: Readonly<Record<string, st
 async function startHub(root: string, stub: Stub, options: HarnessOptions, announced: string[]): Promise<{ hub: ProjectHub; dataDir: string; paths: Record<string, string> }> {
   const paths: Record<string, string> = {};
   for (const spec of options.projects ?? [{ name: 'alpha' }]) {
-    paths[spec.name] = makeApiProject(root, spec.name, spec.initialised ?? true);
+    paths[spec.name] = makeApiProject(root, spec.name, spec.initialised ?? true, spec.withRun ?? false);
   }
   const dataDir = join(root, 'data');
   writeRegistry(dataDir, paths);

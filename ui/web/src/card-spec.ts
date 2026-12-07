@@ -203,7 +203,7 @@ function okButtons(parts: Parts, run: string | null, primary: boolean): { button
 function okCard(parts: Parts, primary: boolean): CardSpec {
   const { view, task, projectId } = parts;
   const run = runToAccept(view, task, loopOf(view, task.id));
-  const reviewed = parts.stage.step === 'accept' && stepsOf(view, task, parts.stage).some((step) => step.id === 'review');
+  const reviewed = loopOf(view, task.id)?.state === 'clean';
   const heading = primary ? `${partText(view, task)} is built${reviewed ? ' and reviewed' : ''}` : `${partText(view, task)}: the review needs your decision`;
   return {
     ...base(parts, 'YOUR TURN', heading),

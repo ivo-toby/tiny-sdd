@@ -391,15 +391,13 @@ describe('the page in a browser', () => {
     await page.waitForURL('**/p/alpha');
     const turn = page.locator('.turn');
     assert.equal(await turn.getAttribute('aria-live'), 'polite');
-    await turn.getByText('Approve task T-003').waitFor();
+    await turn.locator('#card-T-003').getByRole('heading', { name: /^Part 3 of 4: / }).waitFor();
     await inboxChecks(page);
-    // The "show cli" toggle shares the row of the action buttons, at the right.
-    const approve = page.locator('.turn-item', { hasText: 'Approve task T-003' });
-    const button = await approve.getByRole('button', { name: 'Approve…' }).boundingBox();
-    const toggle = await approve.getByRole('button', { name: 'show cli' }).boundingBox();
-    assert.ok(button !== null && toggle !== null);
-    assert.ok(Math.abs(button.y + button.height / 2 - (toggle.y + toggle.height / 2)) < button.height / 2, 'the toggle is on the row of the buttons');
-    assert.ok(toggle.x > button.x + button.width, 'and right of them');
+    // The one-click button leads the row; the smaller choices follow it, and nothing here needs a form before the click.
+    const approve = turn.locator('#card-T-003');
+    const buttons = await approve.locator('.card-buttons button, .card-buttons a').allInnerTexts();
+    assert.deepEqual(buttons, ['Go: build this part', 'Read the full brief', 'Approve without starting', 'Not yet']);
+    assert.equal(await approve.locator('form').count(), 0, 'no form is open before the click');
     await shoot(page, 'inbox', 'light', 'desktop');
     await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
     await page.waitForURL('**/p/alpha/tasks');
@@ -436,8 +434,8 @@ describe('the page in a browser', () => {
       return marker;
     }), 1, 'the page did not reload');
     await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Inbox/ }).click();
-    await turn.getByText('Review the applied run of T-002').waitFor();
-    await showCli(turn.locator('.turn-item', { hasText: 'Review the applied run of T-002' }));
+    await turn.locator('#card-T-002').getByRole('heading', { name: 'Part 2 of 4 is built' }).waitFor();
+    await showCli(turn.locator('#card-T-002'));
     assert.match(await turn.innerText(), /task review --id T-002 --verdict <accepted\|revision\|blocked> --evidence <path> --by <you>/);
     await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
 
@@ -455,25 +453,29 @@ describe('the page in a browser', () => {
     await context.close();
   }
 
-  /** Opens the command behind a card: collapsed until "show cli" is pressed. */
+  /** Opens the command behind a card: it sits in the technical details, folded until the summary is pressed. */
   async function showCli(card: Locator): Promise<void> {
-    const toggle = card.getByRole('button', { name: 'show cli' });
-    assert.equal(await card.locator('.command').isVisible(), false, 'the command starts collapsed');
-    await toggle.click();
-    assert.equal(await card.getByRole('button', { name: 'hide cli' }).getAttribute('aria-expanded'), 'true');
+    const details = card.locator('details.tech');
+    assert.equal(await card.locator('.command').isVisible(), false, 'the command starts folded away');
+    await details.locator('summary').click();
+    assert.equal(await details.evaluate((node) => node instanceof HTMLDetailsElement && node.open), true);
     await card.locator('.command').waitFor();
   }
 
-  /** What the inbox shows: cards with their commands behind a toggle, the pipeline strip, the running row. */
+  /** What the inbox shows: the board with a chip per task, cards with their commands in the details, the running row. */
   async function inboxChecks(page: Page): Promise<void> {
-    const card = page.locator('.turn-item', { hasText: 'Approve task T-003' });
+    const card = page.locator('#card-T-003');
     await showCli(card);
     assert.match(await card.innerText(), /tinysdd --project .* task approve --id T-003 --by <you> --reason "<why>"/);
-    await card.getByRole('button', { name: 'hide cli' }).click();
-    assert.equal(await card.locator('.command').isVisible(), false, 'hide cli collapses it again');
-    const chips = page.locator('.pipeline .pipe-chip');
-    assert.deepEqual(await chips.allInnerTexts(), ['T-001', 'T-002', 'T-003', 'T-004']);
-    assert.match(await page.locator('.pipeline-summary').innerText(), /1 accepted · 1 running · 1 waiting for you · 1 blocked/);
+    await card.locator('details.tech summary').click();
+    assert.equal(await card.locator('.command').isVisible(), false, 'folding the details hides it again');
+    const columns = page.locator('.board .board-col');
+    assert.deepEqual(await columns.locator('.board-cap').allInnerTexts(), ['waits for your go', 'worker builds', 'reviewer checks', 'waits for your OK', 'done', 'later']);
+    const chips = async (column: string): Promise<string[]> => page.locator(`.board-${column} .chip`).allInnerTexts();
+    assert.deepEqual([await chips('go'), await chips('build'), await chips('review'), await chips('ok'), await chips('done'), await chips('later')], [['T-003'], ['T-002'], [], [], ['T-001'], ['T-004']]);
+    assert.equal(await page.locator('.board-review .board-empty').innerText(), 'nothing right now');
+    assert.equal(await page.locator('.board-later .board-note').innerText(), 'needs T-003 first', 'a part that waits says what for');
+    assert.equal(await page.locator('.board-go .chip').getAttribute('href'), '#card-T-003', 'a chip leads to its card');
     const live = page.locator('.run-rows a.run-row');
     await live.waitFor();
     assert.match(await live.innerText(), /T-002\s+qwen · qwen3-coder-30b[\s\S]*follow →/);
@@ -596,11 +598,11 @@ describe('the page in a browser', () => {
       await shoot(page, 'projects', scheme, 'phone');
       assert.ok((await sidewaysScroll(page)) <= 0, 'the project list does not scroll sideways');
       await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha`);
-      await page.locator('.turn').getByText('Approve task T-003').waitFor();
+      await page.locator('.turn #card-T-003').waitFor();
       await shoot(page, 'inbox', scheme, 'phone');
       assert.ok((await sidewaysScroll(page)) <= 0, 'the inbox does not scroll sideways');
-      while ((await page.getByRole('button', { name: 'show cli' }).count()) > 0) {
-        await page.getByRole('button', { name: 'show cli' }).first().click();
+      for (const summary of await page.locator('details.tech summary').all()) {
+        await summary.click();
       }
       await checkCommandWrap(page);
       await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
@@ -633,7 +635,7 @@ describe('the page in a browser', () => {
     await page.locator('aside.task-dialog').getByText('The worker must keep the public API').waitFor();
     await shoot(page, 'task', 'dark', 'desktop');
     await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha`);
-    await page.locator('.turn').getByText('Review the applied run of T-002').waitFor();
+    await page.locator('.turn #card-T-002').waitFor();
     await shoot(page, 'inbox', 'dark', 'desktop');
     for (const view of ['tasks', 'runs', 'conversations', 'changes', 'usage', 'settings']) {
       await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/${view}`);

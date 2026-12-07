@@ -52,6 +52,7 @@ export function sendBackEl(projectId: string, cardKey: string, spec: CardSpec): 
     'form',
     { class: 'send-back', 'aria-label': 'Send it back with a remark' },
     el('label', { class: 'action-field' }, el('span', { class: 'field-label' }, fieldLabel('remark')), remark),
+    el('p', { class: 'action-error', role: 'alert' }, entry.error ?? ''),
     el('p', { class: 'muted small-note' }, 'The worker reads this together with the brief. It is saved as a file under docs/reviews/ in your project, and your name goes with it. Then the worker builds the part again on top of what it built.'),
     el('div', { class: 'card-buttons' }, send, cancel),
   );

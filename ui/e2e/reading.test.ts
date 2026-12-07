@@ -309,7 +309,7 @@ describe('reading the page in a browser', () => {
     await page.locator('.turn').waitFor();
     assert.equal(await page.locator('.first-hint').isVisible(), false, 'the dismissal is remembered');
 
-    const turnHelp = page.getByRole('button', { name: 'Explain: Your turn' });
+    const turnHelp = page.locator('.view-head').getByRole('button', { name: 'Explain: Your turn' });
     await turnHelp.focus();
     assert.equal(await turnHelp.getAttribute('aria-expanded'), 'false');
     await page.keyboard.press('Enter');
@@ -359,8 +359,8 @@ describe('reading the page in a browser', () => {
     const { page, problems } = await open({ script });
     await openInbox(page);
     assert.equal(await page.evaluate(() => Reflect.get(navigator, 'clipboard')), undefined, 'the clipboard API is gone');
-    await page.getByRole('button', { name: 'show cli' }).first().click();
-    const command = page.locator('.turn .command:visible').first();
+    await page.locator('#card-T-003 details.tech summary').click();
+    const command = page.locator('#card-T-003 .command:visible');
     await command.getByRole('button', { name: /Copy command/ }).click();
     await command.locator('button', { hasText: 'Copied' }).waitFor();
     assert.equal(await command.getByRole('status').innerText(), 'Copied', 'and it is announced');
@@ -372,8 +372,8 @@ describe('reading the page in a browser', () => {
       Reflect.set(document, 'execCommand', () => false);
     } });
     await openInbox(refused.page);
-    await refused.page.getByRole('button', { name: 'show cli' }).first().click();
-    const other = refused.page.locator('.turn .command:visible').first();
+    await refused.page.locator('#card-T-003 details.tech summary').click();
+    const other = refused.page.locator('#card-T-003 .command:visible');
     await other.getByRole('button', { name: /Copy command/ }).click();
     await other.locator('button', { hasText: 'Press ⌘C / Ctrl+C' }).waitFor();
     assert.equal(await other.locator('button', { hasText: 'Copied' }).count(), 0, 'it never says Copied without a copy');

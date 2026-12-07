@@ -232,10 +232,11 @@ describe('the review loop in a browser', () => {
     // The revision run ends; round 2 is clean; the operator is asked, nothing was accepted.
     await rig.revisionRunFinishes(2, RUN_2, RUN_1);
     await goTo(page, 'inbox');
-    const turn = page.locator('.turn-item', { hasText: 'Review finished clean after 2 rounds: accept?' });
-    await turn.waitFor();
-    await turn.getByRole('button', { name: 'Apply run…' }).waitFor();
-    await turn.getByText('Checks run independently of the worker passed (unit, lint).').waitFor();
+    const turn = page.locator('#card-T-001');
+    await turn.getByRole('heading', { name: 'Part 1 of 1 is built and reviewed' }).waitFor();
+    await turn.getByRole('button', { name: 'OK: take it into the project' }).waitFor();
+    await turn.getByText('All 2 checks pass, run again after the worker finished.').waitFor();
+    await turn.getByText(/The reviewer found nothing serious in 2 rounds/u).waitFor();
     await goTo(page, 'tasks');
     await row(page).getByText('review clean: accept').waitFor();
     assert.deepEqual(rig.commands('task verify'), [`task verify --id=T-001 --run=${RUN_2}`], 'the clean run, and only that one, was verified');
@@ -270,7 +271,7 @@ describe('the review loop in a browser', () => {
     assert.equal(lines[1]?.includes(`--run=${RUN_1}`), true);
     assert.equal(lines[2]?.includes(`--by=${LABEL}`), true);
     assert.equal(lines[2].includes('--evidence=docs/reviews/T-001/round-1.md'), true);
-    await page.locator('.turn-item', { hasText: 'Apply the finished run of T-001' }).waitFor({ state: 'detached' });
+    await page.locator('#card-T-001').waitFor({ state: 'detached' });
     await goTo(page, 'tasks');
     await page.locator('a.task-link', { hasText: 'T-001' }).click();
     const run = page.locator('aside.task-dialog tr', { hasText: RUN_1.slice(0, 20) }).first();
@@ -295,10 +296,9 @@ describe('the review loop in a browser', () => {
     rigs.push(rig);
     const { page, problems } = await rig.open(await chromiumOnce());
     rig.firstRunFinishes();
-    const turn = page.locator('.turn-item', { hasText: 'the independent checks did not pass: accept?' });
-    await turn.waitFor();
-    await turn.getByText('unit failed').first().waitFor();
-    await turn.getByText('Nothing was applied or accepted.').waitFor();
+    const turn = page.locator('#card-T-001');
+    await turn.getByRole('heading', { name: 'Part 1 of 1 is built and reviewed' }).waitFor();
+    await turn.getByText('1 of 2 checks fail after the worker finished: unit.').waitFor();
     assert.equal(rig.commands('task apply').length, 0);
     assert.equal(rig.commands('task review').length, 0);
     assert.equal(rig.commands('task verify').length, 1);
@@ -369,9 +369,10 @@ describe('the review loop in a browser', () => {
     await row(page).getByText('revision running').waitFor();
     await rig.revisionRunFinishes(2, RUN_2, RUN_1);
     await goTo(page, 'inbox');
-    const turn = page.locator('.turn-item', { hasText: 'Round limit reached for T-001 after 2 rounds' });
-    await turn.waitFor();
-    await turn.getByText('1 finding at or above P2 still open').waitFor();
+    const turn = page.locator('#card-T-001');
+    await turn.getByRole('heading', { name: 'Part 1 of 1: the review needs your decision' }).waitFor();
+    await turn.getByText(/after 2 rounds, the most you allowed/u).waitFor();
+    assert.deepEqual(await turn.locator('.card-buttons button, .card-buttons a').allInnerTexts(), ['Send it back with a remark…', 'OK anyway: take it into the project', 'Look at the changes']);
     await goTo(page, 'tasks');
     await row(page).getByText('round limit reached').waitFor();
     assert.equal(rig.commands('task review').filter((line) => line.includes('--verdict=revision')).length, 1, 'one revision: the last round only reports');
@@ -393,7 +394,7 @@ describe('the review loop in a browser', () => {
     await row(page).getByText('in review, round 1').waitFor({ state: 'detached' });
     await page.getByRole('button', { name: 'Close' }).click();
     await goTo(page, 'inbox');
-    await page.locator('.turn-item', { hasText: 'Apply the finished run of T-001' }).waitFor();
+    await page.locator('#card-T-001').getByRole('heading', { name: 'Part 1 of 1 is built' }).waitFor();
     assert.equal(rig.commands('task review').length, 0, 'a stopped review records nothing');
     assert.ok(readFileSync(join(rig.project, '.tinysdd', 'launches', launchId(1), 'request.json'), 'utf8').length > 0);
     assert.deepEqual(problems, []);

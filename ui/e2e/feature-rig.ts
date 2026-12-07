@@ -83,7 +83,7 @@ function serviceFor(options: RigOptions, scriptFile: string): NonNullable<Harnes
 export async function startFeatureRig(options: RigOptions = {}): Promise<FeatureRig> {
   const settingsRig = createSettingsRig();
   const scriptFile = join(makeTempDir(), 'script.json');
-  const harness = await startHarness({ projects: [{ name: 'alpha', initialised: options.oldCli === true }], server: { staticRoot: WEB_ROOT }, settings: settingsRig.settings, features: serviceFor(options, scriptFile) });
+  const harness = await startHarness({ projects: [{ name: 'alpha', initialised: options.oldCli === true, withRun: true }], server: { staticRoot: WEB_ROOT }, settings: settingsRig.settings, features: serviceFor(options, scriptFile) });
   const project = harness.projectPath('alpha');
   const fixture = prepareFixture(harness.root);
   if (options.oldCli !== true) {

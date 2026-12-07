@@ -35,7 +35,7 @@ async function startRig(): Promise<Rig> {
   const piDir = join(makeTempDir(), 'pi');
   mkdirSync(piDir, { recursive: true });
   writeFileSync(join(piDir, 'models.json'), JSON.stringify(MODELS));
-  const harness = await startHarness({ projects: [{ name: 'alpha' }], server: { staticRoot: WEB_ROOT, piAgentDir: piDir }, review: settingsRig.review, settings: settingsRig.settings });
+  const harness = await startHarness({ projects: [{ name: 'alpha', withRun: true }], server: { staticRoot: WEB_ROOT, piAgentDir: piDir }, review: settingsRig.review, settings: settingsRig.settings });
   return { harness, configFile: settingsRig.configFile() };
 }
 

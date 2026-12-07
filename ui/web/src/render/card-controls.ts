@@ -1,14 +1,23 @@
 import { fieldLabel, missingField, type ActionPlan, type FieldName } from '../actions.js';
 import type { ButtonSpec, CardSpec, IdentitySpec } from '../card-spec.js';
-import { entryOf, runCard, setCardValue, setEditing, setPanel, setParked, valuesOf } from '../card-state.js';
+import { entryOf, runCard, setCardValue, setEditing, setPanel, setParked, valuesOf, type PartialCode } from '../card-state.js';
 import { el } from '../dom.js';
 import { attachSuggestions } from './suggest-list.js';
 import { runPlanOf } from './card-run.js';
 
+/** After a failure between the two steps the main button says what it does now: the second step only. */
+const RETRY_LABELS: Readonly<Record<PartialCode, string>> = {
+  APPROVED_NOT_STARTED: 'Try starting the worker again',
+  SENT_BACK_NOT_STARTED: 'Try starting the worker again',
+  APPLIED_NOT_ACCEPTED: 'Try recording my OK again',
+};
+
 function buttonEl(projectId: string, cardKey: string, spec: CardSpec, button: ButtonSpec): HTMLElement {
   switch (button.type) {
-    case 'plan':
-      return runPlanOf(projectId, cardKey, button.plan, button.primary ? 'primary' : 'plain', button.label);
+    case 'plan': {
+      const half = button.primary ? entryOf(projectId, cardKey)?.partial : null;
+      return runPlanOf(projectId, cardKey, button.plan, button.primary ? 'primary' : 'plain', half === null || half === undefined ? button.label : RETRY_LABELS[half.code]);
+    }
     case 'link':
       return el('a', { class: 'button', href: button.href }, button.label);
     case 'panel': {
@@ -58,7 +67,8 @@ function shownFields(identity: IdentitySpec): FieldName[] {
 function fieldsEl(projectId: string, cardKey: string, spec: CardSpec, identity: IdentitySpec): HTMLElement {
   const form = el('div', { class: 'identity-fields', role: 'group', 'aria-label': 'Who is recorded, and what' }, ...shownFields(identity).map((field) => fieldEl(projectId, cardKey, spec, identity.plan, field)));
   form.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.isComposing) {
+    // Choosing a suggestion with Enter is not a request to run the plan: the list has already taken the key.
+    if (event.key === 'Enter' && !event.defaultPrevented && event.target instanceof HTMLInputElement && !event.isComposing) {
       event.preventDefault();
       void runCard(projectId, cardKey, identity.plan);
     }

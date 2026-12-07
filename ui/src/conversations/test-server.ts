@@ -36,7 +36,7 @@ export async function startConversationServer(options: ServerOptions = {}): Prom
   const root = options.root ?? makeTempDir();
   const stub = createStub(join(root, 'stub'));
   stub.set({ replay: { 'config validate': 'config-validate.json' } });
-  const project = existsSync(join(root, 'alpha')) ? join(root, 'alpha') : makeApiProject(root, 'alpha');
+  const project = existsSync(join(root, 'alpha')) ? join(root, 'alpha') : makeApiProject(root, 'alpha', true, true);
   const dataDir = join(root, 'data');
   writeRegistry(dataDir, { alpha: project });
   const skillPath = join(root, 'skill');
