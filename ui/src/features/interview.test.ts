@@ -90,7 +90,8 @@ describe('an interview from one sentence to a started brief stage', () => {
       ...documentSteps(rig),
     ]);
     const id = await start(rig);
-    assert.equal(await phase(rig, id), 'thinking');
+    // The model may already have answered by the time the phase is read, so only the end state is asserted.
+    assert.ok(['thinking', 'asking'].includes(await phase(rig, id)));
     await untilPhase(rig, id, 'asking');
     const first = (await interviewViews(rig))[0];
     assert.equal(first?.current, 1);

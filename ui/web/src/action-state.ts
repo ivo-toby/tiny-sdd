@@ -49,7 +49,7 @@ function changed(): void {
 /** Opens the form; the name field starts with the one remembered in this browser, never with a guess. */
 export function openAction(projectId: string, plan: ActionPlan): void {
   const by = rememberedOperator();
-  actionState.entries.set(entryKey(projectId, plan), { phase: 'confirm', values: by === '' ? {} : { by }, error: null });
+  actionState.entries.set(entryKey(projectId, plan), { phase: 'confirm', values: { ...(by === '' ? {} : { by }), ...(plan.note === undefined ? {} : { reason: plan.note }) }, error: null });
   changed();
   if (plan.fields.includes('evidence') && plan.taskId !== null) {
     void prefillEvidence(projectId, plan, plan.taskId);

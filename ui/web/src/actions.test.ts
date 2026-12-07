@@ -24,9 +24,10 @@ describe('action plans', () => {
       assert.match(binds, new RegExp(fact.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'));
     }
     assert.deepEqual(plan.body({ by: ' ivo ', reason: 'ok', verdict: 'ignored' }), { by: 'ivo', reason: 'ok' });
-    assert.equal(missingField(plan, { by: 'ivo' }), 'Reason is required.');
+    assert.equal(missingField(plan, { by: 'ivo' }), 'Note for the record is required.');
     assert.equal(missingField(plan, { by: '  ', reason: 'ok' }), 'Your name is required.');
     assert.equal(missingField(plan, { by: 'ivo', reason: 'ok' }), null);
+    assert.equal(plan.note, 'Brief, checks and allowed paths read and agreed.');
   });
 
   it('a stale approval and a blocked task without a dependency both offer approve again', () => {
