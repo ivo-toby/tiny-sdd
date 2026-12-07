@@ -26,7 +26,7 @@ function invalid(what: string): Result<never> {
 }
 
 /** Text that is not blank, not longer than `max`, and has no NUL. It is returned trimmed. */
-function boundedText(value: unknown, max: number): string | undefined {
+export function boundedText(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string' || value.includes('\0')) {
     return undefined;
   }
@@ -35,7 +35,7 @@ function boundedText(value: unknown, max: number): string | undefined {
 }
 
 /** An id of a task or feature: one word that cannot be taken for a flag. */
-function identifier(value: string | undefined): string | undefined {
+export function identifier(value: string | undefined): string | undefined {
   const text = boundedText(value, MAX_ID);
   return text === undefined || /\s/u.test(text) || text.startsWith('-') ? undefined : text;
 }

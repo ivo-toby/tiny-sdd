@@ -1,0 +1,54 @@
+import { ok, type Result } from '../result.js';
+import type { WorkerEditData, WorkerSetData, WorkersData } from '../api/settings-contract.js';
+import type { HubProject } from '../projects/hub.js';
+import type { WorkerSetRequest } from '../tinysdd/worker-client.js';
+import { unsupportedWorkers } from './support.js';
+import { workersView, type WorkerDeps } from './view.js';
+
+type Available = Extract<HubProject, { available: true }>;
+
+/** The routes' first step: the CLI must have the commands. The refusal of the CLI itself comes later, from the command. */
+async function supported(deps: WorkerDeps, project: Available): Promise<Result<undefined>> {
+  const support = await deps.support.check(project.ref.path);
+  if (!support.ok) {
+    return support;
+  }
+  return support.value.ok ? ok(undefined) : unsupportedWorkers(support.value);
+}
+
+/** After a change the CLI made: the snapshot reads the config again, then the page gets the new workers. */
+async function afterChange<T>(deps: WorkerDeps, project: Available, make: (workers: WorkersData) => T): Promise<Result<T>> {
+  await project.state.refresh();
+  const workers = await workersView(deps, project);
+  return workers.ok ? ok(make(workers.value)) : workers;
+}
+
+export async function setWorker(deps: WorkerDeps, project: Available, request: WorkerSetRequest): Promise<Result<WorkerSetData>> {
+  const allowed = await supported(deps, project);
+  if (!allowed.ok) {
+    return allowed;
+  }
+  const change = await deps.client.workerSet(project.ref.path, request);
+  if (!change.ok) {
+    return change;
+  }
+  return afterChange(deps, project, (workers) => ({ change: change.value, workers }));
+}
+
+export async function removeWorker(deps: WorkerDeps, project: Available, name: string): Promise<Result<WorkerEditData>> {
+  const allowed = await supported(deps, project);
+  if (!allowed.ok) {
+    return allowed;
+  }
+  const done = await deps.client.workerRemove(project.ref.path, name);
+  return done.ok ? afterChange(deps, project, (workers) => ({ worker: done.value, workers })) : done;
+}
+
+export async function chooseDefaultWorker(deps: WorkerDeps, project: Available, name: string): Promise<Result<WorkerEditData>> {
+  const allowed = await supported(deps, project);
+  if (!allowed.ok) {
+    return allowed;
+  }
+  const done = await deps.client.workerDefault(project.ref.path, name);
+  return done.ok ? afterChange(deps, project, (workers) => ({ worker: done.value, workers })) : done;
+}
