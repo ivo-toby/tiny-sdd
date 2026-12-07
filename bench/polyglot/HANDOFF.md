@@ -24,6 +24,7 @@ repeat). Baselines, pass@1 / pass@2 / minutes per task:
 | gemma26 | titan/llamacpp/gemma4-26b-a4b-2x64k | 75.8 | 88.4 | 6.0 |
 | qwen4 (2026-12-06, run `qwen4`, Pi 1.5.2, thinking high) | titan/llamacpp/qwen4-35b-a3b-131k | 71.5 | 88.4 | 1.3 |
 | caveling (2026-12-07, run `caveling`, Pi 1.5.2) | titan/llamacpp/caveling-128k | 79.2 | 96.1 | 1.4 |
+| qwen4xh (2026-12-07, run `qwen4xh`, Pi 1.5.2, reasoning effort xhigh, no reasoning budget) | titan/llamacpp/qwen4-35b-a3b-131k | 80.7 | 93.2 | 3.2 |
 | qwen38pi | titan/llamacpp/qwen3.8-pi-q4km-128k | 70.0 | 86.5 | 1.6 |
 | flint (partial, 188/207, no Rust) | titan/llamacpp/flint-ud-q3-256k | 69.7 | 87.8 | 6.2 |
 | qwen38q3 | titan/llamacpp/qwen3.8-q3-2x64k | 69.6 | 84.5 | 3.4 |
@@ -196,7 +197,7 @@ request, as with qwen4), switch to `high` and note it. Afterwards: `report`,
 `card --into profiles/<new id>.json`, update the README table and run
 `node bench/polyglot/readme-chart.mjs`.
 
-### Step 5: qwen4xh, Qwen4 with reasoning effort xhigh (prepared 2026-12-06)
+### Step 5: qwen4xh, Qwen4 with reasoning effort xhigh (done 2026-12-07: pass@1 80.7, pass@2 93.2, 3.2 min/task, card kept)
 
 qwen4 thinks briefly (median about 1,400 output tokens per attempt) and scored
 71.5 / 88.4. The Qwen4 template turns the effort level into one sentence in

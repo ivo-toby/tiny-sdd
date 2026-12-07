@@ -30,6 +30,7 @@ Noise between repeats is about ±3 points. Every number below is a single repeat
 | muse (Titan) | 79.7% | 91.8% | 7.8 |
 | gemma26lim (Titan, 32k tokens, 20 min) | 78.3% | 94.2% | 9 |
 | gemma26 (Titan) | 75.8% | 88.4% | 6.0 |
+| qwen4xh (Titan, 2026-12-07, Pi 1.5.2, reasoning effort xhigh) | 80.7% | 93.2% | 3.2 |
 | caveling (Titan, 2026-12-07, Pi 1.5.2) | 79.2% | 96.1% | 1.4 |
 | qwen4 (Titan, 2026-12-06, Pi 1.5.2, thinking high) | 71.5% | 88.4% | 1.3 |
 | qwen38pi (Titan) | 70.0% | 86.5% | 1.6 |
@@ -40,7 +41,7 @@ Noise between repeats is about ±3 points. Every number below is a single repeat
 | qwen36 (Titan) | 63.3% | 81.2% | 2.7 |
 | north (Titan) | 52.7% | 74.9% | 9.3 |
 
-The inkling2sq20 row was added on 2026-11-28 and the qwen4 row on 2026-12-06 and the caveling row on 2026-12-07; see [later runs](#later-run-inkling2sq20-2026-11-28). The other rows used Pi 1.0.0.
+The inkling2sq20 row was added on 2026-11-28 and the qwen4 row on 2026-12-06 and the caveling and qwen4xh rows on 2026-12-07; see [later runs](#later-run-inkling2sq20-2026-11-28). The other rows used Pi 1.0.0.
 
 Defaults are 16k output tokens and a 10-minute worker timeout. The `randal` route name says Qwen3.6 but serves Qwen3.8-Next-Flash.
 
@@ -115,6 +116,16 @@ Caveling-2-Mini (NVFP4, with a DSpark draft model) on the Titan route `titan/lla
 | 79.2% | 96.1% | 1.4 | 88.5% | 61.1% | 87.2% | 87.5% | 79.4% | 66.7% |
 
 caveling has the best pass@2 of the Titan models (96.1%; only qwen38nextflash on randal is higher at 97.1%) and it is almost as fast as qwen4. Compared with inkling2sq20, its predecessor, pass@1 is 3.4 points lower (about the noise level) and pass@2 0.9 points higher, at 1.4 instead of 2.4 min per task. The two runs used the same thinking level and Pi version but a different backend (inkling2sq20 ran on Strata), so the comparison is close to paired but not exact. Against qwen4 it is 7.7 points higher on pass@1 and 7.7 on pass@2 at about the same speed. The median first attempt wrote 1,700 to 3,000 output tokens depending on the language. There was one worker timeout (a reasoning loop of about 29k tokens on python/scale-generator) and no response-token-limit hits. Go and Rust remain the weak languages on pass@1, but the revision round brings Go to 94.4%. The registry card is `profiles/titan-caveling-2-mini-128k-v1.json`.
+
+## Later run: qwen4xh (2026-12-07)
+
+The same Qwen4-35B-A3B route as qwen4, with reasoning effort **xhigh** instead of high and everything else equal (128k context, 32768 output tokens, 10-minute timeout, one task at a time, Pi 1.5.2). TinySDD profiles cannot select xhigh, so the bench maps high to xhigh in the Pi model entry (`thinkingLevelMap`). Titan had no llama.cpp `--reasoning-budget` during this run.
+
+| pass@1 | pass@2 | min/task | cpp | go | java | javascript | python | rust |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 80.7% | 93.2% | 3.2 | 80.8% | 75.0% | 89.7% | 95.8% | 79.4% | 45.8% |
+
+xhigh raises pass@1 by 9.2 points and pass@2 by 4.8 over qwen4 at high, a paired comparison on the same route, Pi version and exercises. The price is time: 3.2 instead of 1.3 min per task, because the median first attempt writes 5,700 to 9,600 output tokens instead of 1,100 to 2,400. Against caveling (79.2 / 96.1 at 1.4 min) pass@1 is 1.5 points higher, within noise, but pass@2 is 2.9 points lower and each task takes more than twice as long. inkling2sq20 (82.6 / 95.2 at 2.4 min) stays ahead on both scores. Rust is the clear weak spot (45.8% pass@1). Fourteen attempts did not complete: 5 worker timeouts and 9 response-token-limit hits. All but one were reasoning loops past 30k tokens, mostly on alphametics and book-store across languages and on several Rust exercises. Of the passing attempts, 15% used more than 16k output tokens summed over the attempt, so a tight reasoning budget could cost passes; a budget would need its own run. The registry card is `profiles/titan-qwen4-35b-a3b-131k-xhigh-v1.json`; its runtime says thinking high, and only the bench's `thinkingLevelMap` turns that into xhigh.
 
 ## Cost
 
