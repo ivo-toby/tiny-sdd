@@ -1,6 +1,8 @@
 import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import type { TaskSummary } from '../api/contract.js';
 import { readTaskFile } from '../api/task-files.js';
+import { briefSummary } from './brief-summary.js';
 
 export const MAX_TITLE_CHARS = 120;
 const FENCE = /^\s*(```|~~~)/;
@@ -37,15 +39,17 @@ export function briefTitle(text: string): string | null {
 interface Cached {
   readonly signature: string;
   readonly title: string | null;
+  readonly summary: TaskSummary | null;
 }
 
 export interface Titled {
   readonly brief: string;
   readonly title: string | null;
+  readonly summary: TaskSummary | null;
 }
 
 export interface TitleReader {
-  /** The tasks with their `title`; a brief is read again only when its mtime or size changed. */
+  /** The tasks with their `title` and `summary`; a brief is read again only when its mtime or size changed. */
   withTitles<T extends Titled>(tasks: readonly T[]): Promise<T[]>;
 }
 
@@ -60,24 +64,29 @@ async function signatureOf(path: string): Promise<string | null> {
 
 export function createTitleReader(projectPath: string): TitleReader {
   const cache = new Map<string, Cached>();
-  const titleOf = async (brief: string): Promise<string | null> => {
+  const briefOf = async (brief: string): Promise<Pick<Cached, 'title' | 'summary'>> => {
     const signature = await signatureOf(resolve(projectPath, brief));
     if (signature === null) {
       cache.delete(brief);
-      return null;
+      return { title: null, summary: null };
     }
     const known = cache.get(brief);
     if (known?.signature === signature) {
-      return known.title;
+      return known;
     }
     const read = await readTaskFile(projectPath, brief);
-    const title = read.ok ? briefTitle(read.value.text) : null;
-    cache.set(brief, { signature, title });
-    return title;
+    const found = { signature, title: read.ok ? briefTitle(read.value.text) : null, summary: read.ok ? briefSummary(read.value.text) : null };
+    cache.set(brief, found);
+    return found;
   };
   return {
     async withTitles(tasks) {
-      const titled = await Promise.all(tasks.map(async (task) => ({ ...task, title: await titleOf(task.brief) })));
+      const titled = await Promise.all(
+        tasks.map(async (task) => {
+          const { title, summary } = await briefOf(task.brief);
+          return { ...task, title, summary };
+        }),
+      );
       const briefs = new Set(tasks.map((task) => task.brief));
       for (const key of [...cache.keys()]) {
         if (!briefs.has(key)) {

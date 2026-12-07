@@ -5,8 +5,8 @@ import { describe, it } from 'node:test';
 import { makeTempDir } from '../testing.js';
 import { briefTitle, createTitleReader, MAX_TITLE_CHARS } from './titles.js';
 
-function task(brief: string): { brief: string; title: string | null } {
-  return { brief, title: null };
+function task(brief: string): { brief: string; title: string | null; summary: null } {
+  return { brief, title: null, summary: null };
 }
 
 describe('briefTitle', () => {
@@ -49,5 +49,20 @@ describe('createTitleReader', () => {
     const reader = createTitleReader(project);
     const found = await reader.withTitles([task('briefs/none.md'), task('../outside.md')]);
     assert.deepEqual(found.map((one) => one.title), [null, null]);
+  });
+});
+
+describe('createTitleReader summary', () => {
+  it('adds the summary of the brief and reads it again when the file changes', async () => {
+    const project = makeTempDir();
+    mkdirSync(join(project, 'briefs'));
+    const file = join(project, 'briefs', 'a.md');
+    writeFileSync(file, '# A\n\n## Outcome and boundaries\n\nFirst outcome.\n');
+    const reader = createTitleReader(project);
+    assert.deepEqual((await reader.withTitles([task('briefs/a.md')]))[0]?.summary, { source: 'outcome', built: 'First outcome.', doneWhen: null });
+    writeFileSync(file, '# A\n\n## For the operator\n\nWhat gets built:\n- Second.\n\n## Outcome and boundaries\n\nFirst outcome.\n');
+    utimesSync(file, new Date(), new Date(Date.now() + 5000));
+    assert.deepEqual((await reader.withTitles([task('briefs/a.md')]))[0]?.summary, { source: 'operator', built: '- Second.', doneWhen: null });
+    assert.equal((await reader.withTitles([task('briefs/missing.md')]))[0]?.summary, null);
   });
 });

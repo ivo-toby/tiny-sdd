@@ -26,7 +26,7 @@ export function makeClock(): () => Date {
 export const OPERATOR_LABEL = 'tiny-sdd-ui review loop, delegated by ivo';
 
 export function makeTask(id: string, patch: Partial<Task> = {}): Task {
-  return { id, feature: null, brief: 'docs/brief.md', title: null, status: 'ready', order: 1, dependsOn: [], dependents: [], blockedBy: [], allow: [], protect: [], worker: null, workerReason: null, approval: null, review: null, applied: null, closure: null, verifications: [], raw: {}, ...patch };
+  return { id, feature: null, brief: 'docs/brief.md', title: null, summary: null, status: 'ready', order: 1, dependsOn: [], dependents: [], blockedBy: [], allow: [], protect: [], worker: null, workerReason: null, approval: null, review: null, applied: null, closure: null, verifications: [], raw: {}, ...patch };
 }
 
 export function makeLaunch(id: string, task: string, patch: Partial<Launch> = {}): Launch {

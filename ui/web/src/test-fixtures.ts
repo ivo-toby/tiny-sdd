@@ -7,6 +7,7 @@ export function task(id: string, overrides: Partial<Task> = {}): Task {
     feature: 'feat',
     brief: `briefs/${id}.md`,
     title: null,
+    summary: null,
     status: 'ready',
     order: 1,
     dependsOn: [],

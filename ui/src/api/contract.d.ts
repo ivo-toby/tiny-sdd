@@ -67,6 +67,18 @@ export interface TaskVerification {
   readonly checks: readonly TaskVerificationCheck[];
 }
 
+/**
+ * What a product manager reads of a task brief, taken from the file without a model: `operator` is the brief's
+ * "For the operator" section as written (markdown), `outcome` the first paragraph of "Outcome and boundaries".
+ */
+export interface TaskSummary {
+  readonly source: 'operator' | 'outcome';
+  /** Markdown: what gets built. */
+  readonly built: string;
+  /** Markdown: when it is done; only an operator section has it. */
+  readonly doneWhen: string | null;
+}
+
 export interface Task {
   readonly id: string;
   readonly feature: string | null;
@@ -77,6 +89,8 @@ export interface Task {
    * characters; null when the brief cannot be read. Added by the daemon, not printed by the CLI.
    */
   readonly title: string | null;
+  /** From the brief, added by the daemon like `title`; null when the brief cannot be read or has neither section. */
+  readonly summary: TaskSummary | null;
   /**
    * `ready`, `blocked`, `pending_approval`, `stale_approval`, `stale`,
    * `accepted`, or a closure kind (`closed`, `superseded`). Kept as text so a
