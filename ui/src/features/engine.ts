@@ -107,6 +107,14 @@ export class FeatureEngine implements Core {
       this.runs.delete(key);
     } else {
       this.runs.set(key, run);
+      this.stopIfClosed(run);
+    }
+  }
+
+  /** A run that starts while the engine closes is not in the list close() stopped; without this it would keep close() waiting for ever. */
+  private stopIfClosed(run: ReviewRun): void {
+    if (this.pump.closed) {
+      run.stop().catch(() => undefined);
     }
   }
 
@@ -173,6 +181,7 @@ export class FeatureEngine implements Core {
       this.interviewRuns.delete(interviewKey(projectId, id));
     } else {
       this.interviewRuns.set(interviewKey(projectId, id), run);
+      this.stopIfClosed(run);
     }
   }
 
