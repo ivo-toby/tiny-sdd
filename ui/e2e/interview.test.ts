@@ -6,8 +6,16 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
+import { eventually } from '../dist/api/harness.js';
 import { asks, clean, finishes, type Step } from '../dist/features/engine-rig.js';
 import { assertQuiet, DESKTOP, PHONE, SHOTS, startFeatureRig, type FeatureRig, type RigOptions } from './feature-rig.ts';
+
+interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
 
 const ID = 'broker-recut';
 const SENTENCE = 'Notify me on Telegram when a pull request gets a review';
@@ -230,12 +238,16 @@ describe('the interview in a browser', () => {
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('listitem');
     assert.deepEqual(await crumbs.allInnerTexts(), ['alpha', 'features', ID, 'brief']);
     assert.equal(await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'features' }).getAttribute('href'), '/p/alpha/features');
-    // A box is read at once, so both buttons must be on the page first: the pill and the buttons are drawn from the same read, but not always in the same frame.
-    await doc.getByRole('button', { name: 'Approve brief, go to design' }).waitFor();
-    await doc.getByRole('button', { name: 'Ask for another review round' }).waitFor();
-    const approve = await doc.getByRole('button', { name: 'Approve brief, go to design' }).boundingBox();
-    const round = await doc.getByRole('button', { name: 'Ask for another review round' }).boundingBox();
-    assert.ok(approve !== null && round !== null);
+    // A box is read at once, and the page redraws the buttons when a read arrives; ask again until both are on the page at the same time.
+    const boxes = async (): Promise<readonly [Box, Box] | null> => {
+      const first = await doc.getByRole('button', { name: 'Approve brief, go to design' }).boundingBox();
+      const second = await doc.getByRole('button', { name: 'Ask for another review round' }).boundingBox();
+      return first !== null && second !== null ? [first, second] : null;
+    };
+    await eventually(async () => (await boxes()) !== null, LONG_WAIT);
+    const both = await boxes();
+    assert.ok(both !== null);
+    const [approve, round] = both;
     assert.ok(Math.abs(approve.y - round.y) <= 1 && Math.abs(approve.height - round.height) <= 1, `the buttons share a row: ${JSON.stringify([approve, round])}`);
     await page.screenshot({ path: join(SHOTS, 'document-actions-dark-desktop.png'), fullPage: true });
     assertQuiet(problems);
