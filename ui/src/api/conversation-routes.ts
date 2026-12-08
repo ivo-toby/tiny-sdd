@@ -1,6 +1,8 @@
 import type { ServerResponse } from 'node:http';
 import type { ConversationCreateData, ConversationDeleteData, ConversationListData } from './conversation-contract.js';
-import type { ConversationManager, ProjectInfo } from '../conversations/manager.js';
+import { isConversationStep } from '../conversations/index-store.js';
+import { isFeatureId } from '../features/core.js';
+import type { ConversationLink, ConversationManager, ProjectInfo } from '../conversations/manager.js';
 import type { StreamMessage } from '../conversations/live-conversation.js';
 import { MAX_MESSAGE_CHARS, MAX_TITLE_CHARS } from '../conversations/limits.js';
 import type { ProjectHub } from '../projects/hub.js';
@@ -32,15 +34,37 @@ function projectOf(hub: ProjectHub, id: string | undefined, response: ServerResp
   return ref.controller === undefined ? { id: ref.id, path: ref.path } : { id: ref.id, path: ref.path, controller: ref.controller };
 }
 
-function parseTitle(body: unknown): Result<string | undefined> {
+interface CreateBody {
+  readonly title: string | undefined;
+  readonly link: ConversationLink | undefined;
+}
+
+const BAD_CREATE = `Send {"title": "<at most ${String(MAX_TITLE_CHARS)} characters>", "feature": "<change id>", "step": "<idea|brief|design|slices|build|accepted>"}, every key optional; "feature" and "step" go together.`;
+
+function parseLink(body: Record<string, unknown>): Result<ConversationLink | undefined> {
+  const { feature, step } = body;
+  if (feature === undefined && step === undefined) {
+    return ok(undefined);
+  }
+  return typeof feature === 'string' && isFeatureId(feature) && isConversationStep(step) ? ok({ feature, step }) : fail('INVALID_BODY', BAD_CREATE);
+}
+
+function parseCreate(body: unknown): Result<CreateBody> {
   if (body === undefined) {
-    return ok(undefined);
+    return ok({ title: undefined, link: undefined });
   }
-  const title = isRecord(body) ? body['title'] : null;
-  if (title === undefined) {
-    return ok(undefined);
+  if (!isRecord(body)) {
+    return fail('INVALID_BODY', BAD_CREATE);
   }
-  return typeof title === 'string' && title.length <= MAX_TITLE_CHARS ? ok(title) : fail('INVALID_BODY', `Send {"title": "<at most ${String(MAX_TITLE_CHARS)} characters>"} or no body.`);
+  const { title } = body;
+  const link = parseLink(body);
+  if (!link.ok) {
+    return link;
+  }
+  if (title !== undefined && (typeof title !== 'string' || title.length > MAX_TITLE_CHARS)) {
+    return fail('INVALID_BODY', BAD_CREATE);
+  }
+  return ok({ title, link: link.value });
 }
 
 function parseText(body: unknown): Result<string> {
@@ -126,9 +150,9 @@ function createRoute(hub: ProjectHub, manager: ConversationManager): Route {
     access: 'session',
     handler: ({ response, params, body }) => {
       const project = projectOf(hub, params['id'], response);
-      const title = parseTitle(body);
+      const parsed = parseCreate(body);
       if (project !== undefined) {
-        const created = title.ok ? manager.create(project, title.value) : title;
+        const created = parsed.ok ? manager.create(project, parsed.value.title, parsed.value.link) : parsed;
         reply(response, created.ok ? ok<ConversationCreateData>({ conversation: created.value }) : created);
       }
     },

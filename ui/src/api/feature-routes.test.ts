@@ -128,7 +128,15 @@ describe('feature routes', () => {
     const detail = dataOf(await get(h, '/login'));
     assert.ok(isRecord(detail['summary']) && isRecord(detail['summary']['waits']));
     const snapshot = dataOf(await send(h, { path: '/api/projects/alpha', headers: bearer() }));
-    assert.ok(isRecord(snapshot['documentLoop']));
+    const loop = snapshot['documentLoop'];
+    assert.ok(isRecord(loop));
+    assert.ok(Array.isArray(loop['features']) && loop['features'].some((item) => isRecord(item) && item['id'] === 'login' && item['title'] === 'Login'));
+    assert.deepEqual(loop['interviews'], []);
+    const { decisions } = detail;
+    assert.ok(isRecord(decisions) && isRecord(decisions['brief']) && isRecord(decisions['brief']['approval']));
+    assert.equal(decisions['brief']['approval']['by'], 'ivo');
+    assert.equal(typeof decisions['brief']['approval']['at'], 'string');
+    assert.equal(detail['interview'], null);
   });
 });
 
@@ -189,6 +197,11 @@ describe('interview routes', () => {
       const views = list['interviews'];
       return Array.isArray(views) && isRecord(views[0]) && views[0]['phase'] === 'asking';
     }, 20_000);
+    const snapshot = dataOf(await send(h, { path: '/api/projects/alpha', headers: bearer() }));
+    const loop = snapshot['documentLoop'];
+    assert.ok(isRecord(loop) && Array.isArray(loop['interviews']) && loop['interviews'].length === 1);
+    const waiting: unknown = loop['interviews'][0];
+    assert.ok(isRecord(waiting) && waiting['id'] === id && waiting['phase'] === 'asking');
     assert.equal((await call(`/interviews/${id}/answer`, { question: 1, option: 7 })).status, 409);
     assert.equal((await call(`/interviews/${id}/answer`, { question: 1, option: 0 })).status, 200);
     assert.equal((await call(`/interviews/${id}/discard`, {})).status, 200);

@@ -313,6 +313,10 @@ export interface FeatureDetail {
   readonly registration: FeatureRegistration;
   readonly acceptance: { readonly by: string; readonly at: string } | null;
   readonly settings: FeatureSettingsView;
+  /** Who approved or skipped each document and when (the CLI's own record); the step bar of the feature page says "approved 28 Nov" from it. */
+  readonly decisions: Readonly<Record<DocName, { readonly approval: { readonly by: string; readonly at: string } | null; readonly skip: { readonly by: string; readonly at: string; readonly reason: string } | null }>>;
+  /** The interview that made this feature, or null for a feature that did not come from one. */
+  readonly interview: InterviewView | null;
 }
 
 /** The answer of `POST .../features`. */
@@ -358,9 +362,24 @@ export interface FeatureInboxItem {
  * changed parts whenever a loop, a thread or a round changed, so the page reads the snapshot or the feature routes again.
  */
 /** From the daemon's own store and its last read of `change list`; no CLI call is made to answer the snapshot. */
+/** One feature as the project snapshot lists it (#267): enough for the Inbox to group its cards and for the navigation to count, with no CLI call. */
+export interface FeatureIndexEntry {
+  readonly id: string;
+  readonly title: string | null;
+  readonly valid: boolean;
+  /** `idea`, `brief`, `design`, `slices`, `build` or `accepted` as the CLI says it; null for a change that cannot be read. */
+  readonly stage: string | null;
+  readonly accepted: boolean;
+  readonly waits: FeatureWaits;
+}
+
 export interface FeatureSnapshotData {
   readonly support: FeatureSupport | null;
   readonly waiting: readonly FeatureInboxItem[];
+  /** Every change of the last read of `change list`, in the CLI's order. */
+  readonly features: readonly FeatureIndexEntry[];
+  /** The interviews in progress (no feature yet), oldest first; one of them in the phase `asking` is a card of the Inbox. */
+  readonly interviews: readonly InterviewView[];
   /** When `change list` was last read; null before the first read. */
   readonly readAt: string | null;
 }

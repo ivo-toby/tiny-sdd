@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { ConversationAbortData, ConversationData, ConversationSendData, ConversationSummary } from '../api/conversation-contract.js';
+import type { ConversationAbortData, ConversationData, ConversationSendData, ConversationStep, ConversationSummary } from '../api/conversation-contract.js';
 import { describeError, fail, ok, type Result } from '../result.js';
 import type { HarnessFactory, HarnessStartOptions } from './harness.js';
 import { CONVERSATION_ID, isSafeName, loadIndex, removeSessionFile, saveIndex, sessionFileFor, type StoredConversation } from './index-store.js';
@@ -39,9 +39,15 @@ export interface Following {
   readonly unsubscribe: () => void;
 }
 
+/** The feature page a conversation is started from. */
+export interface ConversationLink {
+  readonly feature: string;
+  readonly step: ConversationStep;
+}
+
 export interface ConversationManager {
   list(project: ProjectInfo): Result<ConversationSummary[]>;
-  create(project: ProjectInfo, title?: string): Result<ConversationSummary>;
+  create(project: ProjectInfo, title?: string, link?: ConversationLink): Result<ConversationSummary>;
   open(project: ProjectInfo, id: string): Promise<Result<ConversationData>>;
   send(project: ProjectInfo, id: string, text: string): Promise<Result<ConversationSendData>>;
   abort(project: ProjectInfo, id: string): Promise<Result<ConversationAbortData>>;
@@ -99,7 +105,7 @@ class Manager implements ConversationManager {
     return ok(summaries.toSorted((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)));
   }
 
-  create(project: ProjectInfo, title?: string): Result<ConversationSummary> {
+  create(project: ProjectInfo, title?: string, link?: ConversationLink): Result<ConversationSummary> {
     const ready = this.check(project);
     if (!ready.ok) {
       return ready;
@@ -111,7 +117,7 @@ class Manager implements ConversationManager {
     const id = `c-${randomBytes(ID_BYTES).toString('hex')}`;
     const stamp = this.now().toISOString();
     const named = (title ?? '').trim();
-    const entry: StoredConversation = { id, title: cap(named === '' ? DEFAULT_TITLE : named, MAX_TITLE_CHARS).text, sessionFile: sessionFileFor(this.options.dataDir, project.id, id), createdAt: stamp, lastActivityAt: stamp };
+    const entry: StoredConversation = { id, title: cap(named === '' ? DEFAULT_TITLE : named, MAX_TITLE_CHARS).text, sessionFile: sessionFileFor(this.options.dataDir, project.id, id), createdAt: stamp, lastActivityAt: stamp, ...link };
     const saved = saveIndex(this.options.dataDir, project.id, [...index.value, entry]);
     return saved.ok ? ok(this.summary(project.id, entry)) : saved;
   }
@@ -213,7 +219,7 @@ class Manager implements ConversationManager {
   private summary(projectId: string, entry: StoredConversation): ConversationSummary {
     const live = this.lives.get(this.key(projectId, entry.id));
     const { id, title, createdAt, lastActivityAt } = entry;
-    return { id, title, createdAt, lastActivityAt, running: live?.running === true, working: live?.busy === true };
+    return { id, title, createdAt, lastActivityAt, feature: entry.feature ?? null, step: entry.step ?? null, running: live?.running === true, working: live?.busy === true };
   }
 
   /** The settings must be complete and the skill present; checked before anything is created or started. */

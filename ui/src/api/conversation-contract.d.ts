@@ -2,6 +2,9 @@
 // Declaration file without imports, like contract.d.ts, and imported with `import type` only.
 // All text in it is untrusted; the page sets it as text only.
 
+/** The step of a feature page a conversation was held in: the stage names of the CLI (`idea`, `brief`, `design`, `slices`, `build`, `accepted`). */
+export type ConversationStep = 'idea' | 'brief' | 'design' | 'slices' | 'build' | 'accepted';
+
 export interface ConversationSummary {
   readonly id: string;
   readonly title: string;
@@ -11,6 +14,9 @@ export interface ConversationSummary {
   readonly running: boolean;
   /** True while the agent works on a turn. */
   readonly working: boolean;
+  /** The feature and step it was started from; null for a conversation started elsewhere and for those from before #267, which belong to no feature. */
+  readonly feature: string | null;
+  readonly step: ConversationStep | null;
 }
 
 export interface ConversationListData {

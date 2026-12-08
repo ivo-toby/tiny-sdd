@@ -134,6 +134,29 @@ describe('conversation routes', () => {
     await call('DELETE', `${base}/${id}`);
   });
 
+  it('keeps the feature and step a conversation was started from, and refuses a half or unknown link', async () => {
+    const reply = await call('POST', base, { title: 'Talk', feature: 'notify-reviews', step: 'brief' });
+    assert.equal(reply.status, 200, reply.text);
+    const linked = data(reply)['conversation'];
+    assert.ok(isRecord(linked) && typeof linked['id'] === 'string');
+    assert.equal(linked['feature'], 'notify-reviews');
+    assert.equal(linked['step'], 'brief');
+    const plain = await call('POST', base);
+    const loose = data(plain)['conversation'];
+    assert.ok(isRecord(loose));
+    assert.equal(loose['feature'], null);
+    assert.equal(loose['step'], null);
+    const listed = data(await call('GET', base, undefined, bearer()))['conversations'];
+    assert.ok(Array.isArray(listed));
+    assert.ok(listed.some((entry) => isRecord(entry) && entry['id'] === linked['id'] && entry['feature'] === 'notify-reviews'));
+    for (const body of [{ feature: 'notify-reviews' }, { step: 'brief' }, { feature: 'Not A Feature', step: 'brief' }, { feature: 'notify-reviews', step: 'tasks' }, { feature: 5, step: 'brief' }]) {
+      const refused = await call('POST', base, body);
+      assert.equal(errorCode(refused), 'INVALID_BODY', JSON.stringify(body));
+    }
+    await call('DELETE', `${base}/${linked['id']}`);
+    await call('DELETE', `${base}/${String(loose['id'])}`);
+  });
+
   it('says which config key is missing, and which limit was hit', async () => {
     const empty = makeFixture();
     const open = createConversationManager({ ...empty.options({ controller: undefined }), idleMs: 60_000 });

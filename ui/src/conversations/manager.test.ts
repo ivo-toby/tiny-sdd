@@ -56,6 +56,27 @@ function sessionOf(fixture: Fixture, id: string): string {
 }
 
 describe('the conversation manager', () => {
+  it('stores the feature and step of a conversation and reads an index from before them as conversations without a feature', () => {
+    const fixture = makeFixture();
+    const manager = manage(fixture);
+    const info = project(fixture);
+    const result = manager.create(info, 'Talk', { feature: 'notify-reviews', step: 'design' });
+    assert.ok(result.ok);
+    assert.equal(result.value.feature, 'notify-reviews');
+    assert.equal(result.value.step, 'design');
+    const older = created(manager, info);
+    assert.equal(older.feature, null);
+    const index = join(fixture.dataDir, 'conversations', 'alpha', 'index.json');
+    const stored: unknown = JSON.parse(readFileSync(index, 'utf8'));
+    assert.ok(typeof stored === 'object' && stored !== null && 'conversations' in stored && Array.isArray(stored.conversations));
+    const second: unknown = stored.conversations[1];
+    assert.ok(typeof second === 'object' && second !== null);
+    assert.deepEqual(Object.keys(second).sort(), ['createdAt', 'id', 'lastActivityAt', 'sessionFile', 'title']);
+    const again = manage(fixture).list(info);
+    assert.ok(again.ok);
+    assert.deepEqual(again.value.map((item) => [item.feature, item.step]).sort(), [[null, null], ['notify-reviews', 'design']]);
+  });
+
   it('refuses to create a conversation without provider and model, or without the skill', () => {
     const bare = makeFixture();
     const none = manage(bare, { controller: undefined }).create(project(bare));

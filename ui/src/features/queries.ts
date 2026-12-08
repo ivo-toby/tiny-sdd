@@ -75,7 +75,8 @@ export async function featureDetail(core: Core, projectId: string, featureId: st
       const loop = feature?.docs[doc];
       return { state: document.state, digest: document.digest, version: versionOf(feature, doc, document.digest), files: document.files.map((file) => ({ path: file.path, bytes: file.bytes })), loop: loop === undefined ? null : loopView(loop, liveOf(core, prepared.value, loop)), openThreads: openThreads(feature).filter((thread) => thread.doc === doc).length };
   });
-  return ok({ support: supportView(support), summary: summarize({ entry, feature, settings, decisions }), documents, registration: registrationOf(status), acceptance: status.acceptance, settings });
+  const decided = perDoc((doc) => ({ approval: status.documents[doc].approval === null ? null : { by: status.documents[doc].approval.by, at: status.documents[doc].approval.at }, skip: status.documents[doc].skip }));
+  return ok({ support: supportView(support), summary: summarize({ entry, feature, settings, decisions }), documents, registration: registrationOf(status), acceptance: status.acceptance, settings, decisions: decided, interview: interviewOfFeature(core, project, featureId) });
 }
 
 export function parseDoc(value: string): Result<DocName> {
@@ -162,8 +163,10 @@ const STEP_KIND: Readonly<Record<string, FeatureInboxItem['kind'] | undefined>> 
 export function featureSnapshot(core: Core, projectId: string): FeatureSnapshotData | null {
   const cache = core.listOf(projectId);
   const support = core.deps.support.last();
+  const project = core.deps.projects.get(projectId);
+  const interviews = project === undefined ? [] : inProgress(core, project);
   if (cache === undefined) {
-    return { support: support === null ? null : supportView(support), waiting: [], readAt: null };
+    return { support: support === null ? null : supportView(support), waiting: [], features: [], interviews, readAt: null };
   }
   const waiting: FeatureInboxItem[] = [];
   for (const entry of cache.entries) {
@@ -177,7 +180,8 @@ export function featureSnapshot(core: Core, projectId: string): FeatureSnapshotD
       waiting.push(inboxItem('proposal', entry, thread.doc, `The writer proposed a change to ${thread.file}.`));
     }
   }
-  return { support: support === null ? null : supportView(support), waiting, readAt: cache.readAt };
+  const features = cache.entries.map((entry) => ({ id: entry.id, title: entry.title, valid: entry.valid, stage: entry.stage, accepted: entry.accepted, waits: waitsOf(entry, core.get(featureKey(projectId, entry.id))) }));
+  return { support: support === null ? null : supportView(support), waiting, features, interviews, readAt: cache.readAt };
 }
 
 export function validId(featureId: string): boolean {

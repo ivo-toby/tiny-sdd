@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import type { ConversationStep } from '../api/conversation-contract.js';
 import { writeFileAtomic } from '../projects/registry.js';
 import { describeError, errnoCode, fail, isRecord, ok, type Result } from '../result.js';
 
@@ -9,11 +10,20 @@ export interface StoredConversation {
   readonly sessionFile: string;
   readonly createdAt: string;
   readonly lastActivityAt: string;
+  /** The feature page the conversation was started from (#267); absent for an older conversation, which then belongs to no feature. */
+  readonly feature?: string;
+  readonly step?: ConversationStep;
 }
 
 const SCHEMA_VERSION = 1;
 const PRIVATE_DIR_MODE = 0o700;
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
+export const CONVERSATION_STEPS: readonly ConversationStep[] = ['idea', 'brief', 'design', 'slices', 'build', 'accepted'];
+
+export function isConversationStep(value: unknown): value is ConversationStep {
+  return CONVERSATION_STEPS.some((step) => step === value);
+}
+
 export const CONVERSATION_ID = /^c-[0-9a-f]{12}$/u;
 
 /** A project id becomes a folder name; refuse anything that could leave the data directory. */
@@ -40,7 +50,9 @@ function parseEntry(raw: unknown, file: string, index: number): Result<StoredCon
   }
   const { id, title, sessionFile, createdAt, lastActivityAt } = raw;
   const valid = typeof id === 'string' && CONVERSATION_ID.test(id) && typeof title === 'string' && typeof sessionFile === 'string' && typeof createdAt === 'string' && typeof lastActivityAt === 'string';
-  return valid ? ok({ id, title, sessionFile, createdAt, lastActivityAt }) : fail('CONVERSATION_IO', `Invalid conversation index ${file}: ${where} needs "id", "title", "sessionFile", "createdAt" and "lastActivityAt"`);
+  const { feature, step } = raw;
+  const linked = typeof feature === 'string' && isConversationStep(step) ? { feature, step } : {};
+  return valid ? ok({ id, title, sessionFile, createdAt, lastActivityAt, ...linked }) : fail('CONVERSATION_IO', `Invalid conversation index ${file}: ${where} needs "id", "title", "sessionFile", "createdAt" and "lastActivityAt"`);
 }
 
 /** An empty list when the index does not exist yet. */
