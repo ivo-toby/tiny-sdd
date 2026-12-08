@@ -87,10 +87,10 @@ describe('task actions in a browser', () => {
   });
 
   async function logIn(page: Page): Promise<void> {
-    await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha`);
+    await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/inbox`);
     await page.getByLabel('Access key').fill(harness.key);
     await page.getByRole('button', { name: 'Log in' }).click();
-    await page.locator('.turn').waitFor();
+    await page.locator('.view-inbox .turn').waitFor();
   }
 
   async function openCard(named = true): Promise<{ page: Page; card: ReturnType<Page['locator']>; problems: string[]; close: () => Promise<void> }> {
@@ -310,7 +310,7 @@ describe('task actions in a browser', () => {
     await page.locator('.action-notice', { hasText: 'Accepted the feature as ivo.' }).waitFor();
     assert.match(commands('feature accept').at(-1) ?? '', /^feature accept --feature=feat-one --by=ivo --reason=/u);
     projectBecomes('accepted', 'handmade-usage-report-accepted.json');
-    await page.locator('.turn').getByText('Nothing waits for you.').waitFor();
+    await page.locator('.view-inbox .turn').getByText('Nothing waits for you.').waitFor();
     await page.getByRole('button', { name: 'Dismiss' }).click();
     assert.equal(await page.locator('.action-notice').count(), 0);
     assert.deepEqual(noise(problems), []);

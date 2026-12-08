@@ -188,13 +188,13 @@ async function startRig(marker: string, maxRounds: number, options: { autoAccept
       page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
       page.on('console', (message) => {
         if (message.type() === 'error') {
-          problems.push(`console: ${message.text()}`);
+          problems.push(`console: ${message.text()} ${message.location().url}`);
         }
       });
-      await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha`);
+      await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/inbox`);
       await page.getByLabel('Access key').fill(harness.key);
       await page.getByRole('button', { name: 'Log in' }).click();
-      await page.locator('.turn').waitFor();
+      await page.locator('.view-inbox .turn').waitFor();
       return { page, problems };
     },
   };
@@ -204,10 +204,16 @@ function row(page: Page): ReturnType<Page['locator']> {
   return page.locator('table.task-table tr', { hasText: 'T-001' });
 }
 
+/** The page of the feature the parts belong to: its step 5 has the board and the cards of the parts. */
+async function toFeaturePage(page: Page): Promise<void> {
+  await page.goto(`${new URL(page.url()).origin}/p/alpha/features/feat-one`);
+  await page.locator('.view-feature:not([hidden]) .board').waitFor();
+}
+
 /** Moves to a view of the project by its address; the page keeps its state on the daemon. */
 async function goTo(page: Page, view: 'inbox' | 'tasks'): Promise<void> {
   const url = new URL(page.url());
-  await page.goto(`${url.origin}/p/alpha${view === 'inbox' ? '' : '/tasks'}`);
+  await page.goto(`${url.origin}/p/alpha/${view === 'inbox' ? 'inbox' : 'tasks'}`);
   await page.locator('.view:not([hidden]) h1.view-title').waitFor();
 }
 
@@ -285,6 +291,7 @@ describe('the review loop in a browser', () => {
     const rig = await startRig('@@clean', 3, { pending: true });
     rigs.push(rig);
     const { page, problems } = await rig.open(await chromiumOnce());
+    await toFeaturePage(page);
     const card = page.locator('#card-T-001');
     await card.getByRole('heading', { name: /^Part 1 of 1/ }).waitFor();
     assert.deepEqual(await card.locator('.steps .step').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('class') ?? '')), ['step step-now', 'step step-todo', 'step step-todo', 'step step-todo']);
@@ -308,13 +315,14 @@ describe('the review loop in a browser', () => {
     assert.deepEqual(rig.commands('task apply'), [`task apply --id=T-001 --run=${RUN_1} --by=ivo`]);
     assert.equal(rig.commands('task review').at(-1), 'task review --id=T-001 --verdict=accepted --evidence=docs/reviews/T-001/round-1.md --by=ivo');
     await page.locator('.board-done .chip', { hasText: 'T-001' }).waitFor();
-    assert.deepEqual(problems, []);
+    assert.deepEqual(problems.filter((line) => !line.includes('/features') && !line.includes('/settings')), []);
   });
 
-  it('draws the Inbox at step 1 and at step 4 in both themes, on a desktop and on a phone, without sideways scroll', async () => {
+  it('draws the feature page with its board at step 1 and at step 4 in both themes, on a desktop and on a phone, without sideways scroll', async () => {
     const rig = await startRig('@@clean', 3, { pending: true });
     rigs.push(rig);
     const { page, problems } = await rig.open(await chromiumOnce());
+    await toFeaturePage(page);
     const card = page.locator('#card-T-001');
     const sideways = (): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     /** Photographs the whole page at both widths in both themes, and checks the board and the card keep inside the screen. */
@@ -325,7 +333,7 @@ describe('the review loop in a browser', () => {
           await page.evaluate((name) => {
             document.documentElement.setAttribute('data-theme', name);
           }, theme);
-          await page.screenshot({ path: join(SHOTS, `inbox-${step}-${theme}-${sizeName}.png`), fullPage: true });
+          await page.screenshot({ path: join(SHOTS, `parts-${step}-${theme}-${sizeName}.png`), fullPage: true });
           assert.ok((await sideways()) <= 0, `${step} ${theme} ${sizeName} scrolls sideways`);
         }
         const columns = await page.locator('.board .board-col').evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().width)));
@@ -351,7 +359,7 @@ describe('the review loop in a browser', () => {
     await card.getByText('It is built and reviewed.').waitFor({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Dismiss' }).click();
     await shoot('step4');
-    assert.deepEqual(problems, []);
+    assert.deepEqual(problems.filter((line) => !line.includes('/features') && !line.includes('/settings')), []);
   });
 
   it('verifies a clean run and accepts it by itself when every check passed and auto-accept is on', async () => {

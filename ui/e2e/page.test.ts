@@ -240,7 +240,7 @@ describe('the page in a browser', () => {
     await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/inbox`);
     await page.getByRole('heading', { level: 1, name: 'Inbox' }).waitFor();
     const nav = page.getByRole('navigation', { name: 'Project views' });
-    for (const [name, path, heading] of [['Tasks', '/p/alpha/tasks', 'Tasks'], ['Runs', '/p/alpha/runs', 'Runs'], ['Conversations', '/p/alpha/conversations', 'Conversations'], ['Changes', '/p/alpha/changes', 'Changes'], ['Usage', '/p/alpha/usage', 'Usage'], ['Settings', '/p/alpha/settings', 'Settings'], ['Inbox', '/p/alpha', 'Inbox']] as const) {
+    for (const [name, path, heading] of [['Features', '/p/alpha', 'Features'], ['Work log', '/p/alpha/tasks', 'Work log'], ['Runs', '/p/alpha/runs', 'Runs'], ['Usage', '/p/alpha/usage', 'Usage'], ['Settings', '/p/alpha/settings', 'Settings'], ['Inbox', '/p/alpha/inbox', 'Inbox']] as const) {
       await nav.getByRole('link', { name: new RegExp(`^${name}`, 'u') }).click();
       await page.waitForURL(`**${path}`);
       await page.getByRole('heading', { level: 1, name: heading }).waitFor();
@@ -251,13 +251,14 @@ describe('the page in a browser', () => {
     const runs = page.locator('table.runs-index');
     await runs.locator('a.run-link').first().waitFor();
     assert.match(await runs.innerText(), /T-002[\s\S]*qwen/);
-    await nav.getByRole('link', { name: /^Conversations/ }).click();
+    await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/without-feature`);
+    await page.getByRole('button', { name: /^Conversations without a feature/ }).click();
     await page.getByRole('button', { name: 'New conversation' }).waitFor();
     await nav.getByRole('link', { name: /^Settings/ }).click();
     await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor();
     await page.getByRole('button', { name: 'all projects' }).waitFor();
     await page.goBack();
-    await page.waitForURL('**/p/alpha/conversations');
+    await page.waitForURL('**/p/alpha/without-feature');
     await page.locator('.topbar').getByRole('button', { name: 'Light theme' }).click();
     assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light');
     await page.reload();
@@ -324,7 +325,7 @@ describe('the page in a browser', () => {
     await shoot(page, 'add-register', 'light', 'desktop');
     await page.getByRole('button', { name: 'Register project' }).click();
     await page.waitForURL('**/p/app');
-    await page.getByRole('heading', { level: 1, name: 'Inbox' }).waitFor();
+    await page.getByRole('heading', { level: 1, name: 'Features' }).waitFor();
     await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'app' }).waitFor();
   }
 
@@ -391,7 +392,9 @@ describe('the page in a browser', () => {
 
     await list.getByRole('link', { name: 'alpha' }).click();
     await page.waitForURL('**/p/alpha');
-    const turn = page.locator('.turn');
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Inbox/ }).click();
+    await page.waitForURL('**/p/alpha/inbox');
+    const turn = page.locator('.view-inbox .turn');
     assert.equal(await turn.getAttribute('aria-live'), 'polite');
     await turn.locator('#card-T-003').getByRole('heading', { name: /^Part 3 of 4: / }).waitFor();
     await inboxChecks(page);
@@ -401,7 +404,7 @@ describe('the page in a browser', () => {
     assert.deepEqual(buttons, ['Go: build this part', 'Read the full brief', 'Approve without starting', 'Not yet']);
     assert.equal(await approve.locator('form').count(), 0, 'no form is open before the click');
     await shoot(page, 'inbox', 'light', 'desktop');
-    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Work log/ }).click();
     await page.waitForURL('**/p/alpha/tasks');
     const rows = page.locator('table.task-table tbody tr');
     assert.equal(await rows.count(), 4);
@@ -440,7 +443,7 @@ describe('the page in a browser', () => {
     await turn.locator('#card-T-002').getByText('It is built.', { exact: true }).waitFor();
     await showCli(turn.locator('#card-T-002'));
     assert.match(await turn.innerText(), /task review --id T-002 --verdict <accepted\|revision\|blocked> --evidence <path> --by <you>/);
-    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Work log/ }).click();
 
     await page.locator('a.task-link', { hasText: 'T-002' }).click();
     await page.waitForURL('**/p/alpha/t/T-002');
@@ -465,25 +468,24 @@ describe('the page in a browser', () => {
     await card.locator('.command').waitFor();
   }
 
-  /** What the inbox shows: the board with a chip per task, cards with their commands in the details, the running row. */
+  /** What the inbox shows: the cards grouped per feature, with their commands in the details, and the running row. */
   async function inboxChecks(page: Page): Promise<void> {
     const card = page.locator('#card-T-003');
     await showCli(card);
     assert.match(await card.innerText(), /tinysdd --project .* task approve --id T-003 --by <you> --reason "<why>"/);
     await card.locator('details.tech summary').click();
     assert.equal(await card.locator('.command').isVisible(), false, 'folding the details hides it again');
-    const columns = page.locator('.board .board-col');
-    assert.deepEqual((await columns.locator('.board-cap').allInnerTexts()).map((text) => text.toLowerCase()), ['waits for your go', 'worker builds', 'reviewer checks', 'waits for your ok', 'done', 'later']);
-    const chips = async (column: string): Promise<string[]> => page.locator(`.board-${column} .chip`).allInnerTexts();
-    assert.deepEqual([await chips('go'), await chips('build'), await chips('review'), await chips('ok'), await chips('done'), await chips('later')], [['T-003'], ['T-002'], [], [], ['T-001'], ['T-004']]);
-    assert.equal(await page.locator('.board-review .board-empty').innerText(), 'nothing right now');
-    assert.equal(await page.locator('.board-later .board-note').innerText(), 'needs T-003 first', 'a part that waits says what for');
-    assert.equal(await page.locator('.board-go .chip').getAttribute('href'), '#card-T-003', 'a chip leads to its card');
+    const group = page.locator('.inbox-group[data-group="feature:feat-one"]');
+    assert.equal(await group.locator('.inbox-group-title').innerText(), 'feat-one', 'the parts are grouped under their feature');
+    assert.equal(await group.locator('.phase-badge').innerText(), 'BUILD');
+    assert.equal(await group.locator('a.inbox-group-link').getAttribute('href'), '/p/alpha/features/feat-one');
+    assert.equal(await group.locator('#card-T-004').count(), 1, 'a part that is blocked stays in the inbox');
+    assert.match(await group.locator('#card-T-004').innerText(), /T-003/, 'and says what it waits for');
     const live = page.locator('.run-rows a.run-row');
     await live.waitFor();
     assert.match(await live.innerText(), /T-002\s+qwen · qwen3-coder-30b[\s\S]*follow →/);
     assert.equal(await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Inbox/ }).getAttribute('aria-current'), 'page');
-    assert.match(await page.getByRole('navigation', { name: 'Project views' }).innerText(), /Inbox\s*1[\s\S]*Tasks\s*1\/4[\s\S]*Runs\s*1 live/);
+    assert.match(await page.getByRole('navigation', { name: 'Project views' }).innerText(), /Inbox\s*1[\s\S]*Work log\s*1\/4[\s\S]*Runs\s*1 live/);
     assert.match(await page.locator('.statusline').innerText(), /alpha[\s\S]*feature feat-one/);
   }
 
@@ -600,7 +602,7 @@ describe('the page in a browser', () => {
       await page.locator('table.projects-table').getByRole('link', { name: 'alpha' }).waitFor();
       await shoot(page, 'projects', scheme, 'phone');
       assert.ok((await sidewaysScroll(page)) <= 0, 'the project list does not scroll sideways');
-      await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha`);
+      await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/inbox`);
       await page.locator('.turn #card-T-003').waitFor();
       await shoot(page, 'inbox', scheme, 'phone');
       assert.ok((await sidewaysScroll(page)) <= 0, 'the inbox does not scroll sideways');
@@ -608,11 +610,11 @@ describe('the page in a browser', () => {
         await summary.click();
       }
       await checkCommandWrap(page);
-      await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
+      await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Work log/ }).click();
       await page.locator('table.task-table').waitFor();
       await shoot(page, 'tasks', scheme, 'phone');
       assert.ok((await sidewaysScroll(page)) <= 0, 'the task list does not scroll sideways');
-      for (const view of ['runs', 'conversations', 'changes', 'usage', 'settings']) {
+      for (const view of ['runs', 'usage', 'settings']) {
         await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/${view}`);
         await page.locator('.view:not([hidden]) h1.view-title').waitFor();
         await shoot(page, view, scheme, 'phone');
@@ -637,10 +639,10 @@ describe('the page in a browser', () => {
     await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/t/T-002`);
     await page.locator('aside.task-dialog').getByText('The worker must keep the public API').waitFor();
     await shoot(page, 'task', 'dark', 'desktop');
-    await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha`);
+    await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/inbox`);
     await page.locator('.turn #card-T-002').waitFor();
     await shoot(page, 'inbox', 'dark', 'desktop');
-    for (const view of ['tasks', 'runs', 'conversations', 'changes', 'usage', 'settings']) {
+    for (const view of ['tasks', 'runs', 'usage', 'settings']) {
       await page.goto(`http://127.0.0.1:${String(harness.port)}/p/alpha/${view}`);
       await page.locator('.view:not([hidden]) h1.view-title').waitFor();
       await shoot(page, view, 'dark', 'desktop');

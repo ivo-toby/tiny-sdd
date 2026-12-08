@@ -22,8 +22,22 @@ const SENTENCE = 'Notify me on Telegram when a pull request gets a review';
 const LONG_WAIT = 60_000;
 
 const visibleView = (page: Page): ReturnType<Page['locator']> => page.locator('.view-features:not([hidden])');
+const visibleFeature = (page: Page): ReturnType<Page['locator']> => page.locator('.view-feature:not([hidden])');
 const visibleDocument = (page: Page): ReturnType<Page['locator']> => page.locator('.view-document:not([hidden])');
-const interviewCard = (page: Page): ReturnType<Page['locator']> => visibleView(page).locator('section.interview');
+const interviewCard = (page: Page): ReturnType<Page['locator']> => page.locator('.view-idea:not([hidden]) section.interview');
+const boardCard = (page: Page): ReturnType<Page['locator']> => visibleView(page).locator(`a.fc[data-feature="${ID}"]`);
+
+/** The card of the interview in the first lane of the board opens the page of the idea, where the question is answered. */
+async function openIdea(page: Page): Promise<void> {
+  await visibleView(page).locator('a.fc-interview').click();
+  await page.locator('.view-idea:not([hidden])').waitFor();
+}
+
+/** An idea that became a feature has no page of its own any more: the way back is the board. */
+async function backToBoard(page: Page): Promise<void> {
+  await page.locator('.view-idea:not([hidden])').getByRole('link', { name: 'Back to the features' }).click();
+  await visibleView(page).waitFor();
+}
 
 function turn(n: number, ...texts: string[]): Step {
   return { when: [`Interview turn: question ${String(n)} of`], answers: texts.map((text) => ({ text })) };
@@ -41,7 +55,7 @@ function documentSteps(rig: FeatureRig): Step[] {
 async function startInterview(page: Page, sentence = SENTENCE): Promise<void> {
   const view = visibleView(page);
   await view.getByLabel('Your idea in one sentence').fill(sentence);
-  await view.getByRole('button', { name: 'Start interview' }).click();
+  await view.getByRole('button', { name: 'Start a feature' }).click();
 }
 
 describe('the interview in a browser', () => {
@@ -79,6 +93,7 @@ describe('the interview in a browser', () => {
     const view = visibleView(page);
     await view.getByText('No feature yet').waitFor();
     await startInterview(page);
+    await openIdea(page);
     const card = interviewCard(page);
     await card.getByRole('button', { name: 'Only me' }).waitFor();
     await card.locator('.interview-progress', { hasText: 'question 1 of about 3' }).waitFor();
@@ -90,17 +105,19 @@ describe('the interview in a browser', () => {
     assert.equal(await card.locator('.interview-answers li').count(), 1, 'the answer so far stays above the question');
     await card.getByRole('button', { name: 'You decide and write it down' }).click();
     // The interview ends, the feature is made and the writer and the reviewer work on the brief; it ends at the operator.
-    const feature = view.locator(`section[data-feature="${ID}"]`);
-    await feature.locator('.badge', { hasText: 'YOUR TURN' }).waitFor({ timeout: LONG_WAIT });
-    await view.locator('section.interview').waitFor({ state: 'detached' });
-    await feature.getByRole('link', { name: 'Read the brief' }).click();
+    await interviewCard(page).waitFor({ state: 'detached' });
+    await backToBoard(page);
+    const feature = boardCard(page);
+    await feature.locator('.fc-marker').waitFor({ timeout: LONG_WAIT });
+    await feature.click();
     const doc = visibleDocument(page);
     await doc.locator('.doc-states .pill', { hasText: 'review clean' }).waitFor();
     // The brief is not approved by itself.
-    await doc.getByRole('button', { name: 'Approve brief, go to design' }).waitFor();
+    await doc.getByRole('button', { name: 'Approve: this is what I want' }).waitFor();
     assert.equal(await doc.locator('.doc-states .pill', { hasText: 'approved' }).count(), 0);
-    const record = doc.locator('details[data-slot="interview-record"]');
-    await record.locator('summary').click();
+    // Step 1 of the feature keeps the interview readable: the idea, the questions with their answers.
+    await visibleFeature(page).locator('.fstep[data-step="idea"]').click();
+    const record = visibleFeature(page).locator('.step-idea');
     await record.getByText('Only me').waitFor();
     await record.locator('.interview-delegated').waitFor();
     await record.getByText(SENTENCE).waitFor();
@@ -119,6 +136,7 @@ describe('the interview in a browser', () => {
     ]);
     const { page, problems } = await rig.open(await chromiumOnce());
     await startInterview(page);
+    await openIdea(page);
     let card = interviewCard(page);
     await card.getByRole('button', { name: 'Only me' }).click();
     await card.getByText('Which channel?').waitFor();
@@ -152,6 +170,7 @@ describe('the interview in a browser', () => {
     rig.setScript([turn(1, 'What matters most here? I forgot the block.'), turn(2, asks('Which channel?', ['Telegram', 'Email'])), ...documentSteps(rig)]);
     const { page, problems } = await rig.open(await chromiumOnce());
     await startInterview(page);
+    await openIdea(page);
     const card = interviewCard(page);
     await card.getByText('What matters most here? I forgot the block.').waitFor();
     assert.equal(await card.locator('.interview-options .button').count(), 1, 'only "You decide and write it down" besides the text field');
@@ -159,7 +178,9 @@ describe('the interview in a browser', () => {
     await card.getByRole('button', { name: 'Answer' }).click();
     await card.getByRole('button', { name: 'Telegram' }).click();
     await card.getByText('reached its limit of 2 questions and ended by itself').waitFor();
-    await visibleView(page).locator(`section[data-feature]`).locator('.badge', { hasText: 'YOUR TURN' }).waitFor({ timeout: LONG_WAIT });
+    await interviewCard(page).waitFor({ state: 'detached', timeout: LONG_WAIT });
+    await backToBoard(page);
+    await visibleView(page).locator('a.fc-feature .fc-marker').first().waitFor({ timeout: LONG_WAIT });
     assertQuiet(problems);
   });
 
@@ -168,6 +189,7 @@ describe('the interview in a browser', () => {
     rig.setScript([{ when: ['Interview turn: question 1 of'], answers: [{ hang: true }, { text: asks('Who will use it?') }] }]);
     const { page, problems } = await rig.open(await chromiumOnce());
     await startInterview(page);
+    await openIdea(page);
     const card = interviewCard(page);
     await card.locator('.file-error', { hasText: 'did not finish' }).waitFor({ timeout: LONG_WAIT });
     await card.getByRole('button', { name: 'Enough, write the brief' }).waitFor();
@@ -176,6 +198,7 @@ describe('the interview in a browser', () => {
     await card.getByText('Who will use it?').waitFor({ timeout: LONG_WAIT });
     await card.getByRole('button', { name: 'Discard' }).click();
     await interviewCard(page).waitFor({ state: 'detached' });
+    await backToBoard(page);
     await visibleView(page).getByText('No feature yet').waitFor();
     assertQuiet(problems.filter((line) => !line.includes('status of 4')));
   });
@@ -186,7 +209,7 @@ describe('the interview in a browser', () => {
     writeFileSync(join(rig.project, 'my-brief.md'), readFileSync(join(rig.fixture, 'changes', ID, 'proposal.md'), 'utf8'));
     const { page, problems } = await rig.open(await chromiumOnce());
     const view = visibleView(page);
-    await view.getByRole('button', { name: 'I have a brief already…' }).click();
+    await view.getByRole('button', { name: 'I have it written down already…' }).click();
     await view.getByLabel('Title of the feature').fill('Broker recut');
     const file = view.getByLabel('Path of the brief in the project');
     await file.fill('my-br');
@@ -194,12 +217,11 @@ describe('the interview in a browser', () => {
     assert.equal(await file.inputValue(), 'my-brief.md');
     await page.screenshot({ path: join(SHOTS, 'new-idea-brief-dark-desktop.png'), fullPage: true });
     await view.getByRole('button', { name: 'Create feature' }).click();
-    const card = view.locator(`section[data-feature="${ID}"]`);
-    await card.getByRole('link', { name: 'Read the brief' }).click();
+    await boardCard(page).click();
     const doc = visibleDocument(page);
     await doc.locator('.doc-states .pill', { hasText: 'draft' }).waitFor();
     assert.equal(readFileSync(join(rig.project, 'changes', ID, 'proposal.md'), 'utf8'), readFileSync(join(rig.project, 'my-brief.md'), 'utf8'));
-    await doc.getByRole('button', { name: 'Approve brief, go to design' }).waitFor();
+    await doc.getByRole('button', { name: 'Approve: this is what I want' }).waitFor();
     await doc.getByRole('button', { name: 'Send the brief to review as it is' }).click();
     await doc.locator('.doc-states .pill', { hasText: 'review clean' }).waitFor({ timeout: LONG_WAIT });
     assertQuiet(problems);
@@ -210,8 +232,8 @@ describe('the interview in a browser', () => {
     const { page, problems } = await rig.open(await chromiumOnce());
     const view = visibleView(page);
     await view.locator('.idea-refusal .feature-problem', { hasText: 'CONTROLLER_NOT_CONFIGURED' }).waitFor();
-    assert.equal(await view.getByRole('button', { name: 'Start interview' }).isDisabled(), true);
-    await view.getByRole('button', { name: 'I have a brief already…' }).waitFor();
+    assert.equal(await view.getByRole('button', { name: 'Start a feature' }).isDisabled(), true);
+    await view.getByRole('button', { name: 'I have it written down already…' }).waitFor();
     assertQuiet(problems);
     const old = await newRig({ oldCli: true });
     const second = await old.open(await chromiumOnce());
@@ -219,35 +241,39 @@ describe('the interview in a browser', () => {
     assert.equal(await visibleView(second.page).getByLabel('Your idea in one sentence').isVisible(), false);
   });
 
-  it('fixes the document view: a breadcrumb with project, features, feature and document, one row of buttons, and a status sentence of its own', async () => {
+  it('shows a feature page with a breadcrumb of project, features, feature and step, one row of buttons, and a status sentence of its own', async () => {
     const rig = await newRig();
     rig.setScript(documentSteps(rig));
     rig.createChange(ID, 'Broker recut');
     const { page, problems } = await rig.open(await chromiumOnce());
-    const card = visibleView(page).locator(`section[data-feature="${ID}"]`);
-    const title = await card.locator('h2').boundingBox();
-    const where = card.locator('.feature-where');
-    const whereBox = await where.boundingBox();
-    assert.ok(title !== null && whereBox !== null && whereBox.y >= title.y + title.height - 1, 'the status sentence is below the title');
-    assert.ok(!(await where.evaluate((node) => getComputedStyle(node).fontFamily)).toLowerCase().includes('mono'), 'the status sentence is in the normal face');
-    await card.getByRole('link', { name: 'Write the brief' }).click();
+    await boardCard(page).click();
+    const head = visibleFeature(page).locator('.feature-head');
+    const status = head.locator('.feature-status');
+    assert.ok((await status.innerText()).length > 0, 'the page has a status sentence');
+    assert.ok(!(await status.evaluate((node) => getComputedStyle(node).fontFamily)).toLowerCase().includes('mono'), 'the status sentence is in the normal face');
     const doc = visibleDocument(page);
     await doc.getByLabel('What the brief should cover').fill('A broker between two systems.');
     await doc.getByRole('button', { name: 'Write the brief' }).click();
     await doc.locator('.doc-states .pill', { hasText: 'review clean' }).waitFor({ timeout: LONG_WAIT });
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('listitem');
-    assert.deepEqual(await crumbs.allInnerTexts(), ['alpha', 'features', ID, 'brief']);
-    assert.equal(await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'features' }).getAttribute('href'), '/p/alpha/features');
+    assert.deepEqual(await crumbs.allInnerTexts(), ['alpha', 'Features', 'Broker recut', 'What it does']);
+    assert.equal(await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Features' }).getAttribute('href'), '/p/alpha');
     // A box is read at once, and the page redraws the buttons when a read arrives; ask again until both are on the page at the same time.
     const boxes = async (): Promise<readonly [Box, Box] | null> => {
-      const first = await doc.getByRole('button', { name: 'Approve brief, go to design' }).boundingBox();
-      const second = await doc.getByRole('button', { name: 'Ask for another review round' }).boundingBox();
+      const first = await doc.getByRole('button', { name: 'Approve: this is what I want' }).boundingBox();
+      const second = await doc.getByRole('button', { name: 'Have it checked once more' }).boundingBox();
       return first !== null && second !== null ? [first, second] : null;
     };
-    await eventually(async () => (await boxes()) !== null, LONG_WAIT);
-    const both = await boxes();
-    assert.ok(both !== null);
-    const [approve, round] = both;
+    const found: (readonly [Box, Box])[] = [];
+    await eventually(async () => {
+      const pair = await boxes();
+      if (pair !== null) {
+        found.push(pair);
+      }
+      return pair !== null;
+    }, LONG_WAIT);
+    const [approve, round] = found[0] ?? [];
+    assert.ok(approve !== undefined && round !== undefined);
     assert.ok(Math.abs(approve.y - round.y) <= 1 && Math.abs(approve.height - round.height) <= 1, `the buttons share a row: ${JSON.stringify([approve, round])}`);
     await page.screenshot({ path: join(SHOTS, 'document-actions-dark-desktop.png'), fullPage: true });
     assertQuiet(problems);
@@ -258,17 +284,22 @@ describe('the interview in a browser', () => {
     rig.setScript([turn(1, asks('What should happen when a title contains a comma or a line break, and what should the file look like afterwards?', ['Quote it, as in RFC 4180', 'Replace it by a space', 'Drop the whole row'], 6))]);
     const first = await rig.open(await chromiumOnce());
     await startInterview(first.page, 'Export the list of open pull requests as CSV so I can pipe it into other tools on the command line');
+    await openIdea(first.page);
     await interviewCard(first.page).getByRole('button', { name: 'Quote it, as in RFC 4180' }).click();
     await interviewCard(first.page).getByRole('button', { name: 'Replace it by a space' }).waitFor({ state: 'detached' }).catch(() => undefined);
     await first.context.close();
     for (const scheme of ['dark', 'light'] as const) {
       for (const [name, size] of [['desktop', DESKTOP], ['phone', PHONE]] as const) {
         const { page, context, problems } = await rig.open(await chromiumOnce(), { size, scheme });
+        await visibleView(page).locator('a.fc-interview').waitFor();
+        await page.screenshot({ path: join(SHOTS, `board-interview-${scheme}-${name}.png`), fullPage: true });
+        await openIdea(page);
         await interviewCard(page).waitFor();
         await page.screenshot({ path: join(SHOTS, `interview-${scheme}-${name}.png`), fullPage: true });
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-        assert.ok(overflow <= 0, `the Features view scrolls sideways by ${String(overflow)}px at ${name} in ${scheme}`);
-        await visibleView(page).getByRole('button', { name: 'I have a brief already…' }).click();
+        assert.ok(overflow <= 0, `the idea page scrolls sideways by ${String(overflow)}px at ${name} in ${scheme}`);
+        await page.goBack();
+        await visibleView(page).getByRole('button', { name: 'I have it written down already…' }).click();
         await page.screenshot({ path: join(SHOTS, `new-idea-${scheme}-${name}.png`), fullPage: true });
         assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0);
         assert.deepEqual(problems.filter((line) => !line.includes('status of 4')), []);

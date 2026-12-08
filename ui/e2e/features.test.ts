@@ -1,4 +1,4 @@
-// The product stage in a real Chromium: the Features view and the document view against the real `tinysdd` CLI of this checkout
+// The product stage in a real Chromium: the Features board and the page of one feature, with its document at steps 2 to 4, against the real `tinysdd` CLI of this checkout
 // and the scripted fake Pi (no model): a feature from its title to registered tasks, a comment on a selection with a proposal
 // taken, a finding below the threshold sent to the writer, a document that changed under the reader, an older CLI, and the inbox.
 // Run it with `npm run test:browser`.
@@ -32,12 +32,13 @@ function briefSteps(rig: FeatureRig, reviews: readonly string[], extra: readonly
 }
 
 const visibleView = (page: Page): ReturnType<Page['locator']> => page.locator('.view-features:not([hidden])');
+const visibleFeature = (page: Page): ReturnType<Page['locator']> => page.locator('.view-feature:not([hidden])');
 const visibleDocument = (page: Page): ReturnType<Page['locator']> => page.locator('.view-document:not([hidden])');
+const boardCard = (page: Page): ReturnType<Page['locator']> => visibleView(page).locator(`a.fc[data-feature="${ID}"]`);
+const stepOf = (page: Page, name: string, also = ''): ReturnType<Page['locator']> => visibleFeature(page).locator(`.fstep[data-step="${name}"]${also}`);
 
-/** Opens the document of the feature from its card, and asks the writer to write it. */
+/** Asks the writer to write the document on screen. */
 async function writeDocument(page: Page, doc: string, idea: string): Promise<void> {
-  const card = visibleView(page).locator(`section[data-feature="${ID}"]`);
-  await card.getByRole('link', { name: `Write the ${doc}` }).click();
   const view = visibleDocument(page);
   await view.getByLabel(`What the ${doc} should cover`).fill(idea);
   await view.getByRole('button', { name: `Write the ${doc}` }).click();
@@ -72,24 +73,31 @@ describe('the product stage in a browser', () => {
     rig.setScript(happyPath(rig));
     rig.createChange(ID, 'Broker recut');
     const { page, problems } = await rig.open(await chromiumOnce());
-    const card = visibleView(page).locator(`section[data-feature="${ID}"]`);
-    await card.locator('.badge', { hasText: 'YOUR TURN' }).waitFor();
-    await card.getByRole('link', { name: 'Write the brief' }).waitFor();
-    await page.locator('a.nav-link', { hasText: 'Features' }).locator('.nav-count', { hasText: '1 yours' }).waitFor();
+    const card = boardCard(page);
+    await card.locator('.fc-marker').waitFor();
+    assert.equal(await card.locator('xpath=ancestor::div[@data-lane]').getAttribute('data-lane'), 'brief', 'the card is in the lane of its step');
+    await page.locator('a.nav-link', { hasText: 'Features' }).locator('.nav-count', { hasText: '1' }).waitFor();
+    await card.click();
+    await stepOf(page, 'brief', '.fstep-shown').waitFor();
+    assert.equal(await stepOf(page, 'design').getAttribute('aria-disabled'), 'true', 'a step that is not reached cannot be opened');
 
-    for (const [doc, approve] of [['brief', 'Approve brief, go to design'], ['design', 'Approve design, go to slices'], ['slices', 'Approve slices']] as const) {
+    for (const [doc, approve, next] of [['brief', 'Approve: this is what I want', 'design'], ['design', 'Approve: build it this way', 'slices'], ['slices', 'Approve: cut it into these parts', null]] as const) {
       await writeDocument(page, doc, `Write the ${doc} of the broker recut.`);
-      const view = visibleDocument(page);
-      await view.getByRole('button', { name: approve }).click();
-      await view.locator('.doc-states .pill', { hasText: 'approved' }).waitFor();
-      await view.getByRole('link', { name: '← All features' }).click();
+      await visibleDocument(page).getByRole('button', { name: approve }).click();
+      if (next === null) {
+        await visibleDocument(page).locator('.doc-approved').waitFor();
+      } else {
+        await stepOf(page, next, '.fstep-shown').waitFor();
+        await stepOf(page, doc, '[data-state="done"]').waitFor();
+      }
     }
 
-    // The slices are approved: the card offers the registration, and registering makes the tasks.
-    await card.getByRole('button', { name: 'Register tasks' }).click();
-    await visibleView(page).locator('.feature-notice-ok', { hasText: 'The tasks are registered' }).waitFor();
-    await card.getByRole('link', { name: 'Open tasks' }).waitFor();
-    await card.locator('.stage-strip .stage-current, .stage-strip .stage-done', { hasText: 'slices' }).waitFor();
+    // The slices are approved: the page offers the registration, and registering makes the parts and moves the page to the building step.
+    await visibleDocument(page).getByRole('button', { name: 'Create the parts' }).click();
+    await visibleFeature(page).locator('.feature-notice-ok', { hasText: 'The tasks are registered' }).waitFor();
+    await stepOf(page, 'build', '.fstep-shown').waitFor();
+    // The snapshot of this rig comes from the recorded stand-in CLI, which knows no registered part, so the board of the step is empty here.
+    await visibleFeature(page).locator('.parts-section .board').waitFor();
     assertQuiet(problems);
   });
 
@@ -97,6 +105,7 @@ describe('the product stage in a browser', () => {
   const cleanBrief = async (rig: FeatureRig, size?: { width: number; height: number }): Promise<{ page: Page; problems: string[] }> => {
     rig.createChange(ID, 'Broker recut');
     const { page, problems } = await rig.open(await chromiumOnce(), size === undefined ? {} : { size });
+    await boardCard(page).click();
     await writeDocument(page, 'brief', 'A broker between two systems.');
     return { page, problems };
   };
@@ -125,15 +134,15 @@ describe('the product stage in a browser', () => {
     await view.getByLabel('Your comment on the quoted text').fill('Plain words, please.');
     await view.getByRole('button', { name: 'Send to the writer' }).click();
     const thread = view.locator('article.thread', { hasText: 'Plain words, please.' });
-    await thread.getByRole('button', { name: 'Take it' }).waitFor();
+    await thread.getByRole('button', { name: 'Use this text' }).waitFor();
     await thread.locator('.diff-del', { hasText: PHRASE }).waitFor();
     await thread.locator('.diff-add', { hasText: 'serial lifecycle' }).waitFor();
     assert.equal(readFileSync(join(rig.project, BRIEF_FILE), 'utf8').includes('serial lifecycle'), false);
     await page.screenshot({ path: join(SHOTS, 'document-proposal-desktop.png') });
-    await thread.getByRole('button', { name: 'Take it' }).click();
+    await thread.getByRole('button', { name: 'Use this text' }).click();
     await view.locator('.doc-block-body', { hasText: 'serial lifecycle' }).first().waitFor();
     assert.equal(readFileSync(join(rig.project, BRIEF_FILE), 'utf8').includes('serial lifecycle'), true);
-    await view.getByRole('button', { name: /^Approve brief/u }).waitFor();
+    await view.getByRole('button', { name: /^Approve:/u }).waitFor();
     assertQuiet(problems);
   });
 
@@ -143,8 +152,9 @@ describe('the product stage in a browser', () => {
     const { page, problems } = await cleanBrief(rig);
     const view = visibleDocument(page);
     const below = view.locator('.finding-card', { hasText: 'Name the broker' });
-    await below.getByRole('button', { name: 'Send to the writer' }).click();
-    await view.locator('details', { hasText: 'Round 2' }).waitFor({ timeout: 60_000 });
+    await below.getByRole('button', { name: 'Have it fixed' }).click();
+    await view.locator('details.doc-technical > summary').click();
+    await view.locator('details.doc-technical details', { hasText: 'Round 2' }).waitFor({ timeout: 60_000 });
     await view.locator('.doc-states .pill', { hasText: 'review clean' }).waitFor({ timeout: 60_000 });
     assert.equal(await view.locator('.finding-card', { hasText: 'Name the broker' }).count(), 0);
     assertQuiet(problems);
@@ -191,15 +201,15 @@ describe('the product stage in a browser', () => {
     writeFileSync(file, `${readFileSync(file, 'utf8')}\nOne more line added by hand.\n`);
     await Promise.all([
       page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/approve')),
-      view.getByRole('button', { name: /^Approve brief/u }).click(),
+      view.getByRole('button', { name: /^Approve:/u }).click(),
     ]);
     release();
-    await visibleDocument(page).locator('.feature-notice', { hasText: 'changed after you opened it' }).waitFor();
+    await visibleFeature(page).locator('.feature-notice', { hasText: 'changed after you opened it' }).waitFor();
     await visibleDocument(page).locator('.doc-block-body', { hasText: 'One more line added by hand.' }).first().waitFor();
     assert.equal(await view.locator('.doc-states .pill', { hasText: 'approved' }).count(), 0);
     await page.screenshot({ path: join(SHOTS, 'document-changed-desktop.png') });
-    await view.getByRole('button', { name: /^Approve brief/u }).click();
-    await view.locator('.doc-states .pill', { hasText: 'approved' }).waitFor();
+    await view.getByRole('button', { name: /^Approve:/u }).click();
+    await stepOf(page, 'brief', '[data-state="done"]').waitFor();
     assert.deepEqual(problems.filter((line) => !line.includes('status of 422')), []);
   });
 
@@ -213,15 +223,17 @@ describe('the product stage in a browser', () => {
     assert.deepEqual(problems.filter((line) => !line.includes('501') && !line.includes('422') && !line.includes('409')), []);
   });
 
-  it('puts a card in the inbox for a document that waits, linking to it', async () => {
+  it('puts a card in the inbox for a document that waits, grouped under its feature, linking to it', async () => {
     const rig = await newRig();
     rig.setScript(briefSteps(rig, [clean()]));
     const { page, problems } = await cleanBrief(rig);
-    await page.goto(`${new URL(page.url()).origin}/p/alpha`);
-    const card = page.locator('.view:not([hidden]) .turn-item', { hasText: 'Broker recut' });
-    await card.waitFor();
-    await card.getByRole('link', { name: /brief/iu }).first().click();
+    await page.goto(`${new URL(page.url()).origin}/p/alpha/inbox`);
+    const group = page.locator(`.view:not([hidden]) .inbox-group[data-group="feature:${ID}"]`);
+    await group.waitFor();
+    assert.equal(await group.locator('.phase-badge').innerText(), 'PRODUCT');
+    await group.locator('.turn-item').getByRole('link', { name: 'Read it and decide' }).click();
     await visibleDocument(page).locator('.doc-states .pill', { hasText: 'review clean' }).waitFor();
+    assert.match(page.url(), new RegExp(`/p/alpha/features/${ID}/brief$`, 'u'));
     assertQuiet(problems);
   });
 
@@ -234,17 +246,17 @@ describe('the product stage in a browser', () => {
     await comment.locator('.doc-block-body', { hasText: PHRASE }).first().locator('xpath=..').getByRole('button', { name: /^Comment on this block/u }).click();
     await comment.getByLabel('Your comment on the quoted text').fill('Plain words, please.');
     await comment.locator('.doc-note-form').getByRole('button', { name: 'Send to the writer' }).click();
-    await comment.locator('article.thread', { hasText: 'Plain words' }).getByRole('button', { name: 'Take it' }).waitFor();
+    await comment.locator('article.thread', { hasText: 'Plain words' }).getByRole('button', { name: 'Use this text' }).waitFor();
     for (const scheme of ['dark', 'light'] as const) {
       for (const [name, size] of [['desktop', DESKTOP], ['phone', PHONE]] as const) {
-        const { page, context, problems } = await rig.open(await chromiumOnce(), { size, scheme, path: `/p/alpha/features` });
-        await visibleView(page).locator(`section[data-feature="${ID}"]`).waitFor();
+        const { page, context, problems } = await rig.open(await chromiumOnce(), { size, scheme, path: '/p/alpha' });
+        await boardCard(page).waitFor();
         await page.screenshot({ path: join(SHOTS, `features-${scheme}-${name}.png`), fullPage: true });
         await page.goto(`${root}/p/alpha/features/${ID}/brief`);
         await visibleDocument(page).locator('article.thread').waitFor();
         await page.screenshot({ path: join(SHOTS, `document-${scheme}-${name}.png`), fullPage: true });
-        for (const path of ['features', `features/${ID}/brief`]) {
-          await page.goto(`${root}/p/alpha/${path}`);
+        for (const path of ['', `/features/${ID}/brief`]) {
+          await page.goto(`${root}/p/alpha${path}`);
           await page.locator('h1.view-title:visible').first().waitFor();
           const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
           assert.ok(overflow <= 0, `${path} scrolls sideways by ${String(overflow)}px at ${name} in ${scheme}`);
@@ -255,12 +267,12 @@ describe('the product stage in a browser', () => {
     }
   });
 
-  it('asks for the features only on the Features and Document views, so a daemon without the loop sees no request', async () => {
+  it('asks for the features only on the Features board and the page of a feature, so a daemon without the loop sees no request', async () => {
     const rig = await newRig();
-    const { page, problems } = await rig.open(await chromiumOnce(), { path: '/p/alpha' });
+    const { page, problems } = await rig.open(await chromiumOnce(), { path: '/p/alpha/inbox' });
     const asked: string[] = [];
     page.on('request', (request) => asked.push(new URL(request.url()).pathname));
-    for (const view of ['', '/tasks', '/runs', '/changes']) {
+    for (const view of ['/inbox', '/tasks', '/runs', '/usage']) {
       await page.goto(`${new URL(page.url()).origin}/p/alpha${view}`);
       await page.locator('h1.view-title:visible').first().waitFor();
     }

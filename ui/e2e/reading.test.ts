@@ -148,7 +148,7 @@ describe('reading the page in a browser', () => {
   }
 
   async function openInbox(page: Page): Promise<void> {
-    await page.goto(url('/p/alpha'));
+    await page.goto(url('/p/alpha/inbox'));
     await page.locator('.turn .turn-item').first().waitFor();
   }
 
@@ -299,14 +299,14 @@ describe('reading the page in a browser', () => {
 
   it('explains terms with a ? that works by keyboard, and shows one hint on the first visit', async () => {
     const { page, problems } = await open();
-    await page.goto(url('/p/alpha'));
+    await page.goto(url('/p/alpha/inbox'));
     const hint = page.locator('.first-hint');
     await hint.waitFor();
     assert.match(await hint.innerText(), /two of them are yours/);
     await hint.getByRole('button', { name: 'Got it' }).click();
     await hint.waitFor({ state: 'hidden' });
     await page.reload();
-    await page.locator('.turn').waitFor();
+    await page.locator('.view-inbox .turn').waitFor();
     assert.equal(await page.locator('.first-hint').isVisible(), false, 'the dismissal is remembered');
 
     const turnHelp = page.locator('.view-head').getByRole('button', { name: 'Explain: Your turn' });
@@ -320,7 +320,7 @@ describe('reading the page in a browser', () => {
     assert.equal(await turnHelp.getAttribute('aria-expanded'), 'false');
     assert.equal(await focusedKey(page), 'help:your-turn', 'focus stays on the ? after Escape');
 
-    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Tasks/ }).click();
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: /^Work log/ }).click();
     await page.getByRole('button', { name: 'Explain: Status' }).click();
     const statuses = page.locator('.help-body:visible');
     for (const word of ['waits for you', 'running', 'ready', 'blocked', 'accepted', 'stale', 'closed', 'superseded']) {

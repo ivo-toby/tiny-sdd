@@ -43,6 +43,15 @@ export interface RigOptions {
   readonly runTimeoutMs?: number;
   /** `review.maxQuestions`. */
   readonly maxQuestions?: number;
+  /** Absolute path of a `next` answer of the stand-in CLI: the parts of the project, which the daemon's snapshot shows. */
+  readonly next?: string;
+}
+
+/** A `next` answer with no part: the project starts without any. */
+function emptyParts(): string {
+  const file = join(makeTempDir(), 'next.json');
+  writeFileSync(file, JSON.stringify({ ok: true, data: { schemaVersion: 1, tasks: [], next: null } }));
+  return file;
 }
 
 /** Copies the example project's files into the work tree and runs the real `tinysdd init`, so `change` and `register` have what they read. */
@@ -83,7 +92,7 @@ function serviceFor(options: RigOptions, scriptFile: string): NonNullable<Harnes
 export async function startFeatureRig(options: RigOptions = {}): Promise<FeatureRig> {
   const settingsRig = createSettingsRig();
   const scriptFile = join(makeTempDir(), 'script.json');
-  const harness = await startHarness({ projects: [{ name: 'alpha', initialised: options.oldCli === true, withRun: true }], server: { staticRoot: WEB_ROOT }, settings: settingsRig.settings, features: serviceFor(options, scriptFile) });
+  const harness = await startHarness({ projects: [{ name: 'alpha', initialised: options.oldCli === true, withRun: true }], server: { staticRoot: WEB_ROOT }, settings: settingsRig.settings, features: serviceFor(options, scriptFile), next: options.next ?? emptyParts() });
   const project = harness.projectPath('alpha');
   const fixture = prepareFixture(harness.root);
   if (options.oldCli !== true) {
