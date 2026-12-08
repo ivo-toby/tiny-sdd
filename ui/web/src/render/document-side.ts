@@ -62,7 +62,6 @@ function proposalEl(thread: ThreadView, proposal: ProposalView): HTMLElement {
     'div',
     { class: 'proposal' },
     el('p', { class: 'proposal-by muted' }, 'The writer suggests this change to the words you quoted:'),
-    proposal.explanation === '' ? null : el('p', { class: 'thread-text' }, proposal.explanation),
     diffEl(proposal.old, proposal.new),
     el('div', { class: BUTTONS }, take, another, reject),
     refusal === null ? null : el('p', { class: 'feature-refusal muted' }, `Use this text is off: ${refusal}`),
