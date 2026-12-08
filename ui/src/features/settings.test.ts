@@ -44,6 +44,16 @@ describe('settings of the document loop', () => {
     assert.equal(settingsView(resolved).problem?.code, 'DOCUMENT_REVIEWER_NOT_CONFIGURED');
   });
 
+  it('gives the reviewer the variables of the writer when it names none of its own', () => {
+    const controller = (): ReturnType<FeatureDeps['config']['controller']> => ({ provider: 'wp', model: 'wm', skillPath: '/skill', envPassthrough: ['GATEWAY_KEY'] });
+    const inherited = resolveFeatureSettings(deps({ controller }), project());
+    assert.ok(inherited.reviewer.ok);
+    assert.deepEqual(inherited.reviewer.value.envPassthrough, ['GATEWAY_KEY']);
+    const own = resolveFeatureSettings(deps({ controller, documentReviewer: { provider: 'rp', model: 'rm', envPassthrough: ['OTHER_KEY'] } }), project());
+    assert.ok(own.reviewer.ok);
+    assert.deepEqual(own.reviewer.value.envPassthrough, ['OTHER_KEY']);
+  });
+
   it('names a missing controller', () => {
     assert.equal(resolveFeatureSettings(deps({ controller: () => undefined }), project()).problem?.code, 'CONTROLLER_NOT_CONFIGURED');
   });

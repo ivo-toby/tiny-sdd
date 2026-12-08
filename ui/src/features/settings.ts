@@ -51,7 +51,10 @@ export function resolveFeatureSettings(deps: FeatureDeps, project: LoopProject):
   const { ref } = project;
   const review = resolveReview(deps.config.review, ref.review ?? {});
   const controller = resolveController(deps.config.controller(), ref.controller, deps.home);
-  const reviewer = resolveReviewer(deps.config.documentReviewer, ref.documentReviewer ?? {}, 'documentReviewer');
+  const own = resolveReviewer(deps.config.documentReviewer, ref.documentReviewer ?? {}, 'documentReviewer');
+  // Without a list of its own the reviewer gets the writer's variables: both are Pi with the same providers, and a reviewer
+  // that cannot read its key fails only after the writer has finished.
+  const reviewer = own.ok && controller.ok && deps.config.documentReviewer.envPassthrough === undefined ? ok({ ...own.value, envPassthrough: controller.value.envPassthrough }) : own;
   const skill = controller.ok && deps.skipSkillCheck !== true ? checkSkillPath(controller.value.skillPath, deps.config.controller()?.skillPath !== undefined) : ok(undefined);
   return { review, controller, reviewer, problem: firstFailure([controller, reviewer, skill]) ?? sameModelFailure(controller, reviewer) };
 }
