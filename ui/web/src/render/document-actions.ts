@@ -30,71 +30,41 @@ function endedLine(view: Document): Node | null {
 /** What each text is about, in the words of the page, for the buttons that start it. */
 const WHAT_OF: Readonly<Record<DocName, string>> = { brief: 'what it does', design: 'how it is built', slices: 'the parts' };
 
-interface StartCopy {
-  readonly heading: string;
-  readonly intro: string | null;
-  readonly label: string;
-  readonly placeholder: string;
-  readonly verb: string;
-}
-
-/** The words of the start panel: a document that exists is a draft to read, review or rework; one that does not is asked for. */
-function startCopy(view: Document, ended: boolean): StartCopy {
-  const exists = view.files.length > 0;
-  const idea = view.doc === 'brief' && !exists;
-  const what = WHAT_OF[view.doc];
-  const heading = exists ? 'A DRAFT NOBODY HAS CHECKED YET' : 'HAVE IT WRITTEN';
-  return {
-    heading: ended ? 'THE LAST TRY STOPPED' : heading,
-    intro: exists && !ended ? 'This text is a draft. Read it, then have it checked, approve it below, or have it written again.' : null,
-    label: idea ? 'The idea' : 'A note (optional)',
-    placeholder: idea ? 'Describe the idea in a few sentences: who it is for and what it should do.' : 'Anything the writer should know.',
-    verb: exists ? 'Have it written again' : `Write ${what}`,
-  };
-}
-
-/** The writer's first run (the idea of a brief), a review of a draft that exists, or a fresh run after one that failed or was stopped. */
+/** The writer's first run of a text that does not exist yet: the idea of a brief, or a note. A text that exists is decided in the decision block on top of it. */
 export function startPanel(view: Document, key: string): HTMLElement | null {
   const { loop } = view;
   const ended = loop !== null && (loop.state === 'failed' || loop.state === 'stopped');
-  if (loop !== null && !ended) {
+  if (view.files.length > 0 || (loop !== null && !ended)) {
     return null;
   }
   const draftKey = `start:${key}`;
-  const exists = view.files.length > 0;
-  const copy = startCopy(view, ended);
-  const instruction = textField(draftKey, 'textarea', { 'aria-label': `A note about ${WHAT_OF[view.doc]}`, rows: '4', placeholder: copy.placeholder });
-  const refusal = refusalOf(view.actions.start);
-  const start = featureButton({ label: ended ? 'Start again' : copy.verb, busy: 'start', turn: !exists, ghost: exists, refusal }, () => {
+  const idea = view.doc === 'brief';
+  const what = WHAT_OF[view.doc];
+  const instruction = textField(draftKey, 'textarea', { 'aria-label': `A note about ${what}`, rows: '4', placeholder: idea ? 'Describe the idea in a few sentences: who it is for and what it should do.' : 'Anything the writer should know.' });
+  const start = featureButton({ label: ended ? 'Start again' : `Write ${what}`, busy: 'start', turn: true, refusal: refusalOf(view.actions.start) }, () => {
     void startDocument(instruction.value).then((started) => {
       if (started) {
         setDraft(draftKey, '');
       }
     });
   });
-  const review = exists
-    ? featureButton({ label: 'Have it checked as it is', busy: 'review-only', turn: true, refusal }, () => {
-        void startDocument('', { reviewOnly: true });
-      })
-    : null;
   return el(
     'section',
-    { class: 'card feature-card doc-start', 'aria-label': `Have ${WHAT_OF[view.doc]} written` },
-    el('h2', { class: 'section-label mono' }, copy.heading),
+    { class: 'card feature-card doc-start', 'aria-label': `Have ${what} written` },
+    el('h2', { class: 'section-label mono' }, ended ? 'THE LAST TRY STOPPED' : 'HAVE IT WRITTEN'),
     endedLine(view),
-    copy.intro === null ? null : el('p', { class: 'muted' }, copy.intro),
-    el('label', { class: 'feature-field' }, el('span', { class: 'field-label' }, copy.label), instruction),
-    el('div', { class: 'feature-buttons' }, review, start),
+    el('label', { class: 'feature-field' }, el('span', { class: 'field-label' }, idea ? 'The idea' : 'A note (optional)'), instruction),
+    el('div', { class: 'feature-buttons' }, start),
     reasonLine('Starting', view.actions.start),
   );
 }
 
 const APPROVE_LABEL: Readonly<Record<DocName, string>> = { brief: 'Approve: this is what I want', design: 'Approve: build it this way', slices: 'Approve: cut it into these parts' };
 
-function approveControls(view: Document, behind: boolean): Node[] {
+function approveControls(view: Document, behind: boolean, unchecked = false): Node[] {
   const refusal = behind ? 'The document changed; read the new version first.' : refusalOf(view.actions.approve);
   const name = features.operator === '' ? textField('operator', 'input', { 'aria-label': 'Your name, recorded with the approval', placeholder: 'Your name' }) : null;
-  const approve = featureButton({ label: APPROVE_LABEL[view.doc], busy: 'approve', turn: true, refusal }, () => {
+  const approve = featureButton({ label: unchecked ? 'Approve without a check' : APPROVE_LABEL[view.doc], busy: 'approve', ...(unchecked ? { ghost: true } : { turn: true }), refusal }, () => {
     void approveDocument(name?.value ?? '');
   });
   return present(approve, name);
@@ -112,6 +82,29 @@ function roundControls(view: Document, noteKey: string): { readonly button: HTML
     });
   });
   return { button, note: el('details', { class: 'feature-disclosure doc-note-details' }, el('summary', {}, 'Add a note for the next round'), note) };
+}
+
+/** A text that exists while no check is running or done: nobody looked at it yet, or the last run failed or was stopped. */
+function unchecked(view: Document): boolean {
+  const { loop } = view;
+  return needsDecision(view) && (loop === null || loop.state === 'failed' || loop.state === 'stopped');
+}
+
+/** For an unchecked text: have it checked (the step that is asked), have it written again, and a note for the writer. */
+function uncheckedControls(view: Document, draftKey: string): { readonly buttons: readonly Node[]; readonly note: HTMLElement } {
+  const instruction = textField(draftKey, 'textarea', { 'aria-label': `A note about ${WHAT_OF[view.doc]}`, rows: '3', placeholder: 'Anything the writer should know when it writes the text again.' });
+  const refusal = refusalOf(view.actions.start);
+  const review = featureButton({ label: 'Have it checked as it is', busy: 'review-only', turn: true, refusal }, () => {
+    void startDocument('', { reviewOnly: true });
+  });
+  const again = featureButton({ label: 'Have it written again', busy: 'start', ghost: true, refusal }, () => {
+    void startDocument(instruction.value).then((started) => {
+      if (started) {
+        setDraft(draftKey, '');
+      }
+    });
+  });
+  return { buttons: [review, again], note: el('details', { class: 'feature-disclosure doc-note-details' }, el('summary', {}, 'Add a note for the writer'), instruction) };
 }
 
 function skipControl(view: Document): Node | null {
@@ -161,15 +154,28 @@ const WRITING = 'It is being written or checked right now.';
 const LOOP_STAND: Readonly<Record<FeatureLoopState, (checks: number, small: string) => Stand>> = {
   clean: (checks, small) => ({ mark: '✓', text: `Checked ${plural(checks, 'time')}; nothing serious is left${small}.` }),
   limit: (checks) => ({ mark: '!', text: `Checked ${plural(checks, 'time')}, the most you allowed; some remarks are still open.` }),
-  failed: () => ({ mark: '!', text: 'The last run failed. Start it again below.' }),
+  failed: () => ({ mark: '!', text: 'The last run failed.' }),
   stopped: () => ({ mark: '!', text: 'The last run was stopped.' }),
   writing: () => ({ mark: '?', text: WRITING }),
   reviewing: () => ({ mark: '?', text: WRITING }),
 };
 
+/** What ended the last run, in one sentence: the check or the writing, failed or stopped. */
+function endedText(view: Document): string {
+  const { loop } = view;
+  const step = loop?.rounds.at(-1)?.writer.state === 'done' ? 'check' : 'writing';
+  if (loop?.state === 'stopped') {
+    return step === 'check' ? 'The check was stopped before it finished.' : 'The writing was stopped before it finished.';
+  }
+  return step === 'check' ? 'The check could not run; the text itself is written.' : 'The writing did not finish.';
+}
+
 function checkedStand(view: Document): Stand {
   const { loop } = view;
   const checks = loop === null ? 0 : loop.rounds.filter((round) => round.review.state === 'done').length;
+  if (loop !== null && (loop.state === 'failed' || loop.state === 'stopped')) {
+    return { mark: '!', text: endedText(view) };
+  }
   if (loop === null || checks === 0) {
     return { mark: '?', text: working(view) ? WRITING : 'Nobody has checked it yet.' };
   }
@@ -230,7 +236,16 @@ function titleOf(view: Document, decide: boolean): string {
   if (!decide) {
     return 'This text is settled';
   }
-  return working(view) ? 'A model is working on this text' : READ_TITLE[view.doc];
+  if (working(view)) {
+    return 'A model is working on this text';
+  }
+  if (view.loop?.state === 'failed') {
+    return 'The last run failed: have it checked again';
+  }
+  if (view.loop?.state === 'stopped') {
+    return 'The last run was stopped: have it checked';
+  }
+  return view.loop === null ? 'Nobody has checked this text yet' : READ_TITLE[view.doc];
 }
 
 function standsBody(view: Document): Node {
@@ -247,17 +262,32 @@ function asLine(): Node | null {
   return name === '' || name === null ? null : el('span', { class: 'muted doc-as' }, `as ${name}`);
 }
 
-function actionsRow(view: Document, projectId: string, round: ReturnType<typeof roundControls>, behind: boolean): Node {
+function actionsRow(view: Document, projectId: string, round: { readonly buttons: readonly Node[] }, behind: boolean): Node {
   const decide = needsDecision(view);
   const stop = view.actions.stop.ok ? featureButton({ label: 'Stop', busy: 'stop' }, () => void stopDocument()) : null;
-  const deciding = decide ? [...approveControls(view, behind), round.button, stop, skipControl(view)] : [stop];
+  const first = unchecked(view) ? [...round.buttons, ...approveControls(view, behind, true)] : [...approveControls(view, behind), ...round.buttons];
+  const deciding = decide ? [...first, stop, skipControl(view)] : [stop];
   return el('div', { class: 'doc-actions' }, ...deciding, registerControl(view, projectId), decide ? asLine() : null);
 }
 
 function reasons(view: Document, behind: boolean): Node[] {
   const decide = needsDecision(view);
   const approve = behind ? el('p', { class: 'feature-refusal muted' }, 'Approve is off: the document changed; read the new version first.') : reasonLine('Approve', view.actions.approve);
-  return present(decide ? approve : null, decide ? reasonLine('Another check', view.actions.round) : null, view.doc === 'slices' ? reasonLine('Creating the parts', view.actions.register) : null);
+  const check = unchecked(view) ? reasonLine('Starting', view.actions.start) : reasonLine('Another check', view.actions.round);
+  return present(decide ? approve : null, decide ? check : null, view.doc === 'slices' ? reasonLine('Creating the parts', view.actions.register) : null);
+}
+
+function controlsOf(view: Document, key: string): { readonly buttons: readonly Node[]; readonly note: HTMLElement } {
+  if (unchecked(view)) {
+    return uncheckedControls(view, `start:${key}`);
+  }
+  const again = roundControls(view, `note:${key}`);
+  return { buttons: [again.button], note: again.note };
+}
+
+function headOf(view: Document, decide: boolean): Node {
+  const badge = working(view) ? 'WORKING' : 'YOUR TURN';
+  return el('div', { class: 'card-head' }, el('span', { class: 'badge mono' }, decide ? badge : 'DECIDED'), el('h2', { class: 'turn-title' }, titleOf(view, decide)));
 }
 
 /** What the operator decides about the document, on top of it: where it stands, what approving does, and the buttons. */
@@ -266,15 +296,16 @@ export function decisionNodes(view: Document, shown: Document, projectId: string
     return [];
   }
   const behind = isBehind({ ...features.open, view, shown });
-  const round = roundControls(view, `note:${documentKey(projectId, view.feature.id, view.doc)}`);
+  const round = controlsOf(view, documentKey(projectId, view.feature.id, view.doc));
   const decide = needsDecision(view);
-  const badge = working(view) ? 'WORKING' : 'YOUR TURN';
+  const ended = unchecked(view) ? endedLine(view) : null;
+  const deciding = decide ? present(standsBody(view), ended) : [];
   return [
     el(
       'section',
       { class: `card doc-decision${decide && !working(view) ? ' you' : ''}`, 'aria-label': 'Your decision', 'data-state': view.state },
-      el('div', { class: 'card-head' }, el('span', { class: 'badge mono' }, decide ? badge : 'DECIDED'), el('h2', { class: 'turn-title' }, titleOf(view, decide))),
-      decide ? standsBody(view) : null,
+      headOf(view, decide),
+      ...deciding,
       approvedLine(view),
       actionsRow(view, projectId, round, behind),
       decide ? round.note : null,

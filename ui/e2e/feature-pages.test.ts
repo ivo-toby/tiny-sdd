@@ -195,7 +195,7 @@ describe('the features as pages in a browser', () => {
       const problem = page.locator('.view:not([hidden]) .problem');
       await problem.waitFor();
       const shown = await problem.locator('p.file-error').innerText();
-      assert.match(shown, /Something went wrong/u);
+      assert.match(shown, /This step failed/u);
       assert.match(shown, /TINYSDD_INVALID_OUTPUT/u);
       assert.doesNotMatch(shown, /stderr|node:path|\.mjs|envelope/u);
       const details = problem.locator('details.problem-details');

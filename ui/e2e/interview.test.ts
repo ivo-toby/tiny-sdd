@@ -221,7 +221,7 @@ describe('the interview in a browser', () => {
     const doc = visibleDocument(page);
     await doc.getByRole('button', { name: 'Have it checked as it is' }).waitFor();
     assert.equal(readFileSync(join(rig.project, 'changes', ID, 'proposal.md'), 'utf8'), readFileSync(join(rig.project, 'my-brief.md'), 'utf8'));
-    await doc.getByRole('button', { name: 'Approve: this is what I want' }).waitFor();
+    await doc.getByRole('button', { name: 'Approve without a check' }).waitFor();
     await doc.getByRole('button', { name: 'Have it checked as it is' }).click();
     await doc.locator('button:not([disabled])', { hasText: /^Approve/u }).waitFor({ timeout: LONG_WAIT });
     assertQuiet(problems);
