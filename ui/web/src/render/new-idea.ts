@@ -59,9 +59,9 @@ function briefForm(projectId: string): HTMLFormElement {
 
 /** The card above the features: one sentence and "Start interview", or a brief that exists already. */
 export function createNewIdea(): NewIdea {
-  const sentence = textField(SENTENCE, 'input', { 'aria-label': 'Your idea in one sentence', placeholder: 'Notify me on Telegram when a pull request gets a review', class: 'idea-input' });
-  const start = el('button', { type: 'submit', class: 'button primary' }, 'Start interview');
-  const brief = el('button', { type: 'button', class: 'button ghost', 'aria-expanded': 'false' }, 'I have a brief already…');
+  const sentence = textField(SENTENCE, 'input', { 'aria-label': 'Your idea in one sentence', placeholder: 'One sentence, for example: export the list as a CSV file', class: 'idea-input' });
+  const start = el('button', { type: 'submit', class: 'button primary' }, 'Start a feature');
+  const brief = el('button', { type: 'button', class: 'button ghost', 'aria-expanded': 'false' }, 'I have it written down already…');
   brief.addEventListener('click', () => {
     setFlag(OPEN, !flagOf(OPEN));
     redraw();
@@ -77,14 +77,15 @@ export function createNewIdea(): NewIdea {
     });
   });
   const refusal = new Region(el('div', { class: 'idea-refusal' }));
+  const help = el('p', { class: 'muted help' }, 'One sentence is enough. You get a few questions, one at a time.');
   const slot = new Region(el('div', { class: 'brief-slot' }));
   const root = el(
     'section',
     { class: 'card feature-card feature-new', 'aria-label': 'New idea', 'data-slot': 'new-idea' },
-    el('h2', { class: 'section-label mono' }, 'NEW IDEA'),
+    el('h2', { class: 'section-label mono' }, 'WHAT DO YOU WANT NEXT?'),
     form,
     refusal.root,
-    el('p', { class: 'muted help' }, 'One sentence is enough. The interview asks what is missing, one question at a time.'),
+    help,
     slot.root,
   );
   return {
@@ -94,12 +95,14 @@ export function createNewIdea(): NewIdea {
       const open = flagOf(OPEN);
       start.disabled = problem !== null || features.busy.has('interview-start');
       start.title = problem === null ? '' : problem.message;
-      start.textContent = features.busy.has('interview-start') ? 'Working…' : 'Start interview';
+      start.textContent = features.busy.has('interview-start') ? 'Working…' : 'Start a feature';
       brief.setAttribute('aria-expanded', String(open));
       if (sentence.value !== draftOf(SENTENCE)) {
         sentence.value = draftOf(SENTENCE);
       }
-      refusal.set(problem, () => (problem === null ? [] : [el('p', { class: 'feature-problem', role: 'status' }, `The interview cannot start yet: ${problem.message} `, mono(problem.code, 'muted'))]));
+      const most = features.list.data?.settings.maxQuestions;
+      help.textContent = most === undefined ? 'One sentence is enough. You get a few questions, one at a time.' : `One sentence is enough. You get at most ${String(most)} questions, one at a time.`;
+      refusal.set(problem, () => (problem === null ? [] : [el('p', { class: 'feature-problem', role: 'status' }, `A feature cannot be started yet: ${problem.message} `, mono(problem.code, 'muted'))]));
       slot.set([projectId, open], () => (open ? [briefForm(projectId)] : []));
     },
   };

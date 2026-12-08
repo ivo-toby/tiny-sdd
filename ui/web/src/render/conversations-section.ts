@@ -12,7 +12,7 @@ export interface ConversationsSection {
   update(state: State): void;
 }
 
-function rowEl(projectId: string, conversation: ConversationSummary): HTMLLIElement {
+export function rowEl(projectId: string, conversation: ConversationSummary): HTMLLIElement {
   const badge = conversation.working
     ? el('span', { class: 'pill pill-running' }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), 'working')
     : conversation.running && el('span', { class: 'pill pill-muted' }, 'agent running');
@@ -24,7 +24,7 @@ function rowEl(projectId: string, conversation: ConversationSummary): HTMLLIElem
   );
 }
 
-function listNodes(list: ConversationList, projectId: string): Node[] {
+export function listNodes(list: ConversationList, projectId: string): Node[] {
   const nodes: Node[] = [];
   if (list.error !== null) {
     nodes.push(el('p', { class: 'file-error', role: 'alert' }, `${list.error.message} `, mono(list.error.code, 'muted')));

@@ -1,6 +1,12 @@
 import { el, mono } from '../dom.js';
 import { changes } from '../diff/store.js';
-import { documentPath, projectPath, runPath, taskPath, viewPath } from '../routes.js';
+import { conversations } from '../conversation-store.js';
+import { featureTitle } from '../feature-board.js';
+import { STEP_DEFS } from '../feature-steps.js';
+import { shownStep } from '../features-controller.js';
+import { features } from '../features-store.js';
+import { conversationHome, featurePath, projectPath, runPath, taskPath, viewPath, type ProjectViewName } from '../routes.js';
+import type { ProjectView } from '../model.js';
 import type { State } from '../store.js';
 import { launchOf } from './run-header.js';
 
@@ -22,12 +28,23 @@ function runCrumbs(state: State, projectId: string, runId: string): Crumb[] {
   return [{ text: projectName(state, projectId), href: projectPath(projectId) }, ...task, { text: runId, href: null, code: true }];
 }
 
+/** The title of a feature as the page knows it: from the list, else from the snapshot's index, else its id. */
+function featureLabel(state: State, projectId: string, id: string): string {
+  const listed = features.list.projectId === projectId ? features.list.data?.features.find((item) => item.id === id) : undefined;
+  const view: ProjectView | null = state.snapshot?.id === projectId ? state.snapshot : null;
+  const indexed = view?.documentLoop?.features.find((item) => item.id === id);
+  const known = listed ?? indexed;
+  return known === undefined ? id : featureTitle(known);
+}
+
+const VIEW_LABEL: Readonly<Partial<Record<ProjectViewName, string>>> = { features: 'Features', inbox: 'Inbox', tasks: 'Work log', runs: 'Runs', usage: 'Usage', settings: 'Settings', conversations: 'Conversations', changes: 'Changes' };
+
 function changesCrumbs(state: State, route: Extract<State['route'], { name: 'changes' }>): Crumb[] {
   const { projectId, subject } = route;
   const project: Crumb = { text: projectName(state, projectId), href: projectPath(projectId) };
   const here: Crumb = { text: 'Changes', href: null };
   if (subject.kind === 'feature') {
-    return [project, { text: `Feature ${subject.id}`, href: viewPath(projectId, 'changes') }, here];
+    return [project, { text: featureLabel(state, projectId, subject.id), href: featurePath(projectId, subject.id) }, here];
   }
   if (subject.kind === 'task') {
     return [project, { text: subject.id, href: taskPath(projectId, subject.id), code: true }, here];
@@ -37,36 +54,51 @@ function changesCrumbs(state: State, route: Extract<State['route'], { name: 'cha
   return [project, ...task, { text: subject.id, href: runPath(projectId, subject.id), code: true }, here];
 }
 
-/** project / features / feature / document: the feature links to its brief, the first document. */
-function documentCrumbs(state: State, route: Extract<State['route'], { name: 'feature-doc' }>): Crumb[] {
-  const { projectId, feature, doc } = route;
-  return [
-    { text: projectName(state, projectId), href: projectPath(projectId) },
-    { text: 'features', href: viewPath(projectId, 'features') },
-    { text: feature, href: documentPath(projectId, feature, 'brief'), code: true },
-    { text: doc, href: null },
-  ];
+/** project / features / feature / step: the feature links to its current step. */
+function featureCrumbs(state: State, route: Extract<State['route'], { name: 'feature' }>): Crumb[] {
+  const { projectId, feature } = route;
+  const crumbs: Crumb[] = [{ text: projectName(state, projectId), href: projectPath(projectId) }, { text: 'Features', href: viewPath(projectId, 'features') }];
+  const title = featureLabel(state, projectId, feature);
+  const step = shownStep(route);
+  if (step === null) {
+    return [...crumbs, { text: title, href: null }];
+  }
+  return [...crumbs, { text: title, href: featurePath(projectId, feature) }, { text: STEP_DEFS.find((def) => def.name === step)?.label ?? step, href: null }];
 }
 
 const PLAIN_PAGES: Readonly<Partial<Record<State['route']['name'], string>>> = { add: 'Add project', settings: 'Settings' };
 
-type ProjectPage = Extract<State['route'], { name: 'task' | 'repair' | 'conversation' | 'project' }>;
+type ProjectPage = Extract<State['route'], { name: 'task' | 'repair' | 'conversation' | 'project' | 'idea' | 'loose' }>;
+
+function conversationCrumbs(state: State, route: Extract<State['route'], { name: 'conversation' }>, project: Crumb): Crumb[] {
+  const summary = conversations.open.data?.conversation ?? conversations.list.conversations?.find((item) => item.id === route.conversationId);
+  const head: Crumb[] = [project, { text: 'Features', href: viewPath(route.projectId, 'features') }];
+  if (summary === undefined) {
+    return [...head, { text: 'Conversation', href: null }];
+  }
+  const owner = summary.feature === null ? 'Without a feature' : featureLabel(state, route.projectId, summary.feature);
+  return [...head, { text: owner, href: conversationHome(route.projectId, summary) }, { text: 'Conversation', href: null }];
+}
 
 function projectCrumbs(state: State, route: ProjectPage): Crumb[] {
   const project: Crumb = { text: projectName(state, route.projectId), href: projectPath(route.projectId) };
   switch (route.name) {
     case 'task':
-      return [project, { text: 'tasks', href: viewPath(route.projectId, 'tasks') }, { text: route.taskId, href: null, code: true }];
+      return [project, { text: 'Work log', href: viewPath(route.projectId, 'tasks') }, { text: route.taskId, href: null, code: true }];
     case 'repair':
       return [project, { text: 'Repair', href: null }];
     case 'conversation':
-      return [project, { text: 'conversations', href: viewPath(route.projectId, 'conversations') }, { text: 'Conversation', href: null }];
+      return conversationCrumbs(state, route, project);
+    case 'idea':
+      return [project, { text: 'Features', href: viewPath(route.projectId, 'features') }, { text: 'An idea', href: null }];
+    case 'loose':
+      return [project, { text: 'Features', href: viewPath(route.projectId, 'features') }, { text: 'Without a feature', href: null }];
     case 'project':
-      return [project, { text: route.view, href: null }];
+      return [project, { text: VIEW_LABEL[route.view] ?? route.view, href: null }];
   }
 }
 
-const PROJECT_PAGES: readonly string[] = ['task', 'repair', 'conversation', 'project'];
+const PROJECT_PAGES: readonly string[] = ['task', 'repair', 'conversation', 'project', 'idea', 'loose'];
 
 function isProjectPage(route: State['route']): route is ProjectPage {
   return PROJECT_PAGES.includes(route.name);
@@ -85,8 +117,8 @@ export function crumbsOf(state: State): Crumb[] {
   if (route.name === 'changes') {
     return changesCrumbs(state, route);
   }
-  if (route.name === 'feature-doc') {
-    return documentCrumbs(state, route);
+  if (route.name === 'feature') {
+    return featureCrumbs(state, route);
   }
   return isProjectPage(route) ? projectCrumbs(state, route) : [];
 }

@@ -36,7 +36,7 @@ function columnEl(projectId: string, column: BoardColumn, cards: ReadonlySet<str
 /** Six columns, one per place a task can be; on a narrow screen they wrap two to a row. `cards` names the tasks that have a card in the inbox. */
 export function boardNodes(snapshot: ProjectSnapshotData, cards: ReadonlySet<string>): Node[] {
   if (snapshot.tasks.length === 0) {
-    return [el('p', { class: 'board-none' }, 'No tasks yet.')];
+    return [el('p', { class: 'board-none' }, 'No parts yet.')];
   }
   return boardOf(snapshot).map((column) => columnEl(snapshot.id, column, cards));
 }

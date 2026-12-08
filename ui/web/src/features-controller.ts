@@ -1,15 +1,19 @@
 import type { DocName } from '../../src/api/feature-contract.js';
-import type { InterviewAnswerBody } from '../../src/api/interview-contract.js';
 import { rememberedOperator, rememberOperator } from './actions.js';
 import type { Failure, Reply } from './api.js';
 import { coalesced } from './coalesce.js';
-import { lost } from './controller.js';
+import { lost, navigate, refreshProject } from './controller.js';
+import { currentStepOf, DOC_OF_STEP, isReached } from './feature-steps.js';
+import { hasDetail, loadDetail, readDetailOnce, refreshDetail } from './features-detail.js';
 import * as featuresApi from './features-api.js';
 import type { FeatureTarget } from './features-api.js';
-import { documentKey, emptyOpen, features, isBehind, shownAfter, type FeatureNotice } from './features-store.js';
+import { documentKey, emptyDetail, emptyOpen, features, isBehind, shownAfter, type FeatureNotice } from './features-store.js';
 import { getProjectSettings } from './settings-api.js';
-import { shellProjectId, type Route } from './routes.js';
+import { featurePath, shellProjectId, type Route } from './routes.js';
 import { notify, state } from './store.js';
+
+export { answerInterview, createFromFile, interviewBusy, interviewStep, startInterview } from './features-interviews.js';
+export { addThread, decideFinding, rejectProposal, replyThread, resolveThread, takeProposal } from './features-threads.js';
 
 export const UNSUPPORTED = 'TINYSDD_CHANGE_UNSUPPORTED';
 const DIGEST_MISMATCH = 'CHANGE_DIGEST_MISMATCH';
@@ -43,6 +47,8 @@ async function loadList(): Promise<void> {
   } else if (!lost(reply.error)) {
     features.list.error = reply.error;
   }
+  syncPage(state.route);
+  readDetailOnce();
   changed();
 }
 
@@ -83,18 +89,21 @@ function onList(route: Route): boolean {
   return route.name === 'project' && route.view === 'features';
 }
 
-/** The Features view or a document: the only places that read the list. */
+/** The pages that read the list: the Features board and a feature. Nothing else asks for it, so a daemon without the loop sees no request. */
 function onFeatureViews(route: Route): boolean {
-  return onList(route) || route.name === 'feature-doc';
+  return onList(route) || route.name === 'feature';
 }
 
-/** The project's event stream named parts: the list and the open document are read again when the document loop changed. */
+/** The project's event stream named parts: the list, the open feature and the open document are read again when the document loop changed. */
 export function refreshFeatures(parts?: readonly string[]): void {
   if (parts !== undefined && !parts.includes('features')) {
     return;
   }
   if (features.list.projectId !== null && onFeatureViews(state.route)) {
     refreshList();
+  }
+  if (hasDetail()) {
+    refreshDetail();
   }
   if (features.open.key !== null) {
     refreshDocument();
@@ -105,31 +114,80 @@ function leaveDocument(): void {
   features.open = emptyOpen(null);
 }
 
-/** Brings the data of the Features view and the document view in line with a route. */
+/** The step a feature page shows: the one in the address, else the step the feature is at; null while that is not known. */
+export function shownStep(route: Extract<Route, { readonly name: 'feature' }>): ReturnType<typeof currentStepOf> {
+  if (route.step !== null) {
+    return route.step;
+  }
+  const summary = features.list.data?.features.find((item) => item.id === route.feature);
+  return summary === undefined ? null : currentStepOf(summary);
+}
+
+/**
+ * Keeps the open document and the address of a feature page in line with what the list says: a document step opens its document, and a step
+ * that the feature has not reached is not opened (the address becomes the current step).
+ */
+function syncPage(route: Route): void {
+  if (route.name !== 'feature') {
+    leaveDocument();
+    return;
+  }
+  const summary = features.list.data?.features.find((item) => item.id === route.feature);
+  if (summary === undefined) {
+    leaveUnlisted(route);
+    return;
+  }
+  const current = currentStepOf(summary);
+  if (route.step !== null && current !== null && !isReached(route.step, current)) {
+    navigate(featurePath(route.projectId, route.feature), true);
+    return;
+  }
+  openDocumentOf(route, route.step ?? current);
+}
+
+/** Not in the list: unknown yet, or a name that only tasks know, which has no document to open (its address goes to the page itself). */
+function leaveUnlisted(route: Extract<Route, { readonly name: 'feature' }>): void {
+  leaveDocument();
+  if (route.step !== null && features.list.data !== null && DOC_OF_STEP[route.step] !== undefined) {
+    navigate(featurePath(route.projectId, route.feature), true);
+  }
+}
+
+function openDocumentOf(route: Extract<Route, { readonly name: 'feature' }>, step: ReturnType<typeof currentStepOf>): void {
+  const doc = step === null ? undefined : DOC_OF_STEP[step];
+  if (doc === undefined) {
+    leaveDocument();
+    return;
+  }
+  if (features.open.key !== documentKey(route.projectId, route.feature, doc)) {
+    features.open = emptyOpen({ projectId: route.projectId, feature: route.feature, doc });
+    features.notice = null;
+    void loadDocument();
+  }
+}
+
+/** Brings the data of the Features board, the feature page and its document in line with a route. */
 export function syncFeatures(route: Route): void {
   const projectId = shellProjectId(route);
-    if (features.list.projectId !== projectId) {
+  if (features.list.projectId !== projectId) {
     features.list = { projectId, data: null, error: null };
     features.operator = null;
     features.notice = null;
   }
-  if (route.name === 'feature-doc') {
-    const key = documentKey(route.projectId, route.feature, route.doc);
-    if (features.open.key !== key) {
-      features.open = emptyOpen({ projectId: route.projectId, feature: route.feature, doc: route.doc });
-      features.notice = null;
-      void loadDocument();
+  if (route.name === 'feature') {
+    if (features.detail.projectId !== route.projectId || features.detail.feature !== route.feature) {
+      features.detail = emptyDetail({ projectId: route.projectId, feature: route.feature });
+      readDetailOnce();
     }
-  } else {
-    leaveDocument();
+  } else if (features.detail.feature !== null) {
+    features.detail = emptyDetail(null);
   }
+  syncPage(route);
   if (projectId !== null && onFeatureViews(route)) {
     if (features.operator === null) {
       void loadOperator(projectId);
     }
-    if (onList(route)) {
-      refreshList();
-    }
+    refreshList();
   }
 }
 
@@ -153,17 +211,18 @@ export function showLatest(): void {
 }
 
 async function reload(): Promise<void> {
-  await Promise.all([features.list.projectId === null ? undefined : loadList(), features.open.key === null ? undefined : loadDocument()]);
+  refreshProject();
+  await Promise.all([features.list.projectId === null ? undefined : loadList(), features.open.key === null ? undefined : loadDocument(), hasDetail() ? loadDetail() : undefined]);
 }
 
-interface Act {
+export interface Act {
   readonly success?: string;
   /** The operator did it themselves, so the document they now see is theirs: the version on screen follows. */
   readonly follow?: boolean;
 }
 
 /** One state-changing call: the button is busy meanwhile, a refusal is shown with the CLI's own code, and the data is read again after. */
-async function act(label: string, call: () => Promise<Reply<unknown>>, options: Act = {}): Promise<boolean> {
+export async function act(label: string, call: () => Promise<Reply<unknown>>, options: Act = {}): Promise<boolean> {
   features.busy.add(label);
   features.notice = null;
   changed();
@@ -196,7 +255,7 @@ function target(): FeatureTarget & { readonly doc: DocName } | null {
 }
 
 /** A call on the open document. */
-function onDocument(label: string, path: string, body: object, options: Act = {}): Promise<boolean> {
+export function onDocument(label: string, path: string, body: object, options: Act = {}): Promise<boolean> {
   const at = target();
   return at === null ? Promise.resolve(false) : act(label, () => featuresApi.postFeature(at, path, body), options);
 }
@@ -207,7 +266,7 @@ function onFeature(feature: string, label: string, request: { readonly path: str
   return projectId === null ? Promise.resolve(false) : act(label, () => featuresApi.postFeature({ projectId, feature, doc: null }, request.path, request.body), options);
 }
 
-function refuse(text: string): false {
+export function refuse(text: string): false {
   features.notice = { tone: 'bad', text, code: null };
   changed();
   return false;
@@ -216,39 +275,6 @@ function refuse(text: string): false {
 export function startDocument(instruction: string, options: { readonly reviewOnly?: boolean } = {}): Promise<boolean> {
   const text = instruction.trim();
   return onDocument(options.reviewOnly === true ? 'review-only' : 'start', 'start', { ...(text === '' ? {} : { instruction: text }), ...(options.reviewOnly === true ? { reviewOnly: true } : {}) });
-}
-
-/** The key of every busy label of one interview: its buttons lock together while a call of it is out. */
-export function interviewBusy(interviewId: string): string {
-  return `iv:${interviewId}`;
-}
-
-/** The interview of a sentence: refused before anything is stored when the writer cannot run. True when it started. */
-export async function startInterview(sentence: string): Promise<boolean> {
-  const { projectId } = features.list;
-  if (projectId === null || sentence.trim() === '') {
-    return refuse('Write the idea in a sentence first.');
-  }
-  return act('interview-start', () => featuresApi.startInterview(projectId, sentence.trim()));
-}
-
-export function answerInterview(interviewId: string, label: string, body: InterviewAnswerBody): Promise<boolean> {
-  const { projectId } = features.list;
-  return projectId === null ? Promise.resolve(false) : act(`${interviewBusy(interviewId)}:${label}`, () => featuresApi.answerInterview(projectId, interviewId, body));
-}
-
-export function interviewStep(interviewId: string, step: 'enough' | 'retry' | 'discard'): Promise<boolean> {
-  const { projectId } = features.list;
-  return projectId === null ? Promise.resolve(false) : act(`${interviewBusy(interviewId)}:${step}`, () => featuresApi.interviewStep(projectId, interviewId, step));
-}
-
-/** "I have a brief already": a feature from a file of the project. True when it was made. */
-export async function createFromFile(title: string, file: string): Promise<boolean> {
-  const { projectId } = features.list;
-  if (projectId === null || title.trim() === '' || file.trim() === '') {
-    return refuse('Give the brief a title and name the file of the project that holds it.');
-  }
-  return act('from-file', () => featuresApi.createFromFile(projectId, title.trim(), file.trim()), { success: 'The feature is made and the file is its brief. Read it, then send it to review or approve it.' });
 }
 
 export function anotherRound(note: string): Promise<boolean> {
@@ -302,35 +328,6 @@ export function skipDesign(feature: string, reason: string, typedName: string): 
 
 export function registerTasks(feature: string): Promise<boolean> {
   return onFeature(feature, `register:${feature}`, { path: 'register', body: {} }, { success: 'The tasks are registered. Approve each one in the Tasks view when you are ready.' });
-}
-
-export function decideFinding(findingId: string, decision: 'send' | 'leave'): Promise<boolean> {
-  return onDocument(`finding:${findingId}`, `findings/${encodeURIComponent(findingId)}`, { decision });
-}
-
-/** A comment on a quote of a file of the open document; the writer answers in the background. */
-export function addThread(file: string, quote: string, text: string): Promise<boolean> {
-  return onDocument('comment', 'threads', { file, quote, text });
-}
-
-function threadPath(threadId: string, rest: string): string {
-  return `threads/${encodeURIComponent(threadId)}/${rest}`;
-}
-
-export function replyThread(threadId: string, text: string): Promise<boolean> {
-  return onDocument(`reply:${threadId}`, threadPath(threadId, 'replies'), { text });
-}
-
-export function resolveThread(threadId: string): Promise<boolean> {
-  return onDocument(`resolve:${threadId}`, threadPath(threadId, 'resolve'), {});
-}
-
-export function takeProposal(threadId: string, proposalId: string): Promise<boolean> {
-  return onDocument(`take:${threadId}`, threadPath(threadId, `proposals/${encodeURIComponent(proposalId)}/take`), {}, { success: 'The change is in the document.', follow: true });
-}
-
-export function rejectProposal(threadId: string, proposalId: string): Promise<boolean> {
-  return onDocument(`reject:${threadId}`, threadPath(threadId, `proposals/${encodeURIComponent(proposalId)}/reject`), {});
 }
 
 /** The views redraw: a toggle or a disclosure changed. */

@@ -1,4 +1,4 @@
-import type { DocName, DocumentView, FeatureCreated, FeaturesData } from '../../src/api/feature-contract.js';
+import type { DocName, DocumentView, FeatureCreated, FeatureDetail, FeaturesData } from '../../src/api/feature-contract.js';
 import type { InterviewAnswerBody, InterviewView } from '../../src/api/interview-contract.js';
 import { call, GET, hasKeys, isRecord, narrow, post, projectUrl, type Reply } from './api.js';
 
@@ -8,6 +8,10 @@ function isFeatures(value: unknown): value is FeaturesData {
 
 function isDocument(value: unknown): value is DocumentView {
   return hasKeys(value, ['feature', 'doc', 'state', 'files', 'actions', 'threads', 'below', 'settings', 'registration']) && Array.isArray(value['files']) && Array.isArray(value['threads']) && Array.isArray(value['below']);
+}
+
+function isDetail(value: unknown): value is FeatureDetail {
+  return hasKeys(value, ['summary', 'documents', 'registration', 'decisions']) && hasKeys(value['summary'], ['id', 'waits']);
 }
 
 function isCreated(value: unknown): value is FeatureCreated {
@@ -35,6 +39,10 @@ function docUrl(projectId: string, feature: string, doc: DocName): string {
 
 export async function getFeatures(projectId: string): Promise<Reply<FeaturesData>> {
   return narrow(await call(featuresUrl(projectId), GET), isFeatures, 'the features');
+}
+
+export async function getFeatureDetail(projectId: string, feature: string): Promise<Reply<FeatureDetail>> {
+  return narrow(await call(featureUrl(projectId, feature), GET), isDetail, 'the feature');
 }
 
 export async function getDocument(projectId: string, feature: string, doc: DocName): Promise<Reply<DocumentView>> {

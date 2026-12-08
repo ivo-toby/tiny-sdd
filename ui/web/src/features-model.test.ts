@@ -72,7 +72,7 @@ describe('badges, counts and facts', () => {
 
   it('counts the features that wait, from the list and from the snapshot', () => {
     assert.equal(turnCount([feature(), feature({ waits: { who: 'writer', step: 'writing', doc: 'brief', text: '' } }), feature({ valid: false })]), 1);
-    const loop: FeatureSnapshotData = { support: null, readAt: null, waiting: [{ feature: 'a', title: null, doc: 'brief', kind: 'approve', text: '' }, { feature: 'a', title: null, doc: 'brief', kind: 'proposal', text: '' }, { feature: 'b', title: null, doc: null, kind: 'register', text: '' }] };
+    const loop: FeatureSnapshotData = { support: null, readAt: null, waiting: [{ feature: 'a', title: null, doc: 'brief', kind: 'approve', text: '' }, { feature: 'a', title: null, doc: 'brief', kind: 'proposal', text: '' }, { feature: 'b', title: null, doc: null, kind: 'register', text: '' }], features: [], interviews: [] };
     assert.equal(waitingFeatures(loop), 2);
     assert.deepEqual(featuresNavCount(loop), { text: '2 yours', tone: 'turn' });
     assert.equal(featuresNavCount({ ...loop, waiting: [] }), null);

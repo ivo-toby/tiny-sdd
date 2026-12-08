@@ -78,7 +78,7 @@ export function createProjectView(actions: ProjectViewActions): ProjectView {
   const changes = new Region(el('div', { class: 'changes' }));
   const usage = new Region(el('div', { class: 'usage' }));
   const conversations = createConversationsSection();
-  const tasksView = viewShell('Tasks', tasks.root);
+  const tasksView = viewShell('Work log', tasks.root);
   const runsView = viewShell('Runs', runs.root);
   const conversationsView = viewShell('Conversations', conversations.root);
   const changesView = viewShell('Changes', changes.root);

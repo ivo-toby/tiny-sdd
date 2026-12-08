@@ -270,15 +270,26 @@ by keyboard and fits a phone.
   (`tiny-sdd / project / view`), the connection state, the theme toggle and Log
   out; a navigation on the left (above the view on a narrow screen) with counts;
   and a status line at the bottom (project, feature, review loop settings,
-  auto-accept, tokens, when the state was last read). Each entry is a view with
-  its own address:
-  - **Inbox** (`/p/ID`, also `/p/ID/inbox`), the start, written for the person
-    who decides, not for the CLI. At the top a **board** of six columns: waits
-    for your go, worker builds, reviewer checks, waits for your OK, done, later.
-    Every task is in exactly one column (the mapping is below); a chip links to
-    its card (or to the task when it has none), an empty column says "nothing
-    right now", and a task in "later" says what it waits for. Under the board
-    one **card** per thing that needs you, most urgent first. A part's card is headed "Part N of M: <title>" (the brief's title without "Task brief:" and without the task id, which sits beside it as a small label). It has:
+  auto-accept, tokens, when the state was last read). The navigation has
+  **Inbox** and **Features** on top (while a feature page is open, its title is
+  an indented entry under Features), then a group **Project NAME** with **Work
+  log**, **Runs** and **Usage**, then **Settings**. Conversations and Changes are
+  no entries any more: a conversation belongs to the step of a feature (or to
+  "Without a feature") and the changes are one button on a feature. The project
+  opens on Features. Words for the person who decides are on the page; the
+  TinySDD names (change, brief, design, slices, task) stay in files, the CLI,
+  routes and the technical details. Each entry is a view with its own address:
+  - **Features** (`/p/ID`, also `/p/ID/features`): see [The Features board and
+    the feature page](#the-features-board-and-the-feature-page).
+  - **Inbox** (`/p/ID/inbox`), written for the person who decides, not for the
+    CLI. A cross-section **grouped per feature**: each group has the feature's
+    title, a PRODUCT or BUILD badge and a link to the feature page, and holds
+    the cards that wait for you there: a part to say go or OK to, a text to read
+    (document), an interview question. An interview that asks a question is a
+    group of its own; the parts that belong to no feature are the group "Without
+    a feature". Product groups come before build groups (the earlier the step,
+    the earlier the group). A blocked part stays in its group with what it waits
+    for. A part's card is headed "Part N of M: <title>" (the brief's title without "Task brief:" and without the task id, which sits beside it as a small label). It has:
     - the **four steps** of the part (you say go, the worker builds it, the
       reviewer checks it, you accept the result), the current one marked and the
       finished ones done. They follow the project's settings: without the review
@@ -307,12 +318,14 @@ by keyboard and fits a phone.
       `tinysdd` command with a Copy button) in **one disclosure** that remembers
       whether it is open across redraws.
 
-    Documents of a feature that wait for you, a feature that is ready to accept
-    and tasks blocked by an unaccepted dependency stay in the Inbox in the same
-    words. Below, one row per running launch links to its run. The count beside
-    **Inbox** (amber) is the number of items that wait for you.
+    A feature that is ready to accept and tasks blocked by an unaccepted
+    dependency stay in the Inbox in the same words. Below the groups, one row per
+    running launch links to its run. The count beside **Inbox** (amber) is the
+    number of items that wait for you. The count beside **Features** is how many
+    features and ideas the project has (never amber: amber is only for what waits
+    for you).
 
-    **Columns.** `pending_approval`, `stale_approval` -> waits for your go.
+    **Columns** (the board of the parts of a feature, step 5 of its page). `pending_approval`, `stale_approval` -> waits for your go.
     `ready` -> worker builds (a working launch), or waits for your go to start it
     (approved, no worker running, also after a failed or stopped run and after a
     send-back). A finished completed run -> reviewer checks while the review loop
@@ -331,14 +344,15 @@ by keyboard and fits a phone.
     labels. A brief without it shows the first paragraph of "Outcome and
     boundaries", marked as such, with "Read the full brief"; "Done when" is then
     left out, never invented.
-  - **Tasks** (`/p/ID/tasks`): the task table with status, worker and model,
+  - **Work log** (`/p/ID/tasks`): the table of all parts (the former Tasks view) with status, worker and model,
     what each task waits for and how long a running worker has been going. The
     count is accepted over total.
   - **Runs** (`/p/ID/runs`): every launch, newest first, with its run, task,
     worker, status, start and duration; a run links to its events.
-  - **Conversations** (`/p/ID/conversations`): the list and **New conversation**.
-  - **Changes** (`/p/ID/changes`): entries to the diff views, one per feature and
-    one per task whose run is applied or accepted.
+  - **Conversations** (`/p/ID/conversations`) and **Changes** (`/p/ID/changes`)
+    still open as before but are no longer in the navigation: the first lists
+    every conversation, the second has the entries to the diff views, one per
+    feature and one per task whose run is applied or accepted.
   - **Usage** (`/p/ID/usage`): per feature, what the strong model and the
     workers used; a number TinySDD did not get from every source shows as
     unknown, not as zero. The count in the navigation is the total, with a `+`
@@ -369,7 +383,8 @@ by keyboard and fits a phone.
     of environment variables are never on the page.
 
   A task, a run, a conversation and a diff open inside the same shell and keep
-  the navigation entry they belong to (Tasks, Runs, Conversations, Changes).
+  the navigation entry they belong to (Work log, Runs, and Features for a
+  conversation, a feature's changes and the page of what has no feature).
 - **Task panel** (`/p/ID/t/TASK`). A dialog that slides in from the right over
   the tasks view (full screen on a phone; no slide under reduced motion). Focus
   moves in and stays in; Escape, **Close** and a click on the backdrop close it
@@ -527,8 +542,11 @@ run's events or run the shown command in a terminal.
 
 ## Conversations with the controlling agent
 
-From the **Conversations** view of a project, **New conversation** opens a chat with a controlling
-agent: [Pi](https://github.com/earendil-works/pi) in RPC mode, one process per
+**Conversations in this step** (a button on every feature page, with the number of them) and **Conversations without a feature** (on the page
+"Without a feature") list the conversations of that step, and **New conversation** opens a chat with a controlling agent. The conversation is
+stored with the feature and the step it was started from (an optional link in the daemon's own index; a conversation from before has none and
+belongs to "Without a feature"), and its Back link returns to that step. The agent itself is
+the same everywhere: [Pi](https://github.com/earendil-works/pi) in RPC mode, one process per
 open conversation, started in the project folder with the `tinysdd` skill and
 nothing else (`--no-extensions --no-mcp --no-prompt-templates --no-skills
 --skill <skill> --no-approve`, tools `read,bash,edit,write,grep,find,ls`). You
@@ -619,7 +637,8 @@ limit, how long an orderly shutdown takes with a tool running, and whether
 
 Every run, task and feature has a **Changes** page. Entry points: "Changes"
 next to "Events" in the run view, "Changes of the whole task" in the task
-panel, and the **Changes** view of the project. The pages are
+panel, the button **Changes so far +N −M** on step 5 of a feature page (the
+feature diff, only that feature's tasks), and the **Changes** view of the project. The pages are
 `/p/:id/r/:run/changes`, `/p/:id/t/:task/changes` and `/p/:id/f/:feature/changes`;
 the scope (`#scope=run|task`) and the file (`#file=path`, `&task=` for a
 feature) are in the fragment, so a link to a file can be shared.
@@ -863,7 +882,7 @@ decide about findings below the threshold, approve the digest you saw, skip the 
 [adversarial review loop](#the-adversarial-review-loop): the same pump per project (`src/review/project-pump.ts`), the same Pi run with a
 transcript (`ReviewRun`), the same finding format (P0 to P4, the final `tinysddReview` json block), threshold logic, report writing and atomic
 store. What differs is the subject (a document, not a task run) and that there is a writer. The wire types are in
-`src/api/feature-contract.d.ts`; the page for it is described under [The Features and Document views](#the-features-and-document-views).
+`src/api/feature-contract.d.ts`; the page for it is described under [The Features board and the feature page](#the-features-board-and-the-feature-page).
 
 The loop needs a `tinysdd` that lists `new`, `list`, `status`, `approve`, `skip` and `register` under `tinysdd change --help` (#256). The
 daemon runs `change --help` once and keeps the answer (a CLI that was found too old is asked again after 30 seconds, so an upgrade needs no
@@ -886,7 +905,7 @@ never reads `.tinysdd` itself: every stage change, approval, skip and registrati
 `documentReviewer` is saved and applied live like `reviewer` (`PUT /api/settings`, `PUT /api/projects/:id/settings`, the group **Reviewer for
 specs and plans** of the settings view); a saved value applies to the next run. A project can override `documentReviewer.provider`, `.model` and
 `.thinking`. **The same model for both is refused** (`FEATURE_SAME_MODEL`): `provider/model` of the controller and of `documentReviewer` must differ,
-whatever the thinking level, and the refusal is shown in `settings.problem` of the list and the document view before anything starts.
+whatever the thinking level, and the refusal is shown in `settings.problem` of the list and the feature page before anything starts.
 
 ### Decisions
 
@@ -959,8 +978,10 @@ change `404 FEATURE_NOT_FOUND`. Types named here are in `src/api/feature-contrac
 | `POST .../threads/:thread/resolve` | `{}` | `ThreadView` | Ends the thread. |
 | `GET .../documents/:doc/rounds/:n/stream` | | Server-sent events | The live writer or reviewer of round `n`: `conversation` frames, `resync`, `closed` (like the review loop's round stream). |
 
-`GET /api/projects/:id` also carries `documentLoop` (`FeatureSnapshotData`: `support`, what `waiting` for you, from the daemon's store and its last
-read of `change list`, no CLI call), and the project's event stream names `features` among the changed parts whenever a loop, a thread or a round
+`GET /api/projects/:id` also carries `documentLoop` (`FeatureSnapshotData`: `support`, what `waiting` for you, a small `features` index (id, title,
+stage, accepted, `waits`) and the `interviews` in progress, all from the daemon's store and its last read of `change list`, no CLI call; the Inbox,
+the navigation counts and the breadcrumb use it, so only the Features board and a feature page ask for the feature list). `GET .../features/:id`
+(`FeatureDetail`) also carries `decisions` (who approved or skipped each document, and when) and the `interview` that made the feature, and the project's event stream names `features` among the changed parts whenever a loop, a thread or a round
 changed.
 
 ### API errors
@@ -985,28 +1006,46 @@ changed.
 | `REVIEW_RUN_FAILED`, `REVIEW_OUTPUT_INVALID`, `ROUND_LIMIT`, `OPERATOR_STOPPED` | | Shown as `reason` or `failure`: the process failed, timed out or was started twice without an answer; the reviewer's block was unusable; the round limit; you stopped it. |
 | `FEATURE_IO` | 500 | A file of the store or of the change could not be read or written. |
 
-### The Features and Document views
+### The Features board and the feature page
 
-**Features** (`/p/:id/features`, in the navigation above Tasks) has a card per feature: title, `changes/<id>`, the stage strip
-`idea > brief > design > slices > build > accepted`, and a facts line (writer, reviewer, rounds, findings, open questions). The next-step
-buttons come from `waits` of the server, never from the page's own rules. Amber means you are the one waited for (the navigation count and the
-Inbox say the same); a feature a model works on is marked live, an invalid change shows its error. The card starts with **New idea** (one
-sentence and "Start interview", or "I have a brief already...") and lists the interviews in progress below it, see [The interview](#the-interview).
-The status sentence of a card is a line of its own in the normal text face. With an older CLI the whole view is one notice that carries the server's `TINYSDD_CHANGE_UNSUPPORTED` message.
+The page is organised around features. A feature is a `changes/<id>` of TinySDD; its six steps are 1 The idea, 2 What it does (the brief),
+3 How it is built (the design), 4 The parts (the slices), 5 Building and 6 Done. Steps 1 to 4 are the **PRODUCT** phase (cyan), 5 and 6 the
+**BUILD** phase (green). Amber is only for what waits for you.
 
-**Document** (`/p/:id/features/:feature/:doc`) shows the files of one document, Markdown rendered and JSON in monospace (the slices have
-several files: a list, one open at a time), with path, version, short digest, state and the stage strip. The side column has the comment
-threads (a proposal shows old and new text with "Take it", "Not like this..." which opens a reply, and "Reject"), the findings below your
-threshold ("Send to the writer", "Leave it") and the review rounds (the report path with a copy button, and a live follow of a running writer
-or reviewer). Buttons: approve and "Ask for another review round" on one row (the optional note hangs below the row), stop, skip design,
-register tasks. The top bar shows the breadcrumb project / features / feature / document. A brief that an interview made carries the disclosure
-"How this brief came about: an interview" (the idea, each question with its answer, what was left to the writer, how it ended).
+**Features** (`/p/:id`, also `/p/:id/features`) is the board: a PRODUCT block with the lanes 1 to 4 and a BUILD block with the lanes 5 and 6. A
+feature is a card in the lane of its step, with its title, a status line and, when you are the one waited for, an amber sentence ("waits for you to
+read it", "2 parts wait for your go"). A feature being built shows "N of M parts built" with a bar. An interview that has no feature yet is a card
+in lane 1; "Without a feature" (the parts, conversations and changes that belong to no feature) is a card in the building lane. A feature that only
+its tasks know (parts made before the product phase, or without it) gets a card too and has no texts. Above the board is **What do you want next?**:
+one sentence and "Start a feature", or "I have it written down already..." (see [The interview](#the-interview)). The lane of a card comes from the
+CLI's own stage (`change list`); the buttons and sentences come from `waits` of the server, never from the page's own rules. With an older CLI the
+board shows one notice that carries the server's `TINYSDD_CHANGE_UNSUPPORTED` message.
+
+**One feature** (`/p/:id/features/:feature`, optionally `/p/:id/features/:feature/:step` with `idea`, `brief`, `design`, `slices`, `build` or
+`accepted`) has a heading, a PRODUCT or BUILD badge and a status sentence of its own, then the **step bar**: the navigation of the page, with no tabs.
+A step the feature has reached is a link, the others are plain and cannot be opened (the address of one becomes the current step); the page opens on
+the current step. A feature without written texts (a legacy one) has only the building and done steps. What each step shows:
+
+1. **The idea**: the sentence, the questions and the answers of the interview that made the feature (or a sentence that there was none).
+2. to 4. **The document** of the step (Markdown rendered, JSON in monospace; the slices have several files, one open at a time): the **decision
+   block** on top (where it stands, as ticks: written, checked by a second model, what is still open; what happens when you approve; the buttons
+   "Approve: ..." and "Have it checked once more" on one row, stop, skip the design, "Create the parts"), a **still open** block with an answer
+   field for each open question, the text with its remarks beside it (comments, proposals shown as old and new text with "Use this text", the small
+   remarks of the check with "Have it fixed" and "Leave it"), and the review rounds, the file, version and digest and the models behind one
+   disclosure "History and technical details".
+5. **Building**: the board of this feature's parts and their cards (what waits for your go or OK), the button **Changes so far +N −M** to the diff
+   view limited to the feature (the feature diff; the numbers come from it, nothing is invented), and the conversations button.
+6. **Done**: the delivered parts, what it cost, and the final changes.
+
+Every step has the button "Conversations in this step" (see [Conversations with the controlling agent](#conversations-with-the-controlling-agent)).
+The old address `/p/:id/features/:feature/:doc` is the page of the feature on that step. The top bar shows the breadcrumb project / Features /
+feature / step.
 
 - **Approval binds what you saw.** Approve sends the digest of the version on screen and the operator name from the review settings (the
   review snapshot has only `operatorSet`; the name is read from the settings, then the remembered or a typed one). If the document changed
   since the page loaded it, Approve is off, a banner offers the new version, and a refused approval (`CHANGE_DIGEST_MISMATCH`) reloads, shows the
-  new version and says so; approving the new one is a second, deliberate click. Approval is offered only inside the document view, never on a
-  card, because the digest is the thing you must have read.
+  new version and says so; approving the new one is a second, deliberate click. Approval is offered only on the step of the document, never on a
+  card, because the digest is the thing you must have read. The Inbox card of a document leads to that step.
 - **Comment on a selection.** The daemon takes a quote only if it occurs exactly once in the file, so the page never sends what you saw
   (rendered text differs from its source). Markdown is cut into blocks and each block is rendered on its own; on a selection the rendered text
   of the first and last block is aligned to the source (`web/src/quote-map.ts`: a greedy subsequence match), widened to take markup it opens
@@ -1022,7 +1061,7 @@ register tasks. The top bar shows the breadcrumb project / features / feature / 
 
 ### The interview
 
-"New idea" turns one sentence into a brief. The controller model runs read-only in a headless Pi process (tools `read,grep,find,ls`, 10 minutes a
+"What do you want next?" turns one sentence into a brief. The controller model runs read-only in a headless Pi process (tools `read,grep,find,ls`, 10 minutes a
 turn) and each turn gets the whole interview so far in one message, so no turn depends on an earlier session. The model ends its turn with a final
 json block: `{ "tinysddInterview": 1, "status": "question", "question", "options" (2 to 4, distinct), "estimate"? }`, or `{ "tinysddInterview": 1,
 "status": "done", "title", "id"?, "summary"?, "open"? }`. A reply that does not parse (no block, another version, one option, an unknown key) is shown
@@ -1037,14 +1076,14 @@ answered questions the interview ends by itself, with no model call, and the car
 When it ends, the daemon creates the change with `change new` (the id the model proposed, or the slug of the title; made unique with `-2`, `-3`, ...;
 the id is stored before the call so a restart finds it), then starts the brief stage with the whole interview as the writer's instruction (the idea,
 `Q1:`/`A1:` lines, the decisions left to the writer, how it ended) and an order to put unsettled points under "Open questions". The brief then waits
-for you like any other. "I have a brief already..." takes a title and a file of the project (the file suggestions of the review notes field), creates the
+for you like any other. "I have it written down already..." takes a title and a file of the project (the file suggestions of the review notes field), creates the
 change and writes the file as `changes/<id>/proposal.md` (never replacing one); the brief is a draft you can send to review ("Send the brief to
 review as it is"), rework or approve.
 
 **Stored** by the daemon only, in `features/<project id>/interviews/<interview id>.json` (atomic; a file that cannot be read is reported and left
 in place) and the turn sessions in `features/<project id>/sessions/`. An interview in progress survives a reload and a restart; a turn without an answer
-is asked again at most twice, then the interview waits with *Try again*. A finished interview (`created`) stays in the data directory and is shown on the
-brief as a disclosure; *Discard* removes one that has no feature.
+is asked again at most twice, then the interview waits with *Try again*. A finished interview (`created`) stays in the data directory and is shown as step 1 of its feature; *Discard* removes one that has no feature. An
+unfinished interview is a card in lane 1 of the board and the page `/p/:id/ideas/:interview`, where the question is answered.
 
 | Route (all `POST`, session, Host and Origin checks) | Body | Answer |
 | --- | --- | --- |
@@ -1056,7 +1095,7 @@ brief as a disclosure; *Discard* removes one that has no feature.
 `FeaturesData.interviews` lists the unfinished ones and `DocumentView.interview` the one that made a feature (types in `src/api/interview-contract.d.ts`).
 New codes: `INTERVIEW_NOT_FOUND` (404) and `INTERVIEW_NOT_POSSIBLE` (409: a question that is not the open one, an answer outside the suggested ones,
 an empty answer, a file that is not a brief of the project, an interview that is not in the state the action needs). The refusals of the loop
-(`CONTROLLER_NOT_CONFIGURED`, `DOCUMENT_REVIEWER_NOT_CONFIGURED`, `FEATURE_SAME_MODEL`, `TINYSDD_CHANGE_UNSUPPORTED`) are shown on the New idea card
+(`CONTROLLER_NOT_CONFIGURED`, `DOCUMENT_REVIEWER_NOT_CONFIGURED`, `FEATURE_SAME_MODEL`, `TINYSDD_CHANGE_UNSUPPORTED`) are shown above the "What do you want next?" form
 before anything is typed (`settings.problem`) and again by the routes.
 
 ### Not verified
@@ -1306,7 +1345,7 @@ the change at once.
 | `POST /api/projects/:id/tasks/:taskId/review-loop/stop` `{}` | yes | Stops the task's running loop and its reviewer; `REVIEW_NOT_FOUND` when none runs. |
 | `POST /api/projects/:id/tasks/:taskId/review-loop/start` `{ "runId" }` | yes | **Review this run**: one review by hand of a finished run; records nothing in TinySDD. |
 | `GET /api/projects/:id/tasks/:taskId/review-loop/rounds/:n/stream` | yes | Server-sent events of a running round's reviewer: `conversation` frames, `resync`, and `closed` when the round is not running or has ended. |
-| `GET /api/projects/:id/conversations`, `POST` (`{ "title"? }`) | yes | The project's conversations; start one. `POST` refuses with `CONTROLLER_NOT_CONFIGURED` or `CONTROLLER_SKILL_MISSING` before anything is created. |
+| `GET /api/projects/:id/conversations`, `POST` (`{ "title"?, "feature"?, "step"? }`) | yes | The project's conversations (each with `feature` and `step`, null for one without a link); start one, optionally linked to a feature and one of its steps (`idea`, `brief`, `design`, `slices`, `build`, `accepted`; the two go together, else `INVALID_BODY`). `POST` refuses with `CONTROLLER_NOT_CONFIGURED` or `CONTROLLER_SKILL_MISSING` before anything is created. |
 | `GET /api/projects/:id/conversations/:cid`, `DELETE` | yes | The conversation with its items, `working` and the stream position `seq`; delete it (stops the process, removes the index entry and the session file). |
 | `POST /api/projects/:id/conversations/:cid/messages` `{ "text" }`, `POST .../abort` | yes | Send a message (a prompt, or a steer while a turn runs; at most 16,000 characters); stop the turn. |
 | `GET /api/projects/:id/runs/:run/diff?scope=run\|task`, `.../runs/:run/lines?path&from&count`, `.../tasks/:task/diff?scope`, `.../features/:feature/diff` | yes | The diffs described under Changes; session, Host and Origin guarded. |

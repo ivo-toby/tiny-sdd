@@ -1,4 +1,4 @@
-import type { DocName, DocumentView, FeaturesData } from '../../src/api/feature-contract.js';
+import type { DocName, DocumentView, FeatureDetail, FeaturesData } from '../../src/api/feature-contract.js';
 import type { Failure } from './api.js';
 
 /** What the last action said, shown at the top of the Features view and of the document until it is dismissed. */
@@ -12,6 +12,14 @@ export interface FeaturesList {
   /** The project the list belongs to; null when none is open. */
   projectId: string | null;
   data: FeaturesData | null;
+  error: Failure | null;
+}
+
+/** The feature whose page is open: its status as the CLI reports it, with who approved what and the interview that made it. */
+export interface OpenFeature {
+  readonly projectId: string | null;
+  readonly feature: string | null;
+  data: FeatureDetail | null;
   error: Failure | null;
 }
 
@@ -31,6 +39,7 @@ export interface OpenDocument {
 
 export interface FeaturesStore {
   list: FeaturesList;
+  detail: OpenFeature;
   open: OpenDocument;
   notice: FeatureNotice | null;
   /** Actions that run now, by label, so a button is disabled while its call is out. */
@@ -53,8 +62,13 @@ export function documentKey(projectId: string, feature: string, doc: DocName): s
   return `${projectId}/${feature}/${doc}`;
 }
 
+export function emptyDetail(target: { readonly projectId: string; readonly feature: string } | null): OpenFeature {
+  return { projectId: target?.projectId ?? null, feature: target?.feature ?? null, data: null, error: null };
+}
+
 export const features: FeaturesStore = {
   list: { projectId: null, data: null, error: null },
+  detail: emptyDetail(null),
   open: emptyOpen(null),
   notice: null,
   busy: new Set(),

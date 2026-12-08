@@ -33,31 +33,30 @@ const PROJECT = view({
 
 describe('navCounts', () => {
   it('counts what waits, accepted over total, and live runs', () => {
-    const counts = navCounts(PROJECT, 2);
+    const counts = navCounts(PROJECT);
     assert.deepEqual(counts.inbox, { text: '1', tone: 'turn' });
     assert.deepEqual(counts.tasks, { text: '1/3', tone: 'quiet' });
     assert.deepEqual(counts.runs, { text: '1 live', tone: 'live' });
-    assert.deepEqual(counts.conversations, { text: '2', tone: 'quiet' });
     assert.equal(counts.usage, null);
   });
 
   it('leaves out what is empty or not loaded', () => {
-    const counts = navCounts(view(), null);
-    assert.deepEqual(Object.values(counts), [null, null, null, null, null, null, null]);
-    assert.equal(navCounts(null, 0).conversations?.text, '0');
+    const counts = navCounts(view());
+    assert.deepEqual(Object.values(counts), [null, null, null, null, null]);
   });
 
-  it('counts the features and documents that wait for the operator, in amber, and adds the documents to the inbox', () => {
+  it('counts the features quietly and adds the documents that wait for the operator to the inbox in amber', () => {
     const waiting = [{ feature: 'a', title: 'A', doc: 'brief' as const, kind: 'approve' as const, text: 'clean' }, { feature: 'a', title: 'A', doc: 'brief' as const, kind: 'proposal' as const, text: 'proposal' }, { feature: 'b', title: null, doc: null, kind: 'register' as const, text: 'register' }];
-    const counts = navCounts(view({ documentLoop: { support: null, waiting, readAt: null } }), null);
-    assert.deepEqual(counts.features, { text: '2 yours', tone: 'turn' });
+    const index = ['a', 'b'].map((id) => ({ id, title: null, valid: true, stage: 'brief', accepted: false, waits: { who: 'operator' as const, step: 'approve' as const, doc: 'brief' as const, text: '' } }));
+    const counts = navCounts(view({ documentLoop: { support: null, waiting, readAt: null, features: index, interviews: [] } }));
+    assert.deepEqual(counts.features, { text: '2', tone: 'quiet' });
     assert.deepEqual(counts.inbox, { text: '3', tone: 'turn' });
-    assert.equal(inboxLead(view({ documentLoop: { support: null, waiting: waiting.slice(0, 1), readAt: null } })), 'One document waits for you.');
+    assert.equal(inboxLead(view({ documentLoop: { support: null, waiting: waiting.slice(0, 1), readAt: null, features: [], interviews: [] } })), 'One text waits for you to read.');
   });
 
   it('shows the number of runs when none is live', () => {
     const idle = view({ launches: [launch('a', { state: 'finished' })] });
-    assert.deepEqual(navCounts(idle, null).runs, { text: '1', tone: 'quiet' });
+    assert.deepEqual(navCounts(idle).runs, { text: '1', tone: 'quiet' });
   });
 });
 
@@ -69,7 +68,7 @@ describe('the inbox lead', () => {
 
   it('counts a document that waits beside the parts', () => {
     const waiting = [{ feature: 'a', title: 'A', doc: 'brief' as const, kind: 'approve' as const, text: 'clean' }];
-    assert.equal(inboxLead(view({ tasks: [task('a', { status: 'accepted' })], documentLoop: { support: null, waiting, readAt: null } })), '1 of 1 part is done. One document waits for you.');
+    assert.equal(inboxLead(view({ tasks: [task('a', { status: 'accepted' })], documentLoop: { support: null, waiting, readAt: null, features: [], interviews: [] } })), '1 of 1 part is done. One text waits for you to read.');
   });
 
   it('uses the plural for several parts and leaves retired parts out of the count', () => {

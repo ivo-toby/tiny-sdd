@@ -1,11 +1,11 @@
-import type { ConversationFrame } from '../../src/api/conversation-contract.js';
+import type { ConversationFrame, ConversationStep } from '../../src/api/conversation-contract.js';
 import * as api from './api.js';
 import type { Failure } from './api.js';
 import * as conversationApi from './conversation-api.js';
 import { applyEvent } from './conversation-model.js';
 import { openConversationStream, type OpenStream } from './conversation-stream.js';
 import { conversations, emptyList, emptyOpen } from './conversation-store.js';
-import { conversationPath, shellProjectId, viewPath, type Route } from './routes.js';
+import { conversationHome, conversationPath, shellProjectId, type Route } from './routes.js';
 import { notify } from './store.js';
 
 const LIST_REFRESH_MS = 15_000;
@@ -198,11 +198,11 @@ export function leaveConversations(): void {
 }
 
 /** Starts a conversation of the open project and moves into it; a refusal is shown in the section. */
-export async function startConversation(projectId: string): Promise<void> {
+export async function startConversation(projectId: string, link?: { readonly feature: string; readonly step: ConversationStep }): Promise<void> {
   conversations.list.creating = true;
   conversations.list.error = null;
   notify();
-  const reply = await conversationApi.createConversation(projectId);
+  const reply = await conversationApi.createConversation(projectId, link);
   conversations.list.creating = false;
   if (reply.ok) {
     hooks?.navigate(conversationPath(projectId, reply.data.conversation.id));
@@ -266,9 +266,10 @@ export async function removeConversation(): Promise<void> {
   if (projectId === null || conversationId === null) {
     return;
   }
+  const home = conversationHome(projectId, open.data?.conversation);
   const reply = await conversationApi.deleteConversation(projectId, conversationId);
   if (reply.ok) {
-    hooks?.navigate(viewPath(projectId, 'conversations'));
+    hooks?.navigate(home);
   } else if (!lost(reply.error)) {
     open.actionError = reply.error;
     notify();

@@ -152,7 +152,9 @@ See the [quickstart](docs/quickstart.md),
 ## Operator page (tiny-sdd-ui)
 
 `ui/` holds a separate daemon, `tiny-sdd-ui`, that serves a web page for the
-projects you register. It shows what waits for you, which task is where, which
+projects you register. It is organised around features: a Features board
+(a product phase of four steps and a build phase of two), one page per feature
+with its step bar, and an Inbox grouped per feature. It shows what waits for you, which task is where, which
 worker and model is on it, and the events of a running worker. It reads project
 state through the `tinysdd` CLI. Next to each item that waits for you it shows
 the command and a button that runs that same command (approve, start or stop a

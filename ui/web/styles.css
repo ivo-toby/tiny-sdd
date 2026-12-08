@@ -37,6 +37,12 @@
   --bad-bg: #3d1a17;
   --selected: #1f2e38;
   --scrim: rgb(8 14 19 / 0.6);
+  --product: #6fc0d9;
+  --product-line: #2c4350;
+  --product-bg: rgb(111 192 217 / 0.05);
+  --build: #7fd0a2;
+  --build-line: #2d4a3b;
+  --build-bg: rgb(127 208 162 / 0.05);
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace;
   --topbar-h: 48px;
@@ -79,6 +85,12 @@
   --bad-bg: #f8e1de;
   --selected: #e3eef2;
   --scrim: rgb(8 14 19 / 0.45);
+  --product: #0e5f78;
+  --product-line: #a9c8d4;
+  --product-bg: rgb(14 95 120 / 0.05);
+  --build: #1f6b45;
+  --build-line: #a7cdb7;
+  --build-bg: rgb(31 107 69 / 0.06);
   color-scheme: light;
 }
 
@@ -4436,4 +4448,510 @@ a.button.primary {
   background: var(--status-bg);
   border: 1px solid var(--line);
   border-radius: 3px;
+}
+
+/* Features as the main page (#267): the board of features, one feature as a page with its step bar, the Inbox grouped per feature. */
+
+.nav-caption {
+  padding: 4px 12px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.nav-sub {
+  min-height: 34px;
+  padding-left: 28px;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--nav-hover);
+}
+
+.phase-badge {
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.phase-product,
+.cap-product {
+  color: var(--product);
+  border-color: var(--product-line);
+  background: var(--product-bg);
+}
+
+.phase-build,
+.cap-build {
+  color: var(--build);
+  border-color: var(--build-line);
+  background: var(--build-bg);
+}
+
+.cap-product,
+.cap-build {
+  border: 0;
+  background: transparent;
+}
+
+.feature-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.feature-status {
+  min-width: 0;
+}
+
+/* The board: PRODUCT and BUILD next to each other, each lane a column of small cards. */
+
+.board-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.block-product {
+  flex: 4 1 560px;
+  border-color: var(--product-line);
+  background: var(--product-bg);
+}
+
+.block-build {
+  flex: 2 1 280px;
+  border-color: var(--build-line);
+  background: var(--build-bg);
+}
+
+.block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.block-name {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.block-note {
+  font-size: 13px;
+}
+
+.lanes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lane {
+  display: flex;
+  flex: 1 1 110px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  background: var(--status-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.lane-cap {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+}
+
+.lane-empty {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.lane-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fc {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  transition: border-color 0.15s;
+}
+
+.fc:hover {
+  border-color: var(--accent);
+}
+
+.fc-title {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fc-turn {
+  background: var(--turn-card);
+  border-color: var(--turn-line);
+}
+
+.fc-marker {
+  color: var(--turn);
+}
+
+.fc-live {
+  color: var(--accent);
+}
+
+.fc-bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  appearance: none;
+  background: var(--line);
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.fc-bar::-webkit-progress-bar {
+  background: var(--line);
+}
+
+.fc-bar::-webkit-progress-value {
+  background: var(--build);
+}
+
+.fc-bar::-moz-progress-bar {
+  background: var(--build);
+}
+
+/* The step bar of a feature: the navigation of its page. A step it has reached is a link; the others are plain. */
+
+.step-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.step-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.step-group-product {
+  flex: 4 1 420px;
+}
+
+.step-group-build {
+  flex: 2 1 220px;
+}
+
+.step-group-cap {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.step-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.fstep {
+  display: flex;
+  flex: 1 1 120px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+  border-top: 3px solid var(--line);
+}
+
+.fstep-name {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fstep-done {
+  border-top-color: var(--ok);
+}
+
+.fstep-now,
+.fstep-live {
+  border-top-color: var(--accent);
+}
+
+.fstep-turn {
+  border-top-color: var(--turn);
+  background: linear-gradient(180deg, rgb(240 178 90 / 0.1), rgb(240 178 90 / 0));
+}
+
+.fstep-turn .fstep-name,
+.fstep-turn .fstep-line {
+  color: var(--turn);
+}
+
+a.fstep:hover {
+  background: var(--nav-hover);
+}
+
+.fstep-closed {
+  opacity: 0.75;
+}
+
+.fstep-shown {
+  border-radius: 0 0 6px 6px;
+  outline: 1px solid var(--line-strong);
+}
+
+.fstep-shown .fstep-name {
+  color: var(--ink);
+}
+
+.step-content,
+.step-actions,
+.step-conversations-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.step-actions,
+.step-conversations-slot {
+  align-items: flex-start;
+}
+
+.step-changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.parts-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.diff-plus {
+  color: var(--ok);
+}
+
+.diff-minus {
+  color: var(--bad);
+}
+
+.changes-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+}
+
+.view-feature,
+.view-idea,
+.view-loose {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.delivered-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+/* The document inside a feature: the decision on top. */
+
+.view-document {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.doc-heading {
+  font-size: 17px;
+}
+
+.doc-decision.you {
+  background: var(--turn-card);
+  border-color: var(--turn-line);
+}
+
+.doc-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.stands,
+.when-approved {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.when-approved {
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.9;
+}
+
+.stand-mark {
+  display: inline-block;
+  min-width: 1.4em;
+  font-weight: 700;
+}
+
+.stand-done .stand-mark,
+.doc-approved .stand-mark {
+  color: var(--ok);
+}
+
+.stand-warning .stand-mark {
+  color: var(--bad);
+}
+
+.stand-open .stand-mark {
+  color: var(--turn);
+}
+
+.doc-approved {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.doc-as {
+  align-self: center;
+}
+
+.doc-open {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px;
+  background: var(--panel);
+  border: 1px solid var(--turn-line);
+  border-radius: 6px;
+}
+
+.open-point {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.open-question {
+  font-weight: 600;
+}
+
+.doc-technical .doc-meta {
+  margin: 4px 0;
+  font-size: 12px;
+}
+
+/* The Inbox, grouped per feature. */
+
+.inbox-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inbox-group + .inbox-group {
+  margin-top: 12px;
+}
+
+.inbox-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.inbox-group-title {
+  font-size: 16px;
+}
+
+.inbox-group-link {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+@media (max-width: 899px) {
+  .step-group-product,
+  .step-group-build {
+    flex-basis: 100%;
+  }
+
+  .block-product,
+  .block-build {
+    flex-basis: 100%;
+  }
+
+  .fstep {
+    flex-basis: 45%;
+  }
+
+  .nav-sub {
+    padding-left: 10px;
+  }
+
+  .nav-caption {
+    flex-basis: 100%;
+  }
+
+  .fc {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fc {
+    transition: none;
+  }
 }

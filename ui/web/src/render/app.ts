@@ -7,7 +7,9 @@ import type { State } from '../store.js';
 import { noticeNodes } from './action-control.js';
 import { createAddView } from './add-view.js';
 import { createConversationView } from './conversation-view.js';
-import { createDocumentView } from './document-view.js';
+import { createFeaturePage } from './feature-page.js';
+import { createIdeaPage } from './idea-page.js';
+import { createLoosePage } from './loose-page.js';
 import { createChangesView } from './diff-view.js';
 import { loginView, type SignIn } from './login.js';
 import { createProjectsView } from './projects.js';
@@ -27,7 +29,7 @@ export interface App {
   update(state: State): void;
 }
 
-type ViewName = 'loading' | 'login' | 'projects' | 'add' | 'project' | 'run' | 'conversation' | 'changes' | 'document' | 'settings' | 'not-found';
+type ViewName = 'loading' | 'login' | 'projects' | 'add' | 'project' | 'run' | 'conversation' | 'changes' | 'feature' | 'idea' | 'loose' | 'settings' | 'not-found';
 
 function notFound(): HTMLElement {
   return el('section', { class: 'page-section' }, el('h1', {}, 'Not found'), el('p', { class: 'muted' }, 'This address is not a page of tiny-sdd-ui. ', el('a', { href: '/' }, 'Go to the project list'), '.'));
@@ -52,9 +54,6 @@ function viewNameOf(state: State): ViewName {
   if (name === 'task') {
     return 'project';
   }
-  if (name === 'feature-doc') {
-    return 'document';
-  }
   return name === 'repair' ? 'add' : name;
 }
 
@@ -71,10 +70,12 @@ function createParts(actions: AppActions): Parts {
   const run = createRunView({ reconnect: actions.reconnectRun });
   const conversation = createConversationView();
   const changes = createChangesView();
-  const documentPage = createDocumentView();
+  const featurePage = createFeaturePage();
+  const ideaPage = createIdeaPage();
+  const loosePage = createLoosePage();
   const settings = createSettingsView('global');
-  const views = { loading: el('p', { class: 'muted pad' }, 'Loading…'), login: loginView(actions.signIn), projects: projects.root, add: add.root, project: project.root, run: run.root, conversation: conversation.root, changes: changes.root, document: documentPage.root, settings: settings.root, 'not-found': notFound() };
-  return { views, updates: [projects, add, project, run, conversation, changes, documentPage, settings].map((view) => (state) => {
+  const views = { loading: el('p', { class: 'muted pad' }, 'Loading…'), login: loginView(actions.signIn), projects: projects.root, add: add.root, project: project.root, run: run.root, conversation: conversation.root, changes: changes.root, feature: featurePage.root, idea: ideaPage.root, loose: loosePage.root, settings: settings.root, 'not-found': notFound() };
+  return { views, updates: [projects, add, project, run, conversation, changes, featurePage, ideaPage, loosePage, settings].map((view) => (state) => {
       view.update(state);
     }) };
 }

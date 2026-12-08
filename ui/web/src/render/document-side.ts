@@ -47,7 +47,7 @@ function refusalText(proposal: ProposalView): string | null {
 
 function proposalEl(thread: ThreadView, proposal: ProposalView): HTMLElement {
   const refusal = refusalText(proposal);
-  const take = featureButton({ label: 'Take it', busy: `take:${thread.id}`, turn: true, refusal }, () => {
+  const take = featureButton({ label: 'Use this text', busy: `take:${thread.id}`, turn: true, refusal }, () => {
     void takeProposal(thread.id, proposal.id);
   });
   const another = featureButton({ label: 'Not like this…', key: `notlike:${thread.id}` }, () => {
@@ -64,7 +64,7 @@ function proposalEl(thread: ThreadView, proposal: ProposalView): HTMLElement {
     proposal.explanation === '' ? null : el('p', { class: 'thread-text' }, proposal.explanation),
     diffEl(proposal.old, proposal.new),
     el('div', { class: BUTTONS }, take, another, reject),
-    refusal === null ? null : el('p', { class: 'feature-refusal muted' }, `Take it is off: ${refusal}`),
+    refusal === null ? null : el('p', { class: 'feature-refusal muted' }, `Use this text is off: ${refusal}`),
   );
 }
 
@@ -161,7 +161,7 @@ function decisionNodes(finding: FeatureFinding): Node {
   if (finding.decision !== null) {
     return el('p', { class: 'muted' }, finding.decision === 'sent' ? 'Sent to the writer; it is in the next round.' : 'Left as it is.');
   }
-  const send = featureButton({ label: 'Send to the writer', busy: `finding:${finding.id}` }, () => void decideFinding(finding.id, 'send'));
+  const send = featureButton({ label: 'Have it fixed', busy: `finding:${finding.id}` }, () => void decideFinding(finding.id, 'send'));
   const leave = featureButton({ label: 'Leave it', busy: `finding:${finding.id}`, ghost: true }, () => void decideFinding(finding.id, 'leave'));
   return el('div', { class: BUTTONS }, send, leave);
 }
@@ -180,7 +180,7 @@ function belowEl(finding: FeatureFinding, reviewer: string): HTMLElement {
 /** Findings of the newest review that are below the threshold, each to send to the writer or to leave. */
 export function belowNode(view: DocumentView): Node[] {
   const reviewer = view.settings.reviewer === null ? 'reviewer' : view.settings.reviewer.model;
-  return view.below.length === 0 ? [] : [el('h2', { class: 'section-label mono' }, 'BELOW YOUR THRESHOLD'), ...view.below.map((finding) => belowEl(finding, reviewer))];
+  return view.below.length === 0 ? [] : [el('h2', { class: 'section-label mono' }, 'SMALL REMARKS FROM THE CHECK'), ...view.below.map((finding) => belowEl(finding, reviewer))];
 }
 
 const rounds = createLiveRegistry();

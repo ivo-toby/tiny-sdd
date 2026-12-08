@@ -3,7 +3,7 @@ import { removeConversation, sendMessage, stopTurn } from '../conversation-contr
 import { conversations, type ConversationStream, type OpenConversation } from '../conversation-store.js';
 import { el, mono } from '../dom.js';
 import { Region } from '../region.js';
-import { viewPath } from '../routes.js';
+import { conversationHome } from '../routes.js';
 import type { State } from '../store.js';
 import { itemNode, patchItem } from './conversation-rows.js';
 
@@ -30,7 +30,7 @@ function stateNodes(open: OpenConversation): Node[] {
 function problemNodes(open: OpenConversation, projectId: string): Node[] {
   const nodes: Node[] = [];
   if (open.loadError !== null) {
-    nodes.push(el('div', { class: 'panel' }, el('p', { class: 'file-error' }, `${open.loadError.message} `, mono(open.loadError.code, 'muted')), el('p', {}, el('a', { href: viewPath(projectId, 'conversations') }, 'Back to the conversations'))));
+    nodes.push(el('div', { class: 'panel' }, el('p', { class: 'file-error' }, `${open.loadError.message} `, mono(open.loadError.code, 'muted')), el('p', {}, el('a', { href: conversationHome(projectId, null) }, 'Back to the conversations'))));
   }
   const history = open.data?.historyError ?? null;
   if (history !== null) {
@@ -154,8 +154,9 @@ interface Head {
 }
 
 function updateHead(head: Head, open: OpenConversation, projectId: string): void {
-  head.back.setAttribute('href', viewPath(projectId, 'conversations'));
-  head.back.replaceChildren('← All conversations');
+  const link = open.data?.conversation;
+  head.back.setAttribute('href', conversationHome(projectId, link));
+  head.back.replaceChildren(link?.feature === null || link === undefined ? '← Without a feature' : '← Back to the feature');
   head.title.replaceChildren(open.data?.conversation.title ?? 'Conversation');
   head.states.set([open.working, open.stream], () => stateNodes(open));
   head.problems.set([open.loadError, open.data?.historyError], () => problemNodes(open, projectId));

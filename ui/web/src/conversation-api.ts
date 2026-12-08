@@ -1,4 +1,4 @@
-import type { ConversationAbortData, ConversationCreateData, ConversationData, ConversationDeleteData, ConversationFrame, ConversationListData, ConversationSendData } from '../../src/api/conversation-contract.js';
+import type { ConversationStep, ConversationAbortData, ConversationCreateData, ConversationData, ConversationDeleteData, ConversationFrame, ConversationListData, ConversationSendData } from '../../src/api/conversation-contract.js';
 import { call, GET, hasKeys, narrow, post, projectUrl, type Reply } from './api.js';
 
 function isList(value: unknown): value is ConversationListData {
@@ -6,7 +6,7 @@ function isList(value: unknown): value is ConversationListData {
 }
 
 function isSummary(value: unknown): boolean {
-  return hasKeys(value, ['id', 'title', 'createdAt', 'lastActivityAt', 'running', 'working']) && typeof value['id'] === 'string' && typeof value['title'] === 'string';
+  return hasKeys(value, ['id', 'title', 'createdAt', 'lastActivityAt', 'running', 'working', 'feature', 'step']) && typeof value['id'] === 'string' && typeof value['title'] === 'string';
 }
 
 function isCreated(value: unknown): value is ConversationCreateData {
@@ -55,8 +55,9 @@ export async function getConversations(projectId: string): Promise<Reply<Convers
   return narrow(await call(base(projectId), GET), isList, 'the conversations');
 }
 
-export async function createConversation(projectId: string): Promise<Reply<ConversationCreateData>> {
-  return narrow(await call(base(projectId), post(undefined)), isCreated, 'the new conversation');
+/** A new conversation; from a feature page it carries the feature and the step it is held in. */
+export async function createConversation(projectId: string, link?: { readonly feature: string; readonly step: ConversationStep }): Promise<Reply<ConversationCreateData>> {
+  return narrow(await call(base(projectId), post(link)), isCreated, 'the new conversation');
 }
 
 export async function getConversation(projectId: string, conversationId: string): Promise<Reply<ConversationData>> {

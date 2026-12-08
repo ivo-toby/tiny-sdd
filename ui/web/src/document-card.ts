@@ -1,5 +1,5 @@
 import type { DocName, FeatureInboxItem } from '../../src/api/feature-contract.js';
-import { docTitle } from './features-model.js';
+import type { InterviewView } from '../../src/api/interview-contract.js';
 import type { StepModel } from './stage-model.js';
 
 /** The words of a card for a document of the document loop that waits for the operator. */
@@ -14,11 +14,16 @@ export interface DocumentCardText {
   readonly steps: readonly StepModel[];
 }
 
-const STAGES: readonly { readonly doc: DocName | 'parts'; readonly who: string; readonly what: string }[] = [
-  { doc: 'brief', who: 'Brief', what: 'What it is for' },
-  { doc: 'design', who: 'Design', what: 'How it will work' },
-  { doc: 'slices', who: 'Slices', what: 'Cut into parts' },
-  { doc: 'parts', who: 'Parts', what: 'Built one by one' },
+const READ_BUTTON = 'Read it and decide';
+
+type Place = DocName | 'idea' | 'build';
+
+const STAGES: readonly { readonly place: Place; readonly who: string; readonly what: string }[] = [
+  { place: 'idea', who: 'You', what: 'The idea' },
+  { place: 'brief', who: 'You read', what: 'What it does' },
+  { place: 'design', who: 'You read', what: 'How it is built' },
+  { place: 'slices', who: 'You read', what: 'The parts' },
+  { place: 'build', who: 'Worker', what: 'Building' },
 ];
 
 function stateAt(index: number, at: number): StepModel['state'] {
@@ -28,10 +33,10 @@ function stateAt(index: number, at: number): StepModel['state'] {
   return index < at ? 'done' : 'todo';
 }
 
-function stagesAt(current: DocName | 'parts'): StepModel[] {
-  const at = STAGES.findIndex((stage) => stage.doc === current);
+function stagesAt(current: Place): StepModel[] {
+  const at = STAGES.findIndex((stage) => stage.place === current);
   return STAGES.map((stage, index) => ({
-    id: stage.doc,
+    id: stage.place,
     number: index + 1,
     who: stage.who,
     what: stage.what,
@@ -40,40 +45,56 @@ function stagesAt(current: DocName | 'parts'): StepModel[] {
   }));
 }
 
+/** The text a document is, in the words of the page. */
+const PHRASE: Readonly<Record<DocName, string>> = { brief: 'the text of what it does', design: 'the text of how it is built', slices: 'the list of parts' };
+
 const NEXT: Readonly<Record<DocName, string>> = {
-  brief: 'Once you approve it, the design is written and checked by a second model.',
-  design: 'Once you approve it, the slices are written and checked by a second model.',
-  slices: 'Once you approve them, the slices become parts that are built one by one, and you say go for each.',
+  brief: 'Once you approve it, how it is built is written and checked by a second model.',
+  design: 'Once you approve it, the parts are written and checked by a second model.',
+  slices: 'Once you approve them, they become parts that are built one by one, and you say go for each.',
 };
 
-function docOf(item: FeatureInboxItem): string {
-  return item.doc === null ? 'next document' : docTitle(item.doc).toLowerCase();
+function docOf(item: FeatureInboxItem): DocName {
+  return item.doc ?? 'brief';
 }
 
 interface Names {
   readonly name: string;
-  readonly doc: string;
+  readonly doc: DocName;
   readonly item: FeatureInboxItem;
 }
 
 type Words = Omit<DocumentCardText, 'steps'>;
 
 function approveFollows(item: FeatureInboxItem): string {
-  return item.doc === null ? 'Approving it moves the change on.' : NEXT[item.doc];
+  return item.doc === null ? 'Approving it moves the feature on.' : NEXT[item.doc];
 }
 
 const WORDS: Readonly<Record<FeatureInboxItem['kind'], (names: Names) => Words>> = {
-  start: ({ name }) => ({ heading: `${name}: the next document can be written`, what: 'A change has been started, but its next document does not exist yet.', button: 'Open the feature', follows: 'A writer model drafts it and a second model reviews it. It comes back here for your approval.' }),
-  approve: ({ name, doc, item }) => ({ heading: `${name}: the ${doc} is ready for your approval`, what: `A writer model wrote the ${doc} and a second model found nothing left to fix.`, button: `Read the ${doc} and decide`, follows: approveFollows(item) }),
-  limit: ({ name, doc }) => ({ heading: `${name}: the ${doc} did not come out clean in the rounds allowed`, what: `The writer and the reviewer kept finding things to fix in the ${doc}, and the round limit was reached.`, button: `Read the ${doc} and decide`, follows: 'You decide: approve it as it is, comment on a passage, or let the writer try again.' }),
-  failed: ({ name, doc }) => ({ heading: `${name}: a run on the ${doc} failed`, what: `The writing or the review of the ${doc} stopped with an error.`, button: `Open the ${doc}`, follows: 'The document shows what went wrong and lets you start the run again.' }),
-  stopped: ({ name, doc }) => ({ heading: `${name}: a run on the ${doc} was stopped`, what: `Someone stopped the writing or the review of the ${doc} before it finished.`, button: `Open the ${doc}`, follows: 'The document lets you start the run again.' }),
-  register: ({ name }) => ({ heading: `${name}: the slices are approved, the parts can be created`, what: 'Every document of the change is approved. The slices are ready to become parts of the project.', button: 'Open the feature', follows: 'Each slice becomes a part on the board, and you say go for each one.' }),
-  proposal: ({ name, doc }) => ({ heading: `${name}: a proposed change to the ${doc} waits for your decision`, what: `The writer suggested a replacement for a passage of the ${doc} that you commented on.`, button: `Read the ${doc} and decide`, follows: 'Take it or reject it. Nothing changes until you decide.' }),
+  start: ({ name }) => ({ heading: `${name}: the next text can be written`, what: 'The feature is started, but the next text does not exist yet.', button: 'Open the feature', follows: 'A writer model drafts it and a second model checks it. It comes back here for you to read.' }),
+  approve: ({ name, doc, item }) => ({ heading: `${name}: ${PHRASE[doc]} waits for you to read`, what: 'A writer model wrote it and a second model found nothing left to fix.', button: READ_BUTTON, follows: approveFollows(item) }),
+  limit: ({ name, doc }) => ({ heading: `${name}: ${PHRASE[doc]} did not come out clean`, what: 'The writer and the second model kept finding things to fix, and the rounds you allowed are used.', button: READ_BUTTON, follows: 'You decide: approve it as it is, comment on a passage, or have it checked again.' }),
+  failed: ({ name, doc }) => ({ heading: `${name}: a run on ${PHRASE[doc]} failed`, what: 'The writing or the check stopped with an error.', button: 'Open it', follows: 'The page shows what went wrong and lets you start the run again.' }),
+  stopped: ({ name, doc }) => ({ heading: `${name}: a run on ${PHRASE[doc]} was stopped`, what: 'Someone stopped the writing or the check before it finished.', button: 'Open it', follows: 'The page lets you start the run again.' }),
+  register: ({ name }) => ({ heading: `${name}: the parts are approved and can be created`, what: 'Everything is approved. The list of parts is ready to become parts of the project.', button: 'Open the feature', follows: 'Each one becomes a part on the board, and you say go for each.' }),
+  proposal: ({ name, doc }) => ({ heading: `${name}: a proposed change to ${PHRASE[doc]} waits for you`, what: 'The writer suggested new words for a passage you commented on.', button: READ_BUTTON, follows: 'Use the new text or not. Nothing changes until you decide.' }),
 };
 
 /** The heading, the sentence, the button and what follows, per kind of waiting document. */
 export function documentText(item: FeatureInboxItem): DocumentCardText {
-  const steps = stagesAt(item.kind === 'register' ? 'parts' : (item.doc ?? 'brief'));
+  const steps = stagesAt(item.kind === 'register' ? 'slices' : docOf(item));
   return { ...WORDS[item.kind]({ name: item.title ?? item.feature, doc: docOf(item), item }), steps };
+}
+
+/** What an interview card says: the question, what the answers so far are worth, and what follows. */
+export function interviewText(view: InterviewView, name: string): DocumentCardText {
+  const open = view.questions.find((question) => question.n === view.current);
+  const answered = view.questions.filter((question) => question.answer !== null).length;
+  return {
+    heading: `${name}: a question waits for your answer`,
+    what: open === undefined ? 'The interviewer has a question for you.' : open.text,
+    button: 'Answer the question',
+    follows: answered === 0 ? 'The next question comes after your answer. At the end, the feature is made and its text is written.' : `${String(answered)} answered so far. The next question comes after your answer; at the end, the feature is made and its text is written.`,
+    steps: stagesAt('idea'),
+  };
 }

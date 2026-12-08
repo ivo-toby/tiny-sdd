@@ -172,22 +172,14 @@ function recordLine(question: InterviewQuestionView): HTMLElement {
   return el('li', { class: 'interview-answer' }, el('div', { class: 'interview-answer-row' }, el('span', { class: 'interview-tick', 'aria-hidden': 'true' }, '✓'), el('span', { class: 'interview-q' }, question.text), el('span', { class: 'interview-a' }, ' — ', said)));
 }
 
-/** The interview that made a feature, read-only, as a disclosure on the brief: the idea, every question with its answer, and how it ended. */
-export function interviewRecord(view: InterviewView, key: string): HTMLElement {
-  const flag = `interview-record:${key}`;
+/** The idea, every question with its answer, and how the interview ended: what step 1 of a feature shows. */
+export function interviewSummaryNodes(view: InterviewView): Node[] {
   const answered = view.questions.filter((question) => question.answer !== null);
   const end = endText(view);
-  const details = el(
-    'details',
-    { class: 'feature-disclosure doc-interview', ...(flagOf(flag) ? { open: '' } : {}), 'data-slot': 'interview-record' },
-    el('summary', {}, 'How this brief came about: an interview', el('span', { class: 'muted mono' }, ` · ${String(answered.length)} answered${view.delegated === 0 ? '' : `, ${String(view.delegated)} left to the writer`}`)),
+  return present(
     el('p', { class: 'interview-idea' }, el('span', { class: 'muted' }, 'The idea: '), view.sentence),
     answered.length === 0 ? el('p', { class: 'muted' }, 'No question was answered.') : el('ol', { class: 'interview-answers', 'aria-label': 'The interview' }, ...answered.map(recordLine)),
     end === null ? null : el('p', { class: 'muted' }, end),
     view.end === null || view.end.open.length === 0 ? null : el('p', { class: 'muted' }, `The interviewer found these unsettled: ${view.end.open.join('; ')}`),
   );
-  details.addEventListener('toggle', () => {
-    setFlag(flag, details.open);
-  });
-  return details;
 }

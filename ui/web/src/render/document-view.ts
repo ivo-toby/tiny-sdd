@@ -1,18 +1,16 @@
 import type { DocumentFile, DocumentView as Document, FeatureLoopState } from '../../../src/api/feature-contract.js';
 import { addThread, showLatest, UNSUPPORTED } from '../features-controller.js';
-import { docTitle, documentWaits, shortDigest } from '../features-model.js';
-import { documentKey, features, flagOf, isBehind } from '../features-store.js';
+import { shortDigest } from '../features-model.js';
+import { STEP_DEFS } from '../feature-steps.js';
+import { documentKey, features, flagOf, isBehind, setFlag } from '../features-store.js';
 import { el, mono, present } from '../dom.js';
 import { Region } from '../region.js';
-import { viewPath, type Route } from '../routes.js';
 import type { State } from '../store.js';
-import { actionsNodes, startPanel } from './document-actions.js';
+import { bindNotes, decisionNodes, startPanel } from './document-actions.js';
 import { createDocumentBody, type DocumentBody } from './document-body.js';
 import { fileBar, openFile } from './document-file-bar.js';
+import { stillOpenNodes } from './document-open.js';
 import { belowNode, roundsNode, threadsNode } from './document-side.js';
-import { noticeNode } from './feature-ui.js';
-import { interviewRecord } from './interview-view.js';
-import { stageStripEl } from './stage-strip.js';
 
 export interface DocumentPage {
   readonly root: HTMLElement;
@@ -20,11 +18,11 @@ export interface DocumentPage {
 }
 
 const SELECTION_SETTLE_MS = 250;
-const BACK = '← All features';
 const MUTED = 'pill-muted';
 const FILE_ERROR = 'file-error';
 const ENDED: readonly string[] = ['taken', 'rejected', 'resolved'];
 
+const STATE_WORD: Readonly<Record<Document['state'], string>> = { missing: 'missing', draft: 'draft', approved: 'approved', stale: 'stale', skipped: 'skipped' };
 const STATE_PILL: Readonly<Record<Document['state'], string>> = { missing: MUTED, draft: MUTED, approved: 'pill-ok', stale: 'pill-stale', skipped: MUTED };
 const LOOP_PILL: Readonly<Record<FeatureLoopState, { readonly tone: string; readonly text: string }>> = {
   writing: { tone: 'running', text: 'the writer writes' },
@@ -44,22 +42,14 @@ function loopPill(view: Document): Node | null {
   return el('span', { class: `pill pill-${pill.tone}` }, dot, pill.text);
 }
 
-function headNodes(view: Document, shown: Document, projectId: string): Node[] {
-  const file = shown.files[0];
-  const path = shown.files.length > 1 ? `changes/${view.feature.id}/` : (file?.path ?? `changes/${view.feature.id}/`);
+function stepLabel(doc: Document['doc']): string {
+  return STEP_DEFS.find((def) => def.name === doc)?.label ?? doc;
+}
+
+function headNodes(view: Document, shown: Document): Node[] {
   return present(
-    el('a', { class: 'conv-back', href: viewPath(projectId, 'features') }, BACK),
-    el('div', { class: 'view-head doc-title-row' }, el('h1', { class: 'view-title' }, `${docTitle(view.doc)}: ${view.feature.title ?? view.feature.id}`), el('span', { class: 'doc-meta mono muted' }, `${path} · v${String(shown.version)} · sha ${shortDigest(shown.digest)}`)),
-    el(
-      'div',
-      { class: 'doc-states' },
-      el('span', { class: `pill ${STATE_PILL[shown.state]}` }, shown.state),
-      loopPill(view),
-      shown.approval === null ? null : el('span', { class: 'muted mono' }, `approved by ${shown.approval.by}, sha ${shortDigest(shown.approval.digest)}`),
-      shown.skip === null ? null : el('span', { class: 'muted mono' }, `skipped by ${shown.skip.by}: ${shown.skip.reason}`),
-    ),
-    stageStripEl(documentWaits(view)),
-    view.interview === null ? null : interviewRecord(view.interview, documentKey(projectId, view.feature.id, view.doc)),
+    el('h2', { class: 'doc-heading' }, stepLabel(view.doc)),
+    el('div', { class: 'doc-states' }, el('span', { class: `pill ${STATE_PILL[shown.state]}` }, STATE_WORD[shown.state]), loopPill(view)),
   );
 }
 
@@ -86,12 +76,11 @@ function problemNodes(): Node[] {
 interface Sides {
   readonly threads: Region;
   readonly below: Region;
-  readonly rounds: Region;
 }
 
 function createSides(): { readonly aside: HTMLElement; readonly sides: Sides } {
-  const sides = { threads: new Region(el('div', { class: 'doc-threads' })), below: new Region(el('div', { class: 'doc-below' })), rounds: new Region(el('div', { class: 'doc-rounds' })) };
-  const aside = el('aside', { class: 'doc-aside', 'aria-label': 'Comments, findings and rounds' }, el('h2', { class: 'section-label mono' }, 'COMMENTS'), sides.threads.root, sides.below.root, sides.rounds.root);
+  const sides = { threads: new Region(el('div', { class: 'doc-threads' })), below: new Region(el('div', { class: 'doc-below' })) };
+  const aside = el('aside', { class: 'doc-aside', 'aria-label': 'Your remarks and the remarks of the check' }, el('h2', { class: 'section-label mono' }, 'YOUR REMARKS'), sides.threads.root, sides.below.root);
   return { aside, sides };
 }
 
@@ -112,35 +101,72 @@ function watchSelection(isActive: () => boolean, body: { readSelection(): void }
   });
 }
 
+/** What sits behind "technical details": the file, the version and digest, the models and the review rounds with their classes. */
+function metaLine(text: string): Node {
+  return el('p', { class: 'doc-meta mono muted' }, text);
+}
+
+function technicalNodes(view: Document, shown: Document, key: string): Node[] {
+  const file = shown.files[0];
+  const path = shown.files.length > 1 ? `changes/${view.feature.id}/` : (file?.path ?? `changes/${view.feature.id}/`);
+  const { writer, reviewer } = view.settings;
+  const rounds = view.loop === null ? 0 : view.loop.rounds.length;
+  const flag = `technical:${key}`;
+  const details = el(
+    'details',
+    { class: 'feature-disclosure doc-technical', ...(flagOf(flag) ? { open: '' } : {}), 'data-slot': 'technical' },
+    el('summary', {}, 'History and technical details', el('span', { class: 'muted mono' }, ` · ${String(rounds)} check ${rounds === 1 ? 'round' : 'rounds'}, models, file, version`)),
+    metaLine(`${path} · v${String(shown.version)} · sha ${shortDigest(shown.digest)}`),
+    metaLine(`written by ${writer === null ? 'no writer set' : `${writer.provider}/${writer.model}`} · checked by ${reviewer === null ? 'no reviewer set' : `${reviewer.provider}/${reviewer.model}`}`),
+    shown.approval === null ? null : metaLine(`approved by ${shown.approval.by}, sha ${shortDigest(shown.approval.digest)}`),
+    ...bindNotes(shown),
+    ...roundsNode(view),
+  );
+  details.addEventListener('toggle', () => {
+    setFlag(flag, details.open);
+  });
+  return [details];
+}
+
 interface Parts {
   readonly head: Region;
   readonly notices: Region;
+  readonly decision: Region;
   readonly start: Region;
+  readonly still: Region;
   readonly bar: Region;
-  readonly actions: Region;
+  readonly technical: Region;
   readonly sides: Sides;
   readonly layout: HTMLElement;
   readonly empty: HTMLElement;
   readonly body: DocumentBody;
 }
 
-type DocumentRoute = Extract<Route, { readonly name: 'feature-doc' }>;
-
-function drawLoading(parts: Parts, route: DocumentRoute, key: string): void {
-  parts.layout.toggleAttribute('hidden', true);
-  parts.head.set(['loading', key, features.open.error], () => present(el('a', { class: 'conv-back', href: viewPath(route.projectId, 'features') }, BACK), el('h1', { class: 'view-title' }, `${docTitle(route.doc)}: ${route.feature}`), features.open.error === null ? el('p', { class: 'muted' }, 'Loading the document…') : null));
-  parts.start.set(null, () => []);
-  parts.actions.set(null, () => []);
+interface Target {
+  readonly projectId: string;
+  readonly feature: string;
+  readonly doc: Document['doc'];
 }
 
-function drawDocument(parts: Parts, route: DocumentRoute, view: Document, shown: Document): void {
-  const key = documentKey(route.projectId, route.feature, route.doc);
+function drawLoading(parts: Parts, target: Target, key: string): void {
+  parts.layout.toggleAttribute('hidden', true);
+  parts.head.set(['loading', key, features.open.error], () => present(el('h2', { class: 'doc-heading' }, stepLabel(target.doc)), features.open.error === null ? el('p', { class: 'muted' }, 'Loading the document…') : null));
+  parts.decision.set(null, () => []);
+  parts.start.set(null, () => []);
+  parts.still.set(null, () => []);
+  parts.technical.set(null, () => []);
+}
+
+function drawDocument(parts: Parts, target: Target, view: Document, shown: Document): void {
+  const key = documentKey(target.projectId, target.feature, target.doc);
   const file = openFile(shown, key);
   const source = flagOf(`source:${key}`);
   const stamp = [features.version, key];
   parts.layout.toggleAttribute('hidden', false);
-  parts.head.set(stamp, () => headNodes(view, shown, route.projectId));
+  parts.head.set(stamp, () => headNodes(view, shown));
+  parts.decision.set(stamp, () => decisionNodes(view, shown, target.projectId));
   parts.start.set(stamp, () => present(startPanel(view, key)));
+  parts.still.set(stamp, () => stillOpenNodes(shown, key));
   parts.empty.toggleAttribute('hidden', file !== undefined);
   parts.bar.set([...stamp, file?.path, source], () => fileBar(shown, key, file, source));
   if (file !== undefined) {
@@ -148,31 +174,42 @@ function drawDocument(parts: Parts, route: DocumentRoute, view: Document, shown:
   }
   parts.sides.threads.set(stamp, () => threadsNode(view));
   parts.sides.below.set(stamp, () => belowNode(view));
-  parts.sides.rounds.set(stamp, () => roundsNode(view));
-  parts.actions.set(stamp, () => actionsNodes(view, shown, route.projectId));
+  parts.technical.set(stamp, () => technicalNodes(view, shown, key));
 }
 
-function draw(parts: Parts, route: DocumentRoute): void {
-  const key = documentKey(route.projectId, route.feature, route.doc);
+function draw(parts: Parts, target: Target): void {
+  const key = documentKey(target.projectId, target.feature, target.doc);
   const { view, shown } = features.open;
-  parts.notices.set([features.version, key], () => present(noticeNode(), ...problemNodes(), view === null || shown === null ? null : behindNode(view, shown)));
+  parts.notices.set([features.version, key], () => present(...problemNodes(), view === null || shown === null ? null : behindNode(view, shown)));
   if (view === null || shown === null) {
-    drawLoading(parts, route, key);
+    drawLoading(parts, target, key);
   } else {
-    drawDocument(parts, route, view, shown);
+    drawDocument(parts, target, view, shown);
   }
 }
 
-/** The document view: the text on the left (as it was when opened), the writer's and the reviewer's side on the right. */
+/** The text of one document of a feature, inside the feature page: what is decided about it on top, the text, and the remarks beside it. */
 export function createDocumentView(): DocumentPage {
   const { aside, sides } = createSides();
   const body = createDocumentBody({ onComment: (file, quote, text) => addThread(file, quote, text) });
   const bar = new Region(el('div', { class: 'doc-filebar' }));
   const empty = el('p', { class: 'quiet', hidden: '' }, 'No file of this document exists yet.');
-  const hint = el('p', { class: 'muted help doc-hint' }, 'Select text in the document to comment on it, or use the comment control of a block. Press Escape to drop a selection comment.');
+  const hint = el('p', { class: 'muted help doc-hint' }, 'Something not right? Select the words and say what should change. Nothing is rewritten without showing you first. Press Escape to drop a selection comment.');
   const layout = el('div', { class: 'doc-layout', hidden: '' }, el('article', { class: 'card doc-article', 'aria-label': 'The document' }, bar.root, empty, body.root, hint), aside);
-  const parts = { head: new Region(el('header', { class: 'doc-head' })), notices: new Region(el('div', { class: 'feature-notices' })), start: new Region(el('div', { class: 'doc-start-slot' })), bar, actions: new Region(el('div', { class: 'doc-action-bar' })), sides, layout, empty, body };
-  const root = el('section', { class: 'view-document', hidden: '' }, parts.head.root, parts.notices.root, parts.start.root, layout, parts.actions.root);
+  const parts = {
+    head: new Region(el('header', { class: 'doc-head' })),
+    notices: new Region(el('div', { class: 'feature-notices' })),
+    decision: new Region(el('div', { class: 'doc-decision-slot' })),
+    start: new Region(el('div', { class: 'doc-start-slot' })),
+    still: new Region(el('div', { class: 'doc-still-slot' })),
+    technical: new Region(el('div', { class: 'doc-technical-slot' })),
+    bar,
+    sides,
+    layout,
+    empty,
+    body,
+  };
+  const root = el('section', { class: 'view-document', hidden: '' }, parts.head.root, parts.notices.root, parts.decision.root, parts.start.root, parts.still.root, layout, parts.technical.root);
   let active = false;
   watchSelection(() => active, body);
   root.addEventListener('keydown', (event) => {
@@ -184,10 +221,10 @@ export function createDocumentView(): DocumentPage {
     root,
     update(state) {
       const { route } = state;
-      active = route.name === 'feature-doc';
-      root.hidden = !active;
-      if (route.name === 'feature-doc') {
-        draw(parts, route);
+      const { projectId, feature, doc } = features.open;
+      active = route.name === 'feature' && projectId !== null && feature !== null && doc !== null;
+      if (active && projectId !== null && feature !== null && doc !== null) {
+        draw(parts, { projectId, feature, doc });
       }
     },
   };

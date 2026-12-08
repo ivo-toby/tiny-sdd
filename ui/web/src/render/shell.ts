@@ -1,9 +1,14 @@
-import { conversations } from '../conversation-store.js';
 import { el } from '../dom.js';
+import { features } from '../features-store.js';
 import { formatClock } from '../format.js';
-import { shellProjectId, viewOfRoute, viewPath, type ProjectViewName } from '../routes.js';
+import { shellProjectId, viewOfRoute, viewPath, featurePath, type ProjectViewName } from '../routes.js';
 import { navCounts, statusFacts, type NavCount, type NavCounts, type StatusFacts } from '../shell-model.js';
+import type { ProjectView } from '../model.js';
 import type { State } from '../store.js';
+import { featureTitle } from '../feature-board.js';
+
+const LABEL_CLASS = 'nav-label';
+const ARIA_CURRENT = 'aria-current';
 
 export interface Shell {
   /** The navigation, the slot for the view and the status line. */
@@ -13,31 +18,34 @@ export interface Shell {
   update(state: State): void;
 }
 
+type NavView = Extract<ProjectViewName, 'inbox' | 'features' | 'tasks' | 'runs' | 'usage' | 'settings'>;
+
 interface Entry {
-  readonly view: ProjectViewName;
+  readonly view: NavView;
   readonly label: string;
 }
 
-const MAIN_ENTRIES: readonly Entry[] = [
+const TOP_ENTRIES: readonly Entry[] = [
   { view: 'inbox', label: 'Inbox' },
   { view: 'features', label: 'Features' },
-  { view: 'tasks', label: 'Tasks' },
+];
+/** The group of the project: the log of its parts, the runs and the use. */
+const PROJECT_ENTRIES: readonly Entry[] = [
+  { view: 'tasks', label: 'Work log' },
   { view: 'runs', label: 'Runs' },
-  { view: 'conversations', label: 'Conversations' },
-  { view: 'changes', label: 'Changes' },
   { view: 'usage', label: 'Usage' },
 ];
 const SETTINGS: Entry = { view: 'settings', label: 'Settings' };
 
 interface Link {
-  readonly view: ProjectViewName;
+  readonly view: NavView;
   readonly anchor: HTMLAnchorElement;
   readonly count: HTMLSpanElement;
 }
 
 function linkOf(entry: Entry): Link {
   const count = el('span', { class: 'nav-count mono' });
-  const anchor = el('a', { class: 'nav-link' }, el('span', { class: 'nav-label' }, entry.label), count);
+  const anchor = el('a', { class: 'nav-link' }, el('span', { class: LABEL_CLASS }, entry.label), count);
   return { view: entry.view, anchor, count };
 }
 
@@ -47,17 +55,40 @@ function showCount(count: HTMLSpanElement, value: NavCount | null): void {
   count.replaceChildren(value?.text ?? '');
 }
 
-function markLinks(links: readonly Link[], state: State, projectId: string, counts: NavCounts): void {
-  const current = viewOfRoute(state.route);
+/** The entry of the page the operator is on counts as the current one only when no deeper entry (the open feature) says so. */
+function markLinks(links: readonly Link[], at: { readonly state: State; readonly projectId: string; readonly deeper: boolean }, counts: NavCounts): void {
+  const current = viewOfRoute(at.state.route);
   for (const link of links) {
-    link.anchor.setAttribute('href', viewPath(projectId, link.view));
-    if (link.view === current) {
-      link.anchor.setAttribute('aria-current', 'page');
+    link.anchor.setAttribute('href', viewPath(at.projectId, link.view));
+    if (link.view === current && !(at.deeper && link.view === 'features')) {
+      link.anchor.setAttribute(ARIA_CURRENT, 'page');
     } else {
-      link.anchor.removeAttribute('aria-current');
+      link.anchor.removeAttribute(ARIA_CURRENT);
     }
     showCount(link.count, link.view === 'settings' ? null : counts[link.view]);
   }
+}
+
+function showOpenFeature(deeper: HTMLElement, sub: { readonly title: string; readonly href: string } | null): void {
+  deeper.toggleAttribute('hidden', sub === null);
+  if (sub !== null) {
+    deeper.setAttribute('href', sub.href);
+    deeper.setAttribute(ARIA_CURRENT, 'page');
+    deeper.querySelector(`.${LABEL_CLASS}`)?.replaceChildren(sub.title);
+  }
+}
+
+/** The title of the feature whose page is open, as an indented entry under Features; null on any other page. */
+function openFeature(state: State): { readonly title: string; readonly href: string; readonly current: boolean } | null {
+  const { route } = state;
+  if (route.name !== 'feature') {
+    return null;
+  }
+  const summary = features.list.projectId === route.projectId ? features.list.data?.features.find((item) => item.id === route.feature) : undefined;
+  const view: ProjectView | null = state.snapshot;
+  const indexed = state.snapshot?.id === route.projectId ? view?.documentLoop?.features.find((item) => item.id === route.feature) : undefined;
+  const known = summary ?? indexed;
+  return { title: known === undefined ? route.feature : featureTitle(known), href: featurePath(route.projectId, route.feature), current: true };
 }
 
 function statusNodes(projectId: string, facts: StatusFacts | null, stamp: string | null): Node[] {
@@ -73,10 +104,14 @@ function fact(text: string | null): HTMLSpanElement | null {
 
 /** The frame of a project: navigation to its views on the left (above the view on a narrow screen) and a status line below. */
 export function createShell(): Shell {
-  const main = MAIN_ENTRIES.map(linkOf);
+  const top = TOP_ENTRIES.map(linkOf);
+  const group = PROJECT_ENTRIES.map(linkOf);
   const settings = linkOf(SETTINGS);
-  const links = [...main, settings];
-  const nav = el('nav', { class: 'shell-nav', 'aria-label': 'Project views' }, ...main.map((link) => link.anchor), el('div', { class: 'nav-divider', role: 'separator' }), settings.anchor);
+  const links = [...top, ...group, settings];
+  const caption = el('span', { class: 'nav-caption mono' });
+  const deeper = el('a', { class: 'nav-link nav-sub', hidden: '' }, el('span', { class: LABEL_CLASS }));
+  const [inbox, featuresLink] = top;
+  const nav = el('nav', { class: 'shell-nav', 'aria-label': 'Project views' }, inbox?.anchor, featuresLink?.anchor, deeper, el('div', { class: 'nav-divider', role: 'separator' }), caption, ...group.map((link) => link.anchor), el('div', { class: 'nav-divider', role: 'separator' }), settings.anchor);
   const content = el('div', { class: 'shell-content' });
   const status = el('footer', { class: 'statusline mono', 'aria-label': 'Project status' });
   const root = el('div', { class: 'shell' }, nav, content, status);
@@ -90,9 +125,11 @@ export function createShell(): Shell {
         return;
       }
       const snapshot = state.snapshot?.id === projectId ? state.snapshot : null;
-      const list = conversations.list.projectId === projectId ? conversations.list.conversations : null;
-      const counts = navCounts(snapshot, list === null ? null : list.length);
-      markLinks(links, state, projectId, counts);
+      const counts = navCounts(snapshot);
+      const sub = openFeature(state);
+      markLinks(links, { state, projectId, deeper: sub !== null }, counts);
+      caption.textContent = `Project ${snapshot?.name ?? projectId}`;
+      showOpenFeature(deeper, sub);
       nav.inert = state.route.name === 'task';
       const facts = snapshot === null ? null : statusFacts(snapshot.name, snapshot);
       const stamp = snapshot?.refreshedAt ?? null;

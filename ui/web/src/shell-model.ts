@@ -1,6 +1,5 @@
 import type { ReviewSettingsView } from '../../src/api/review-contract.js';
-import { featuresWithChanges } from './diff/subject.js';
-import { featuresNavCount, waitingDocuments } from './features-model.js';
+import { waitingDocuments } from './features-model.js';
 import { isActive, isRetired, type ProjectView } from './model.js';
 import { boardOf, type Column } from './stage-model.js';
 import { turnItems, yourTurnCount } from './turn.js';
@@ -63,11 +62,22 @@ export interface NavCount {
 }
 
 /** The count beside a navigation entry; absent where there is nothing to say. */
-export type NavCounts = Readonly<Record<'inbox' | 'features' | 'tasks' | 'runs' | 'conversations' | 'changes' | 'usage', NavCount | null>>;
+export type NavCounts = Readonly<Record<'inbox' | 'features' | 'tasks' | 'runs' | 'usage', NavCount | null>>;
+
+/** Interviews that ask the operator a question (or failed and wait for a retry). */
+export function waitingInterviews(view: Pick<ProjectView, 'documentLoop'>): number {
+  return (view.documentLoop?.interviews ?? []).filter((interview) => interview.phase === 'asking').length;
+}
 
 /** What waits for the operator: every item of the inbox except a hint that something is blocked. */
 export function inboxCount(view: ProjectView): number {
-  return yourTurnCount(turnItems(view)) + waitingDocuments(view.documentLoop);
+  return yourTurnCount(turnItems(view)) + waitingDocuments(view.documentLoop) + waitingInterviews(view);
+}
+
+/** The count beside the Features entry: how many features and ideas the project has; amber is only for the Inbox. */
+function featuresCount(view: ProjectView): NavCount | null {
+  const total = (view.documentLoop?.features.length ?? 0) + (view.documentLoop?.interviews.length ?? 0);
+  return total === 0 ? null : { text: String(total), tone: 'quiet' };
 }
 
 function runsCount(live: number, total: number): NavCount | null {
@@ -77,23 +87,19 @@ function runsCount(live: number, total: number): NavCount | null {
   return total === 0 ? null : { text: String(total), tone: 'quiet' };
 }
 
-export function navCounts(view: ProjectView | null, conversationCount: number | null): NavCounts {
-  const conversations: NavCount | null = conversationCount === null ? null : { text: String(conversationCount), tone: 'quiet' };
+export function navCounts(view: ProjectView | null): NavCounts {
   if (view === null) {
-    return { inbox: null, features: null, tasks: null, runs: null, conversations, changes: null, usage: null };
+    return { inbox: null, features: null, tasks: null, runs: null, usage: null };
   }
   const waiting = inboxCount(view);
   const live = view.launches.filter(isActive).length;
   const accepted = view.tasks.filter((task) => task.status === 'accepted').length;
-  const features = featuresWithChanges(view.tasks).length;
   const tokens = tokenText(view);
   return {
     inbox: waiting === 0 ? null : { text: String(waiting), tone: 'turn' },
-    features: featuresNavCount(view.documentLoop),
+    features: featuresCount(view),
     tasks: view.tasks.length === 0 ? null : { text: `${String(accepted)}/${String(view.tasks.length)}`, tone: 'quiet' },
     runs: runsCount(live, view.launches.length),
-    conversations,
-    changes: features === 0 ? null : { text: String(features), tone: 'quiet' },
     usage: tokens === null ? null : { text: tokens, tone: 'quiet' },
   };
 }
@@ -129,7 +135,8 @@ export function inboxLead(view: ProjectView): string {
   const done = live.filter((task) => task.status === 'accepted').length;
   const counts = new Map(columns.map((column) => [column.column, column.chips.length]));
   const places = PLACES.flatMap((place) => placeSentence(counts.get(place.column) ?? 0, place.one, place.many) ?? []);
-  const paper = documents === 0 ? [] : [`${countWord(documents)} ${documents === 1 ? 'document waits' : 'documents wait'} for you.`];
+  const questions = waitingInterviews(view);
+  const paper = [...(documents === 0 ? [] : [`${countWord(documents)} ${documents === 1 ? 'text waits' : 'texts wait'} for you to read.`]), ...(questions === 0 ? [] : [`${countWord(questions)} ${questions === 1 ? 'question waits' : 'questions wait'} for your answer.`])];
   const progress = live.length === 0 ? [] : [`${String(done)} of ${String(live.length)} ${live.length === 1 ? 'part is' : 'parts are'} done.`];
   const all = [...progress, ...places, ...paper];
   return all.length === 0 ? 'Nothing waits for you.' : all.join(' ');
@@ -148,6 +155,10 @@ export interface StatusFacts {
 }
 
 function featureText(view: ProjectView): string | null {
+  const known = view.documentLoop?.features.length ?? 0;
+  if (known > 0) {
+    return known === 1 ? '1 feature' : `${String(known)} features`;
+  }
   const features = [...new Set(view.tasks.flatMap((task) => (task.feature === null ? [] : [task.feature])))];
   const [first] = features;
   if (first === undefined) {
