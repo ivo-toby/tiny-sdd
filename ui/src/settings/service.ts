@@ -39,7 +39,7 @@ export interface SettingsServiceOptions {
 
 const RESTART_KEYS = ['host', 'port', 'projectRoots', 'controller.idleMinutes', 'controller.maxProcesses'];
 const LIVE_KEYS = [
-  ...['piBin', 'provider', 'model', 'thinking', 'skillPath', 'envPassthrough'].map((key) => `controller.${key}`),
+  ...['piBin', 'provider', 'model', 'thinking', 'skillPath', 'envPassthrough', 'mcpServers'].map((key) => `controller.${key}`),
   ...['provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'].map((key) => `reviewer.${key}`),
   ...['enabled', 'threshold', 'maxRounds', 'maxQuestions', 'autoAccept', 'operator'].map((key) => `review.${key}`),
   ...['provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'].map((key) => `documentReviewer.${key}`),

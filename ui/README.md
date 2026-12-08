@@ -590,6 +590,7 @@ Add a `controller` object to the daemon config and restart (or save it through [
 | `piBin` | `pi` | The Pi executable: a name found on the daemon's `PATH`, or an absolute path. |
 | `skillPath` | `~/.agents/tinysdd/skills/tinysdd` | The `tinysdd` skill folder that `tinysdd setup` installs. A folder without `SKILL.md` is refused with `CONTROLLER_SKILL_MISSING`. |
 | `envPassthrough` | `[]` | Names of daemon environment variables handed to the agent process. |
+| `mcpServers` | `[]` | Names of MCP servers from Pi's own `mcp.json` that the controller model may use: the controlling agent, the document writer and the interviewer. Empty means `--no-mcp`. See [Web search for the writer](#web-search-for-the-writer). |
 | `idleMinutes` | 15 | An agent process with no activity is stopped after this long and started again, with the same session, on the next message. |
 | `maxProcesses` | 4 | Most agent processes at once. A message that would start one more is refused with `CONVERSATION_LIMIT`; delete a conversation or wait for one to go idle. |
 
@@ -895,7 +896,7 @@ never reads `.tinysdd` itself: every stage change, approval, skip and registrati
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `controller.*` | as for conversations | The **writer** is the controller model (`provider`, `model`, `thinking`, `piBin`, `skillPath`, `envPassthrough`). It needs the `tinysdd` skill, like a conversation. |
+| `controller.*` | as for conversations | The **writer** is the controller model (`provider`, `model`, `thinking`, `piBin`, `skillPath`, `envPassthrough`, `mcpServers`). It needs the `tinysdd` skill, like a conversation. |
 | `documentReviewer.provider`, `documentReviewer.model` | none | The **reviewer for specs and plans**. There is **no fallback** to `reviewer`: without both, a run is refused with `DOCUMENT_REVIEWER_NOT_CONFIGURED`, naming the key. |
 | `documentReviewer.thinking`, `.piBin`, `.envPassthrough`, `.timeoutMinutes` | as for `reviewer` | Same meaning as there (`timeoutMinutes` 1 to 240, default 30). The process gets only `PATH`, `HOME`, `PI_CODING_AGENT_DIR` and the variables named; without `documentReviewer.envPassthrough` it gets the variables of `controller.envPassthrough`. |
 | `review.maxQuestions` | 8 | The most questions an interview asks (1 to 30), global and per project, applied live: the next answer reads the new value. At the maximum the interview ends by itself and says so. See [The interview](#the-interview). |
@@ -1005,6 +1006,42 @@ changed.
 | `FEATURE_OUTSIDE_WRITE`, `FEATURE_GUARD_UNAVAILABLE` | | Shown as `reason` of a failed loop (and `reason.paths`): the writer wrote outside `changes/<id>/`; the project is not a git repository. |
 | `REVIEW_RUN_FAILED`, `REVIEW_OUTPUT_INVALID`, `ROUND_LIMIT`, `OPERATOR_STOPPED` | | Shown as `reason` or `failure`: the process failed, timed out or was started twice without an answer; the reviewer's block was unusable; the round limit; you stopped it. |
 | `FEATURE_IO` | 500 | A file of the store or of the change could not be read or written. |
+
+### Web search for the writer
+
+By default the writer and the interviewer read only the project folder. To let
+them look things up, name one or more MCP servers in `controller.mcpServers`
+(Settings page, card DAEMON, or the daemon config). The servers themselves are
+Pi's: they live in `mcp.json` in Pi's config folder (`~/.pi/agent`, or the
+folder in `PI_CODING_AGENT_DIR`), so any MCP server works, not only a search.
+
+An example with [SearXNG](https://docs.searxng.org/) through the `mcp-searxng`
+package:
+
+```sh
+pi mcp add searxng --exposure direct --description "Web search and page reading" \
+  --env SEARXNG_URL=https://searxng.example.internal -- npx -y mcp-searxng@2.11.0
+pi mcp list
+```
+
+```json
+{ "controller": { "provider": "…", "model": "…", "mcpServers": ["searxng"] } }
+```
+
+- Give the server the exposure `direct`. The default (`codemode`) reaches the
+  tools only through Pi's `codemode` tool, which the daemon does not allow.
+- A server gets the environment of its Pi process: `PATH`, `HOME`,
+  `PI_CODING_AGENT_DIR` and the names in `controller.envPassthrough`. Put a URL
+  in `--env`; pass a key by naming its variable in `envPassthrough`.
+- Only the tools of the named servers are allowed (`mcp__<server>__*` in Pi's
+  `--tools`). With an empty list Pi starts with `--no-mcp`, as before.
+- The controlling agent, the document writer, the interviewer and the writer's
+  answers in a comment thread get these tools. The reviewer and the reviewer
+  for specs and plans never do: they judge the text as it is.
+- The writer is told to use the tools for facts about the outside world and to
+  put the source URL next to each such fact, so you and the reviewer can check
+  it.
+- The value is live: the next run uses it. A running process keeps its own.
 
 ### The Features board and the feature page
 
@@ -1147,7 +1184,7 @@ read or written.
 
 | Setting | Applies |
 | --- | --- |
-| `controller.provider`, `model`, `thinking`, `piBin`, `skillPath`, `envPassthrough` | live: the next conversation started uses it; a running agent process keeps its settings |
+| `controller.provider`, `model`, `thinking`, `piBin`, `skillPath`, `envPassthrough`, `mcpServers` | live: the next conversation started uses it; a running agent process keeps its settings |
 | `reviewer.*`, `review.*` | live: the next pass of the loop and the next review use it; a review already running keeps its reviewer |
 | `documentReviewer.*` | live: the next run of the document loop uses it |
 | `controller.idleMinutes`, `controller.maxProcesses` | restart |

@@ -43,6 +43,7 @@ export const FIELDS: readonly FieldDef[] = [
   { id: 'port', section: 'daemon', key: 'port', kind: 'number', label: 'Port', project: false },
   { id: 'projectRoots', section: 'daemon', key: 'projectRoots', kind: 'list', label: 'Folders that may hold projects', project: false },
   { id: 'controller.envPassthrough', section: 'controller', key: 'envPassthrough', kind: 'list', label: 'Environment variables for the controller', project: false },
+  { id: 'controller.mcpServers', section: 'controller', key: 'mcpServers', kind: 'list', label: 'MCP servers for the writer (web search)', project: false },
   { id: 'reviewer.envPassthrough', section: 'reviewer', key: 'envPassthrough', kind: 'list', label: 'Environment variables for the reviewer', project: false },
   { id: 'documentReviewer.envPassthrough', section: 'documentReviewer', key: 'envPassthrough', kind: 'list', label: 'Environment variables for the reviewer for specs and plans', project: false },
 ];
@@ -82,6 +83,10 @@ function valueIn(section: object | null | undefined, key: string): string {
   return stringOrNull(value) ?? '';
 }
 
+function namesText(names: readonly string[] | undefined): string {
+  return (names ?? []).join(', ');
+}
+
 /** What the daemon file holds now. A bool and the threshold show the value in force, so switching one back and forth is no change. */
 export function globalDraft(data: SettingsData): Draft {
   const draft: Record<string, string> = {};
@@ -93,9 +98,10 @@ export function globalDraft(data: SettingsData): Draft {
       draft[field.id] = valueIn(data[field.section], field.key);
     }
   }
-  draft['controller.envPassthrough'] = (data.controller.envPassthrough ?? []).join(', ');
-  draft['reviewer.envPassthrough'] = (data.reviewer.envPassthrough ?? []).join(', ');
-  draft['documentReviewer.envPassthrough'] = (data.documentReviewer.envPassthrough ?? []).join(', ');
+  draft['controller.envPassthrough'] = namesText(data.controller.envPassthrough);
+  draft['controller.mcpServers'] = namesText(data.controller.mcpServers);
+  draft['reviewer.envPassthrough'] = namesText(data.reviewer.envPassthrough);
+  draft['documentReviewer.envPassthrough'] = namesText(data.documentReviewer.envPassthrough);
   draft['review.enabled'] = textOf(data.review.enabled ?? data.defaults.review.enabled);
   draft['review.autoAccept'] = textOf(data.review.autoAccept ?? data.defaults.review.autoAccept);
   draft['review.threshold'] = data.review.threshold ?? data.defaults.review.threshold;

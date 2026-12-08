@@ -72,7 +72,7 @@ export function settingsView(resolved: ResolvedSettings): FeatureSettingsView {
 
 /** The Pi process settings of the writer: the controller's, with the daemon's own time limit. */
 export function writerAgent(controller: EffectiveController): WriterAgent {
-  return { piBin: controller.piBin, provider: controller.provider, model: controller.model, thinking: controller.thinking, envPassthrough: controller.envPassthrough, timeoutMinutes: WRITER_TIMEOUT_MINUTES, skillPath: controller.skillPath };
+  return { piBin: controller.piBin, provider: controller.provider, model: controller.model, thinking: controller.thinking, envPassthrough: controller.envPassthrough, timeoutMinutes: WRITER_TIMEOUT_MINUTES, skillPath: controller.skillPath, mcpServers: controller.mcpServers };
 }
 
 export function modelName(agent: { readonly provider: string; readonly model: string }): string {

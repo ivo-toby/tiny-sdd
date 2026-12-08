@@ -77,6 +77,7 @@ async function plan(ctx: Ctx, loop: StoredDocLoop): Promise<Result<Plan>> {
     findings: lines,
     context: contextFiles(status.value, ctx.doc),
     designSkipped: status.value.documents.design.state === 'skipped',
+    research: settings.controller.value.mcpServers,
   });
   // The baseline is taken once per turn, so a restart in the middle of it still sees what the first attempt wrote outside.
   const baseline = round.writer.guard === null ? now.value : recordFingerprint(round.writer.guard);

@@ -31,4 +31,11 @@ describe('Pi arguments', () => {
     assert.equal(args[args.indexOf('--skill') + 1], '/skill');
     assert.equal(args[args.indexOf('--tools') + 1], 'read,bash,edit,write,grep,find,ls');
   });
+
+  it('turns MCP on only for the servers named, and allows only their tools', () => {
+    const args = piArguments({ ...BASE, tools: 'read,grep', settings: { ...BASE.settings, mcpServers: ['searxng', 'my-docs'] } });
+    assert.ok(!args.includes('--no-mcp'));
+    assert.equal(args[args.indexOf('--tools') + 1], 'read,grep,mcp__searxng__*,mcp__my_docs__*');
+    assert.ok(piArguments({ ...BASE, settings: { ...BASE.settings, mcpServers: [] } }).includes('--no-mcp'));
+  });
 });

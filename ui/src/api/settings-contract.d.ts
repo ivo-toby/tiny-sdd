@@ -13,6 +13,8 @@ export interface ControllerSettings {
   readonly skillPath?: string | undefined;
   /** Names of environment variables handed to the agent process. */
   readonly envPassthrough?: readonly string[] | undefined;
+  /** Names of MCP servers from Pi's own `mcp.json` that the controller model may use. */
+  readonly mcpServers?: readonly string[] | undefined;
   readonly idleMinutes?: number | undefined;
   readonly maxProcesses?: number | undefined;
 }

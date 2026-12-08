@@ -190,6 +190,8 @@ export interface EffectiveReviewer {
   readonly thinking: string | undefined;
   readonly envPassthrough: readonly string[];
   readonly timeoutMinutes: number;
+  /** Only the document writer and the interviewer have these; a reviewer judges the text without tools from outside. */
+  readonly mcpServers?: readonly string[] | undefined;
 }
 
 /** The project's override wins over the daemon config; provider and model have no default. A missing key is named in the refusal. */

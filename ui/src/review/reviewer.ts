@@ -120,7 +120,7 @@ export class ReviewRun {
       {
         cwd: options.projectPath,
         sessionFile: options.sessionFile,
-        settings: { piBin: reviewer.piBin, provider: reviewer.provider, model: reviewer.model, thinking: reviewer.thinking, skillPath: options.skillPath },
+        settings: { piBin: reviewer.piBin, provider: reviewer.provider, model: reviewer.model, thinking: reviewer.thinking, skillPath: options.skillPath, mcpServers: reviewer.mcpServers },
         tools: options.tools ?? REVIEWER_TOOLS,
         agent: options.agent ?? REVIEWER_AGENT,
         promptFile: options.promptFile,

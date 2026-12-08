@@ -24,6 +24,8 @@ describe('parseControllerConfig', () => {
     assert.match(problem({ model: 'a\nb' }), /"controller.model"/u);
     assert.match(problem({ thinking: 'wild' }), /"controller.thinking" must be one of/u);
     assert.match(problem({ envPassthrough: ['OK', 'bad name'] }), /"controller.envPassthrough"/u);
+    assert.match(problem({ mcpServers: ['ok-1', 'bad name'] }), /"controller.mcpServers"/u);
+    assert.deepEqual(parseControllerConfig({ mcpServers: ['searxng'] }), { mcpServers: ['searxng'] });
     assert.match(problem({ skillPath: 'relative/path' }), /"controller.skillPath" must be an absolute path/u);
     assert.match(problem({ idleMinutes: 0 }), /"controller.idleMinutes"/u);
   });
@@ -51,7 +53,7 @@ describe('resolveController', () => {
   it('lets the project override win and has defaults for the rest', () => {
     const resolved = resolveController({ provider: 'p', model: 'm', thinking: 'low' }, { model: 'other', thinking: 'high' }, '/home/x');
     assert.ok(resolved.ok);
-    assert.deepEqual(resolved.value, { piBin: 'pi', provider: 'p', model: 'other', thinking: 'high', skillPath: '/home/x/.agents/tinysdd/skills/tinysdd', envPassthrough: [] });
+    assert.deepEqual(resolved.value, { piBin: 'pi', provider: 'p', model: 'other', thinking: 'high', skillPath: '/home/x/.agents/tinysdd/skills/tinysdd', envPassthrough: [], mcpServers: [] });
     assert.equal(defaultSkillPath('/h'), '/h/.agents/tinysdd/skills/tinysdd');
   });
 

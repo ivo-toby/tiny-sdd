@@ -9,6 +9,8 @@ export interface HarnessSettings {
   readonly thinking: string | undefined;
   /** The one skill to load; without it no skill is loaded at all. */
   readonly skillPath: string | undefined;
+  /** MCP servers of Pi's `mcp.json` the agent may use; none or an empty list turns MCP off. */
+  readonly mcpServers?: readonly string[] | undefined;
 }
 
 /** How a harness speaks of its agent and of the config key to fix, in the messages it returns. */

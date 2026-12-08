@@ -83,6 +83,7 @@ function daemonCard(ctx: Context, errors: CardErrors): HTMLElement {
     textField(ctx, 'controller.envPassthrough', names),
     textField(ctx, 'reviewer.envPassthrough', names),
     textField(ctx, 'documentReviewer.envPassthrough', names),
+    textField(ctx, 'controller.mcpServers', { hint: 'Names of servers from Pi\'s own mcp.json, separated by commas. The writer, the interviewer and the controlling agent get their tools, for example a web search. Empty: no MCP. Reviewers never get them.' }),
     el('p', { class: HINT_CLASS }, 'The access key and the values of these variables never show here.'),
   );
 }

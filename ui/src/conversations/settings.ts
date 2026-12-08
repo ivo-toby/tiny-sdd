@@ -12,6 +12,8 @@ export interface ControllerConfig {
   readonly skillPath?: string;
   /** Names of daemon environment variables handed to the agent process, nothing else is. */
   readonly envPassthrough?: readonly string[];
+  /** Names of MCP servers from Pi's own `mcp.json` that the agent may use (web search, for one). Without any, MCP is off. */
+  readonly mcpServers?: readonly string[];
   /** Minutes without activity before an idle agent process is stopped. Default 15. */
   readonly idleMinutes?: number;
   /** Most agent processes running at once. Default 4. */
@@ -30,12 +32,13 @@ export const DEFAULT_IDLE_MINUTES = 15;
 export const DEFAULT_MAX_PROCESSES = 4;
 const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+const SERVER_NAME = /^[A-Za-z0-9_-]{1,64}$/u;
 const MAX_VALUE = 200;
 const MAX_IDLE_MINUTES = 1440;
 const MAX_PROCESSES = 64;
 const SPACE_CODE = 32;
 const PREFIX = 'controller.';
-const CONTROLLER_KEYS = ['piBin', 'provider', 'model', 'thinking', 'skillPath', 'envPassthrough', 'idleMinutes', 'maxProcesses'];
+const CONTROLLER_KEYS = ['piBin', 'provider', 'model', 'thinking', 'skillPath', 'envPassthrough', 'mcpServers', 'idleMinutes', 'maxProcesses'];
 const OVERRIDE_KEYS = ['provider', 'model', 'thinking'];
 
 type Raw = Record<string, unknown>;
@@ -84,6 +87,15 @@ function names(raw: Raw): readonly string[] | undefined | Error {
   return valid ? value.filter((item): item is string => typeof item === 'string') : new Error(`"${PREFIX}envPassthrough" must be a list of environment variable names (letters, digits and underscore)`);
 }
 
+function servers(raw: Raw): readonly string[] | undefined | Error {
+  const value = raw['mcpServers'];
+  if (value === undefined) {
+    return undefined;
+  }
+  const valid = Array.isArray(value) && value.every((item) => typeof item === 'string' && SERVER_NAME.test(item));
+  return valid ? value.filter((item): item is string => typeof item === 'string') : new Error(`"${PREFIX}mcpServers" must be a list of MCP server names (letters, digits, "_" and "-")`);
+}
+
 function absolute(raw: Raw, key: string): string | undefined | Error {
   const value = plainText(raw, key);
   if (value === undefined || value instanceof Error) {
@@ -121,6 +133,7 @@ export function parseControllerConfig(value: unknown): ControllerConfig | undefi
     thinking: thinkingLevel(value),
     skillPath: absolute(value, 'skillPath'),
     envPassthrough: names(value),
+    mcpServers: servers(value),
     idleMinutes: integer(value, 'idleMinutes', MAX_IDLE_MINUTES),
     maxProcesses: integer(value, 'maxProcesses', MAX_PROCESSES),
   };
@@ -129,7 +142,8 @@ export function parseControllerConfig(value: unknown): ControllerConfig | undefi
     return problem;
   }
   const text = { piBin: settled(parts.piBin), provider: settled(parts.provider), model: settled(parts.model), thinking: settled(parts.thinking), skillPath: settled(parts.skillPath) };
-  return { ...textSettings(text), ...limitSettings(settled(parts.envPassthrough), settled(parts.idleMinutes), settled(parts.maxProcesses)) };
+  const mcpServers = settled(parts.mcpServers);
+  return { ...textSettings(text), ...limitSettings(settled(parts.envPassthrough), settled(parts.idleMinutes), settled(parts.maxProcesses)), ...(mcpServers === undefined ? {} : { mcpServers }) };
 }
 
 type TextSettings = Pick<ControllerConfig, 'piBin' | 'provider' | 'model' | 'thinking' | 'skillPath'>;
@@ -181,6 +195,7 @@ export interface EffectiveController {
   readonly thinking: string | undefined;
   readonly skillPath: string;
   readonly envPassthrough: readonly string[];
+  readonly mcpServers: readonly string[];
 }
 
 export function defaultSkillPath(home: string = homedir()): string {
@@ -216,6 +231,7 @@ export function resolveController(config: ControllerConfig | undefined, override
     thinking: pick('thinking', override, config),
     skillPath: base.skillPath ?? defaultSkillPath(home),
     envPassthrough: base.envPassthrough ?? [],
+    mcpServers: base.mcpServers ?? [],
   });
 }
 
