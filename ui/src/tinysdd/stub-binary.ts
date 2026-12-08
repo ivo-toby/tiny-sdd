@@ -35,6 +35,8 @@ const DEFAULT_REPLAY: Readonly<Record<string, string>> = {
   'usage report': 'usage-report.json',
   'feature report': 'feature-report.json',
   worker: 'handmade-worker-help-new.json',
+  change: 'handmade-change-help.json',
+  'change list': 'handmade-change-list-empty.json',
   'worker status': 'handmade-worker-status-finished.json',
   'config show': 'config-show.json',
   models: 'handmade-models.json',
@@ -80,7 +82,8 @@ const replay = () => {
     process.stdout.write(ran.stdout);
     process.stderr.write(ran.stderr);
     process.exitCode = ran.status ?? 1;
-  } else send(readFileSync(resolve(control.fixtures, control.replay[key]), 'utf8').trim());
+  } else if (control.replay[key] === undefined) send(errorEnvelope('STUB_HAS_NO_RECORDING'), 1);
+  else send(readFileSync(resolve(control.fixtures, control.replay[key]), 'utf8').trim());
 };
 
 const respond = () => {

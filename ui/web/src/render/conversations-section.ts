@@ -1,11 +1,12 @@
 import type { ConversationSummary } from '../../../src/api/conversation-contract.js';
 import { startConversation } from '../conversation-controller.js';
 import { conversations, type ConversationList } from '../conversation-store.js';
-import { el, mono, muted } from '../dom.js';
+import { el, muted } from '../dom.js';
 import { formatTimestamp } from '../format.js';
 import { Region } from '../region.js';
 import { conversationPath } from '../routes.js';
 import type { State } from '../store.js';
+import { problemNode } from './problem.js';
 
 export interface ConversationsSection {
   readonly root: HTMLElement;
@@ -27,7 +28,7 @@ export function rowEl(projectId: string, conversation: ConversationSummary): HTM
 export function listNodes(list: ConversationList, projectId: string): Node[] {
   const nodes: Node[] = [];
   if (list.error !== null) {
-    nodes.push(el('p', { class: 'file-error', role: 'alert' }, `${list.error.message} `, mono(list.error.code, 'muted')));
+    nodes.push(problemNode(list.error, true));
   }
   if (list.conversations === null) {
     nodes.push(el('p', { class: 'muted' }, 'Loading conversations…'));

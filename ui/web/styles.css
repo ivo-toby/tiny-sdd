@@ -4955,3 +4955,26 @@ a.fstep:hover {
     transition: none;
   }
 }
+
+/* An error as one plain sentence; what the CLI really printed waits behind a disclosure. */
+.problem-details {
+  margin-top: 0.25rem;
+}
+
+.problem-details > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.problem-raw {
+  max-width: 100%;
+  margin: 0.4rem 0 0;
+  padding: 0.5rem 0.65rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 0.8rem;
+  color: var(--muted);
+  background: var(--panel-2, rgba(127, 127, 127, 0.12));
+  border-radius: 6px;
+}

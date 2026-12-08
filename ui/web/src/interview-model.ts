@@ -43,7 +43,7 @@ export function endText(view: Pick<InterviewView, 'end' | 'maxQuestions'>): stri
   }
 }
 
-/** The right-hand side of the card head: the model that asks, and how many questions it may ask. */
-export function tail(view: Pick<InterviewView, 'model' | 'maxQuestions'>): string {
-  return [view.model, `at most ${String(view.maxQuestions)} questions`].filter((part): part is string => part !== null).join(' · ');
+/** The right-hand side of the card head: how many questions may be asked. The model that asks stays out of the page's words. */
+export function tail(view: Pick<InterviewView, 'maxQuestions'>): string {
+  return `at most ${String(view.maxQuestions)} questions`;
 }

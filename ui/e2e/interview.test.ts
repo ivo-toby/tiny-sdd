@@ -98,7 +98,7 @@ describe('the interview in a browser', () => {
     await card.getByRole('button', { name: 'Only me' }).waitFor();
     await card.locator('.interview-progress', { hasText: 'question 1 of about 3' }).waitFor();
     await card.getByRole('button', { name: 'You decide and write it down' }).waitFor();
-    await card.getByRole('button', { name: 'Enough, write the brief' }).waitFor();
+    await card.getByRole('button', { name: 'Enough, write what it does' }).waitFor();
     await page.screenshot({ path: join(SHOTS, 'interview-question-dark-desktop.png'), fullPage: true });
     await card.getByRole('button', { name: 'Only me' }).click();
     await card.getByText('What should the message say?').waitFor();
@@ -111,7 +111,7 @@ describe('the interview in a browser', () => {
     await feature.locator('.fc-marker').waitFor({ timeout: LONG_WAIT });
     await feature.click();
     const doc = visibleDocument(page);
-    await doc.locator('.doc-states .pill', { hasText: 'review clean' }).waitFor();
+    await doc.locator('button:not([disabled])', { hasText: /^Approve/u }).waitFor();
     // The brief is not approved by itself.
     await doc.getByRole('button', { name: 'Approve: this is what I want' }).waitFor();
     assert.equal(await doc.locator('.doc-states .pill', { hasText: 'approved' }).count(), 0);
@@ -192,7 +192,7 @@ describe('the interview in a browser', () => {
     await openIdea(page);
     const card = interviewCard(page);
     await card.locator('.file-error', { hasText: 'did not finish' }).waitFor({ timeout: LONG_WAIT });
-    await card.getByRole('button', { name: 'Enough, write the brief' }).waitFor();
+    await card.getByRole('button', { name: 'Enough, write what it does' }).waitFor();
     await page.screenshot({ path: join(SHOTS, 'interview-failed-dark-desktop.png'), fullPage: true });
     await card.getByRole('button', { name: 'Try again' }).click();
     await card.getByText('Who will use it?').waitFor({ timeout: LONG_WAIT });
@@ -211,7 +211,7 @@ describe('the interview in a browser', () => {
     const view = visibleView(page);
     await view.getByRole('button', { name: 'I have it written down already…' }).click();
     await view.getByLabel('Title of the feature').fill('Broker recut');
-    const file = view.getByLabel('Path of the brief in the project');
+    const file = view.getByLabel('Path of the file in the project');
     await file.fill('my-br');
     await view.getByRole('option', { name: 'my-brief.md' }).click();
     assert.equal(await file.inputValue(), 'my-brief.md');
@@ -219,11 +219,11 @@ describe('the interview in a browser', () => {
     await view.getByRole('button', { name: 'Create feature' }).click();
     await boardCard(page).click();
     const doc = visibleDocument(page);
-    await doc.locator('.doc-states .pill', { hasText: 'draft' }).waitFor();
+    await doc.getByRole('button', { name: 'Have it checked as it is' }).waitFor();
     assert.equal(readFileSync(join(rig.project, 'changes', ID, 'proposal.md'), 'utf8'), readFileSync(join(rig.project, 'my-brief.md'), 'utf8'));
     await doc.getByRole('button', { name: 'Approve: this is what I want' }).waitFor();
-    await doc.getByRole('button', { name: 'Send the brief to review as it is' }).click();
-    await doc.locator('.doc-states .pill', { hasText: 'review clean' }).waitFor({ timeout: LONG_WAIT });
+    await doc.getByRole('button', { name: 'Have it checked as it is' }).click();
+    await doc.locator('button:not([disabled])', { hasText: /^Approve/u }).waitFor({ timeout: LONG_WAIT });
     assertQuiet(problems);
   });
 
@@ -252,9 +252,9 @@ describe('the interview in a browser', () => {
     assert.ok((await status.innerText()).length > 0, 'the page has a status sentence');
     assert.ok(!(await status.evaluate((node) => getComputedStyle(node).fontFamily)).toLowerCase().includes('mono'), 'the status sentence is in the normal face');
     const doc = visibleDocument(page);
-    await doc.getByLabel('What the brief should cover').fill('A broker between two systems.');
-    await doc.getByRole('button', { name: 'Write the brief' }).click();
-    await doc.locator('.doc-states .pill', { hasText: 'review clean' }).waitFor({ timeout: LONG_WAIT });
+    await doc.getByLabel('A note about what it does').fill('A broker between two systems.');
+    await doc.getByRole('button', { name: 'Write what it does' }).click();
+    await doc.locator('button:not([disabled])', { hasText: /^Approve/u }).waitFor({ timeout: LONG_WAIT });
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('listitem');
     assert.deepEqual(await crumbs.allInnerTexts(), ['alpha', 'Features', 'Broker recut', 'What it does']);
     assert.equal(await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Features' }).getAttribute('href'), '/p/alpha');

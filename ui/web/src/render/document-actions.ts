@@ -3,12 +3,12 @@ import { anotherRound, approveDocument, redraw, registerTasks, startDocument, st
 import { shortDigest } from '../features-model.js';
 import { shortDate } from '../feature-steps.js';
 import { documentKey, features, flagOf, isBehind, setDraft, setFlag } from '../features-store.js';
-import { el, mono, present } from '../dom.js';
+import { el, present } from '../dom.js';
 import { plural } from '../format.js';
 import { featurePath } from '../routes.js';
 import { featureButton, skipForm, textField } from './feature-ui.js';
+import { problemNode } from './problem.js';
 
-const FILE_ERROR = 'file-error';
 
 export function refusalOf(allowed: Allowed): string | null {
   return allowed.ok ? null : allowed.message;
@@ -23,9 +23,12 @@ function endedLine(view: Document): Node | null {
   if (reason === null) {
     return null;
   }
-  const outside = reason.paths === null ? '' : ` Outside the change: ${reason.paths.join(', ')}`;
-  return el('p', { class: FILE_ERROR }, `${reason.message} `, mono(reason.code, 'muted'), outside);
+  const raw = reason.paths === null ? reason.message : `${reason.message} Outside the change: ${reason.paths.join(', ')}`;
+  return problemNode({ code: reason.code, message: raw });
 }
+
+/** What each text is about, in the words of the page, for the buttons that start it. */
+const WHAT_OF: Readonly<Record<DocName, string>> = { brief: 'what it does', design: 'how it is built', slices: 'the parts' };
 
 interface StartCopy {
   readonly heading: string;
@@ -39,13 +42,14 @@ interface StartCopy {
 function startCopy(view: Document, ended: boolean): StartCopy {
   const exists = view.files.length > 0;
   const idea = view.doc === 'brief' && !exists;
-  const heading = exists ? 'A DRAFT NOBODY REVIEWED HERE' : 'ASK THE WRITER';
+  const what = WHAT_OF[view.doc];
+  const heading = exists ? 'A DRAFT NOBODY HAS CHECKED YET' : 'HAVE IT WRITTEN';
   return {
-    heading: ended ? 'THE LAST RUN ENDED' : heading,
-    intro: exists && !ended ? `The ${view.doc} exists as a draft. Read it, then send it to review, approve it below, or ask the writer to rework it.` : null,
-    label: idea ? 'The idea' : 'A note for the writer',
-    placeholder: idea ? 'Describe the idea in a few sentences: who it is for and what it should do.' : 'Anything the writer should know (optional).',
-    verb: exists ? `Have the writer rework the ${view.doc}` : `Write the ${view.doc}`,
+    heading: ended ? 'THE LAST TRY STOPPED' : heading,
+    intro: exists && !ended ? 'This text is a draft. Read it, then have it checked, approve it below, or have it written again.' : null,
+    label: idea ? 'The idea' : 'A note (optional)',
+    placeholder: idea ? 'Describe the idea in a few sentences: who it is for and what it should do.' : 'Anything the writer should know.',
+    verb: exists ? 'Have it written again' : `Write ${what}`,
   };
 }
 
@@ -59,7 +63,7 @@ export function startPanel(view: Document, key: string): HTMLElement | null {
   const draftKey = `start:${key}`;
   const exists = view.files.length > 0;
   const copy = startCopy(view, ended);
-  const instruction = textField(draftKey, 'textarea', { 'aria-label': `What the ${view.doc} should cover`, rows: '4', placeholder: copy.placeholder });
+  const instruction = textField(draftKey, 'textarea', { 'aria-label': `A note about ${WHAT_OF[view.doc]}`, rows: '4', placeholder: copy.placeholder });
   const refusal = refusalOf(view.actions.start);
   const start = featureButton({ label: ended ? 'Start again' : copy.verb, busy: 'start', turn: !exists, ghost: exists, refusal }, () => {
     void startDocument(instruction.value).then((started) => {
@@ -69,13 +73,13 @@ export function startPanel(view: Document, key: string): HTMLElement | null {
     });
   });
   const review = exists
-    ? featureButton({ label: `Send the ${view.doc} to review as it is`, busy: 'review-only', turn: true, refusal }, () => {
+    ? featureButton({ label: 'Have it checked as it is', busy: 'review-only', turn: true, refusal }, () => {
         void startDocument('', { reviewOnly: true });
       })
     : null;
   return el(
     'section',
-    { class: 'card feature-card doc-start', 'aria-label': `Start the ${view.doc}` },
+    { class: 'card feature-card doc-start', 'aria-label': `Have ${WHAT_OF[view.doc]} written` },
     el('h2', { class: 'section-label mono' }, copy.heading),
     endedLine(view),
     copy.intro === null ? null : el('p', { class: 'muted' }, copy.intro),
@@ -152,10 +156,10 @@ function writtenStand(view: Document): Stand {
   return { mark: '✓', text: answers > 0 ? `Written from your ${plural(answers, 'answer')}.` : 'Written.' };
 }
 
-const WRITING = 'A second model is checking it now.';
+const WRITING = 'It is being written or checked right now.';
 
 const LOOP_STAND: Readonly<Record<FeatureLoopState, (checks: number, small: string) => Stand>> = {
-  clean: (checks, small) => ({ mark: '✓', text: `Checked ${plural(checks, 'time')} by a second model; nothing serious is left${small}.` }),
+  clean: (checks, small) => ({ mark: '✓', text: `Checked ${plural(checks, 'time')}; nothing serious is left${small}.` }),
   limit: (checks) => ({ mark: '!', text: `Checked ${plural(checks, 'time')}, the most you allowed; some remarks are still open.` }),
   failed: () => ({ mark: '!', text: 'The last run failed. Start it again below.' }),
   stopped: () => ({ mark: '!', text: 'The last run was stopped.' }),

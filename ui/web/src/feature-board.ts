@@ -199,11 +199,16 @@ function counted(count: number, text: string): string | null {
   return count === 0 ? null : `${String(count)} ${text}`;
 }
 
-function waitingSentence(waiting: number): string {
-  if (waiting === 0) {
+/** What waits for the operator, said so that it adds up: features (and interviews) are counted, the parts without a feature are named on their own. */
+function waitingSentence(features: number, loose: boolean): string {
+  if (features === 0 && !loose) {
     return 'Nothing waits for you.';
   }
-  return `${String(waiting)} ${waiting === 1 ? 'waits' : 'wait'} for you.`;
+  const own = `${plural(features, 'feature')} ${features === 1 ? 'waits' : 'wait'} for you`;
+  if (loose) {
+    return features === 0 ? 'The parts without a feature wait for you.' : `${own}, and so do the parts without a feature.`;
+  }
+  return `${own}.`;
 }
 
 export interface BoardInput {
@@ -250,8 +255,9 @@ export function boardLead(input: BoardInput): string {
   const product = real.filter((item) => item.phase === 'product').length;
   const building = real.filter((item) => item.lane === 'build').length;
   const done = real.filter((item) => item.lane === 'accepted').length;
-  const waiting = all.filter((item) => item.card.tone === 'turn').length;
+  const waiting = real.filter((item) => item.card.tone === 'turn').length;
+  const looseWaits = all.some((item) => item.card.kind === 'loose' && item.card.tone === 'turn');
   const pieces = [counted(product, 'in the product phase'), counted(building, 'being built'), counted(done, 'done')].filter((piece): piece is string => piece !== null);
   const sentence = `${plural(real.length, 'feature')}: ${pieces.join(', ')}.`;
-  return `${sentence} ${waitingSentence(waiting)}`;
+  return `${sentence} ${waitingSentence(waiting, looseWaits)}`;
 }

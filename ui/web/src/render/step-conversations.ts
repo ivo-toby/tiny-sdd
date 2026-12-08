@@ -7,6 +7,7 @@ import { flagOf, setFlag } from '../features-store.js';
 import { Region } from '../region.js';
 import type { FeatureStepName } from '../routes.js';
 import { rowEl } from './conversations-section.js';
+import { problemNode } from './problem.js';
 
 /** Where the conversations belong: one step of a feature, or no feature at all. */
 export interface ConversationScope {
@@ -64,7 +65,7 @@ export function createStepConversations(): StepConversations {
       body.set([list.projectId, mine, list.error, list.conversations === null], () => {
         const nodes: Node[] = [];
         if (list.error !== null) {
-          nodes.push(el('p', { class: 'file-error', role: 'alert' }, `${list.error.message} `, mono(list.error.code, 'muted')));
+          nodes.push(problemNode(list.error, true));
         }
         if (list.conversations === null) {
           nodes.push(el('p', { class: 'muted' }, 'Loading conversations…'));

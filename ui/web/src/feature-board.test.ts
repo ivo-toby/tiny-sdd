@@ -58,6 +58,8 @@ describe('the steps of a feature', () => {
   it('gives every step a state and no line to a step that is not reached', () => {
     const parts = featureParts(view(), 'notify');
     const statuses = stepStatuses({ summary: feature(), detail: null, parts });
+    const legacy = stepStatuses({ summary: feature({ stage: 'build' }), detail: null, parts, legacy: true });
+    assert.deepEqual(legacy.slice(0, 4).map((status) => [status.line, status.reached]), Array.from({ length: 4 }, () => ['made outside this page', false]));
     assert.equal(statuses.length, 6);
     assert.deepEqual(statuses.map((status) => status.reached), [true, true, false, false, false, false]);
     assert.equal(statuses[3]?.line, '');
@@ -85,6 +87,14 @@ describe('the board', () => {
     assert.match(boardLead(input([feature(), feature({ id: 'b', stage: 'build' })])), /^2 features: 1 in the product phase, 1 being built\. Nothing waits for you\.$/);
   });
 
+  it('says what waits so that it adds up, naming the parts without a feature on their own', () => {
+    const waiting = view({ tasks: [task('a', { status: 'pending_approval', feature: null })] });
+    const looseOnly = boardLead(input([feature()], { view: waiting, loose: { parts: 1, conversations: 0 } }));
+    assert.equal(looseOnly, '1 feature: 1 in the product phase. The parts without a feature wait for you.');
+    const both = boardLead(input([feature({ waits: { who: 'operator', step: 'approve', doc: 'brief', text: '' } })], { view: waiting, loose: { parts: 1, conversations: 0 } }));
+    assert.equal(both, '1 feature: 1 in the product phase. 1 feature waits for you, and so do the parts without a feature.');
+  });
+
   it('names a feature by its title, else by its id', () => {
     assert.equal(featureTitle({ id: 'x', title: null }), 'x');
     assert.equal(featureTitle({ id: 'x', title: ' ' }), 'x');
@@ -98,6 +108,7 @@ describe('features that only the tasks know', () => {
     assert.deepEqual(legacyNames(project, new Set(['notify'])), ['old']);
     assert.equal(findFeature('old', listOf([]), project)?.legacy, true);
     assert.equal(findFeature('old', null, project), null);
+    assert.equal(findFeature('old', null, project, true)?.legacy, true);
     assert.equal(findFeature('nothing', listOf([]), project), null);
   });
 });

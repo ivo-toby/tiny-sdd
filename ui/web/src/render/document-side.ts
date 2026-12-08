@@ -7,6 +7,7 @@ import { formatTimestamp } from '../format.js';
 import { featureButton, textField } from './feature-ui.js';
 import { createLiveRegistry } from './review-live.js';
 import { classPill } from './review-rounds.js';
+import { problemNode } from './problem.js';
 
 const CLOSED: readonly string[] = ['taken', 'rejected', 'resolved'];
 const QUOTE_CHARS = 90;
@@ -30,7 +31,7 @@ function disclosure(key: string, fallback: boolean, summary: Child[], ...body: C
 }
 
 function failureLine(failure: { readonly message: string; readonly code: string } | null): Node | null {
-  return failure === null ? null : el('p', { class: FILE_ERROR }, `${failure.message} `, mono(failure.code, 'muted'));
+  return failure === null ? null : problemNode(failure);
 }
 
 /** Old and new text as `−` and `+` lines: the sign says it too, colour only helps. */
@@ -54,13 +55,13 @@ function proposalEl(thread: ThreadView, proposal: ProposalView): HTMLElement {
     setFlag(`reply-open:${thread.id}`, true);
     redraw();
   });
-  const reject = featureButton({ label: 'Reject', busy: `reject:${thread.id}`, ghost: true }, () => {
+  const reject = featureButton({ label: 'Keep the old text', busy: `reject:${thread.id}`, ghost: true }, () => {
     void rejectProposal(thread.id, proposal.id);
   });
   return el(
     'div',
     { class: 'proposal' },
-    el('p', { class: 'proposal-by mono' }, `the writer proposes in ${proposal.file}`),
+    el('p', { class: 'proposal-by muted' }, 'The writer suggests this change to the words you quoted:'),
     proposal.explanation === '' ? null : el('p', { class: 'thread-text' }, proposal.explanation),
     diffEl(proposal.old, proposal.new),
     el('div', { class: BUTTONS }, take, another, reject),
@@ -124,7 +125,7 @@ function threadEl(thread: ThreadView): HTMLElement {
   return el(
     'article',
     { class: `card feature-aside-card thread thread-${thread.state}${thread.state === 'proposed' ? ' thread-turn' : ''}`, 'data-thread': thread.id },
-    el('div', { class: THREAD_HEAD }, el('span', { class: 'thread-who' }, 'you'), el('span', { class: 'muted' }, `on ${thread.file.split('/').at(-1) ?? thread.file}`), pillEl(pill.tone, pill.text)),
+    el('div', { class: THREAD_HEAD }, el('span', { class: 'thread-who' }, 'you'), pillEl(pill.tone, pill.text)),
     quote,
     ...thread.messages.map(messageEl),
     failureLine(thread.failure),
@@ -145,42 +146,30 @@ export function threadsNode(view: DocumentView): Node[] {
   return present(...open.map(threadEl), folded);
 }
 
-function findingBody(finding: FeatureFinding): Node[] {
-  const fact = (name: string, text: string): HTMLParagraphElement => el('p', { class: 'finding-text' }, el('span', { class: 'muted' }, `${name}: `), text);
-  return [fact('Wrong', finding.wrong), fact('Expected', finding.expected), fact('Why', finding.why)];
+function findingFact(name: string, text: string): HTMLParagraphElement {
+  return el('p', { class: 'finding-text' }, el('span', { class: 'muted' }, `${name}: `), text);
 }
 
-function whereOf(finding: FeatureFinding): Node | null {
-  if (finding.file === null) {
-    return null;
-  }
-  return mono(finding.line === null ? finding.file : `${finding.file}:${String(finding.line)}`, 'finding-where');
+function findingBody(finding: FeatureFinding): Node[] {
+  return [findingFact('Wrong', finding.wrong), findingFact('Expected', finding.expected), findingFact('Why', finding.why)];
 }
 
 function decisionNodes(finding: FeatureFinding): Node {
   if (finding.decision !== null) {
-    return el('p', { class: 'muted' }, finding.decision === 'sent' ? 'Sent to the writer; it is in the next round.' : 'Left as it is.');
+    return el('p', { class: 'muted' }, finding.decision === 'sent' ? 'It will be fixed in the next round.' : 'Left as it is.');
   }
   const send = featureButton({ label: 'Have it fixed', busy: `finding:${finding.id}` }, () => void decideFinding(finding.id, 'send'));
   const leave = featureButton({ label: 'Leave it', busy: `finding:${finding.id}`, ghost: true }, () => void decideFinding(finding.id, 'leave'));
   return el('div', { class: BUTTONS }, send, leave);
 }
 
-function belowEl(finding: FeatureFinding, reviewer: string): HTMLElement {
-  return el(
-    'article',
-    { class: 'card feature-aside-card finding-card', 'data-finding': finding.id },
-    el('div', { class: THREAD_HEAD }, el('span', { class: 'thread-reviewer' }, `reviewer ${reviewer}`), classPill(finding.class), el('span', { class: 'muted' }, 'noted, below your threshold')),
-    el('p', { class: 'finding-title' }, el('strong', {}, finding.title), ' ', whereOf(finding)),
-    ...findingBody(finding),
-    decisionNodes(finding),
-  );
+function belowEl(finding: FeatureFinding): HTMLElement {
+  return el('article', { class: 'card feature-aside-card finding-card', 'data-finding': finding.id }, el('p', { class: 'finding-title' }, el('strong', {}, finding.title)), findingFact('Wrong', finding.wrong), findingFact('Expected', finding.expected), decisionNodes(finding));
 }
 
 /** Findings of the newest review that are below the threshold, each to send to the writer or to leave. */
 export function belowNode(view: DocumentView): Node[] {
-  const reviewer = view.settings.reviewer === null ? 'reviewer' : view.settings.reviewer.model;
-  return view.below.length === 0 ? [] : [el('h2', { class: 'section-label mono' }, 'SMALL REMARKS FROM THE CHECK'), ...view.below.map((finding) => belowEl(finding, reviewer))];
+  return view.below.length === 0 ? [] : [el('h2', { class: 'section-label mono' }, 'SMALL REMARKS FROM THE CHECK'), ...view.below.map(belowEl)];
 }
 
 const rounds = createLiveRegistry();

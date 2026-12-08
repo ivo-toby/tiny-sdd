@@ -1,10 +1,10 @@
 import type { DocumentFile, DocumentView as Document } from '../../../src/api/feature-contract.js';
 import { redraw } from '../features-controller.js';
 import { features, setFlag } from '../features-store.js';
-import { el, mono, present } from '../dom.js';
+import { el, present } from '../dom.js';
 import { isRendered } from './document-body.js';
+import { problemNode } from './problem.js';
 
-const FILE_ERROR = 'file-error';
 
 /** The file that is open: the one the reader picked, else the first. */
 export function openFile(shown: Document, key: string): DocumentFile | undefined {
@@ -31,7 +31,7 @@ function sourceToggle(file: DocumentFile, key: string, source: boolean): Node | 
   if (!file.path.endsWith('.md')) {
     return null;
   }
-  const toggle = el('button', { type: 'button', class: 'button small', 'aria-pressed': String(source) }, 'Show source');
+  const toggle = el('button', { type: 'button', class: 'button small', 'aria-pressed': String(source) }, 'Show as plain text');
   toggle.addEventListener('click', () => {
     setFlag(`source:${key}`, !source);
     redraw();
@@ -43,11 +43,11 @@ export function fileBar(shown: Document, key: string, file: DocumentFile | undef
   if (file === undefined) {
     return present(fileList(shown, key, file));
   }
-  const sourceNote = source && file.path.endsWith('.md') && !isRendered(file, source) ? el('p', { class: 'muted help' }, 'Source view: every line can be commented on, and the quote is exactly the text you see.') : null;
+  const sourceNote = source && file.path.endsWith('.md') && !isRendered(file, source) ? el('p', { class: 'muted help' }, 'Plain text view: every line can be commented on, and the quote is exactly the text you see.') : null;
   return present(
     fileList(shown, key, file),
-    el('div', { class: 'file-bar' }, el('p', { class: 'file-path' }, mono(file.path, 'muted'), file.truncated ? ' (cut at 256 KiB)' : ''), sourceToggle(file, key, source)),
-    file.error === null ? null : el('p', { class: FILE_ERROR }, `${file.error.message} `, mono(file.error.code, 'muted')),
+    el('div', { class: 'file-bar' }, el('p', { class: 'file-path muted' }, file.truncated ? 'Only the first part of this text is shown.' : ''), sourceToggle(file, key, source)),
+    file.error === null ? null : problemNode(file.error),
     sourceNote,
   );
 }

@@ -1,9 +1,10 @@
 import type { InterviewAnswerBody, InterviewQuestionView, InterviewView } from '../../../src/api/interview-contract.js';
 import { answerInterview, interviewBusy, interviewStep, redraw } from '../features-controller.js';
 import { features, flagOf, setDraft, setFlag } from '../features-store.js';
-import { el, mono, present } from '../dom.js';
+import { el, present } from '../dom.js';
 import { endText, headline, phaseBadge, progressText, tail } from '../interview-model.js';
 import { featureButton, textField } from './feature-ui.js';
+import { problemNode } from './problem.js';
 
 /** True while a call of this interview is out: its buttons lock together, so an answer cannot be sent twice. */
 function locked(view: InterviewView): boolean {
@@ -118,7 +119,7 @@ function body(view: InterviewView): Node[] {
     case 'thinking':
       return [el('p', { class: 'interview-status', role: 'status' }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), ' The interviewer is looking at the project and thinking of the next question.')];
     case 'failed':
-      return [el('p', { class: 'file-error', role: 'alert' }, failure?.message ?? 'The interview failed.', ' ', mono(failure?.code ?? '', 'muted'))];
+      return [problemNode({ code: failure?.code ?? '', message: failure?.message ?? 'The interview failed.' }, true)];
     case 'finishing':
     case 'created':
       return [el('p', { class: 'interview-status', role: 'status' }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), ' Making the feature and starting its brief.')];
@@ -129,7 +130,7 @@ function buttons(view: InterviewView): HTMLElement | null {
   const ended = view.end !== null;
   const row = present(
     view.phase === 'failed' ? stepButton(view, 'retry', 'Try again', { primary: true }) : null,
-    !ended && (view.phase === 'asking' || view.phase === 'thinking' || view.failedAt === 'turn') ? stepButton(view, 'enough', 'Enough, write the brief', { ghost: true }) : null,
+    !ended && (view.phase === 'asking' || view.phase === 'thinking' || view.failedAt === 'turn') ? stepButton(view, 'enough', 'Enough, write what it does', { ghost: true }) : null,
     view.phase === 'finishing' ? null : stepButton(view, 'discard', 'Discard', { ghost: true }),
   );
   return row.length === 0 ? null : el('div', { class: 'feature-buttons interview-buttons' }, ...row);

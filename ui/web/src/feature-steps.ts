@@ -229,7 +229,7 @@ export function stepStatuses(input: StepInput): StepStatus[] {
     const reached = current !== null && isReached(def.name, current);
     const unwritten = input.legacy === true && stepIndex(def.name) < stepIndex('build');
     if (unwritten) {
-      return { def, state: reached ? ('done' as const) : ('todo' as const), reached: false, line: reached ? 'no text' : '' };
+      return { def, state: reached ? ('done' as const) : ('todo' as const), reached: false, line: reached ? 'made outside this page' : '' };
     }
     return { def, state: stateOf(def, current, input), reached, line: reached ? lineOf(def, input) : '' };
   });

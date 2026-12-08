@@ -37,12 +37,16 @@ const visibleDocument = (page: Page): ReturnType<Page['locator']> => page.locato
 const boardCard = (page: Page): ReturnType<Page['locator']> => visibleView(page).locator(`a.fc[data-feature="${ID}"]`);
 const stepOf = (page: Page, name: string, also = ''): ReturnType<Page['locator']> => visibleFeature(page).locator(`.fstep[data-step="${name}"]${also}`);
 
+/** What each text is about, as the buttons of its step say. */
+const WHAT: Readonly<Record<string, string | undefined>> = { brief: 'what it does', design: 'how it is built', slices: 'the parts' };
+
 /** Asks the writer to write the document on screen. */
 async function writeDocument(page: Page, doc: string, idea: string): Promise<void> {
   const view = visibleDocument(page);
-  await view.getByLabel(`What the ${doc} should cover`).fill(idea);
-  await view.getByRole('button', { name: `Write the ${doc}` }).click();
-  await view.locator('.doc-states .pill', { hasText: 'review clean' }).waitFor({ timeout: 60_000 });
+  const what = WHAT[doc] ?? doc;
+  await view.getByLabel(`A note about ${what}`).fill(idea);
+  await view.getByRole('button', { name: `Write ${what}` }).click();
+  await view.locator('button:not([disabled])', { hasText: /^Approve/u }).waitFor({ timeout: 60_000 });
 }
 
 describe('the product stage in a browser', () => {
@@ -155,8 +159,8 @@ describe('the product stage in a browser', () => {
     await below.getByRole('button', { name: 'Have it fixed' }).click();
     await view.locator('details.doc-technical > summary').click();
     await view.locator('details.doc-technical details', { hasText: 'Round 2' }).waitFor({ timeout: 60_000 });
-    await view.locator('.doc-states .pill', { hasText: 'review clean' }).waitFor({ timeout: 60_000 });
-    assert.equal(await view.locator('.finding-card', { hasText: 'Name the broker' }).count(), 0);
+    await below.waitFor({ state: 'detached', timeout: 60_000 });
+    await view.locator('button:not([disabled])', { hasText: /^Approve/u }).waitFor({ timeout: 60_000 });
     assertQuiet(problems);
   });
 
@@ -232,7 +236,7 @@ describe('the product stage in a browser', () => {
     await group.waitFor();
     assert.equal(await group.locator('.phase-badge').innerText(), 'PRODUCT');
     await group.locator('.turn-item').getByRole('link', { name: 'Read it and decide' }).click();
-    await visibleDocument(page).locator('.doc-states .pill', { hasText: 'review clean' }).waitFor();
+    await visibleDocument(page).locator('button:not([disabled])', { hasText: /^Approve/u }).waitFor();
     assert.match(page.url(), new RegExp(`/p/alpha/features/${ID}/brief$`, 'u'));
     assertQuiet(problems);
   });

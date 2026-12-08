@@ -1,7 +1,7 @@
 import type { ProjectSnapshotData } from '../../../src/api/contract.js';
 import type { FeatureDetail, FeaturesData, FeatureSummary } from '../../../src/api/feature-contract.js';
 import { changesPath } from '../diff/paths.js';
-import { el, mono, present, type Child } from '../dom.js';
+import { el, present, type Child } from '../dom.js';
 import { featureLine, featureMarker, featureTitle } from '../feature-board.js';
 import { changeSignature, changeSizeOf, ensureFeatureChange } from '../feature-changes.js';
 import { findFeature, type FoundFeature } from '../feature-lookup.js';
@@ -22,6 +22,7 @@ import { createPartsSection } from './parts-section.js';
 import { stepBarEl } from './step-bar.js';
 import { createStepConversations } from './step-conversations.js';
 import { usageTable } from './usage-table.js';
+import { problemNode } from './problem.js';
 
 const SECTION = 'section-label mono';
 
@@ -121,7 +122,7 @@ function problemNodes(): Node[] {
   if (error.code === UNSUPPORTED) {
     return [el('div', { class: 'panel feature-unsupported', role: 'status' }, el('h2', {}, 'This tinysdd cannot run the document loop yet'), el('p', {}, error.message))];
   }
-  return [el('p', { class: 'file-error' }, `${error.message} `, mono(error.code, 'muted'))];
+  return [problemNode(error)];
 }
 
 function missingNodes(projectId: string, feature: string, loaded: boolean): Node[] {

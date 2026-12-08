@@ -13,6 +13,7 @@ import type { State } from '../store.js';
 import { noticeNode } from './feature-ui.js';
 import { createNewIdea } from './new-idea.js';
 import { conversationsOf } from './step-conversations.js';
+import { problemNode } from './problem.js';
 
 export interface FeaturesView {
   readonly root: HTMLElement;
@@ -97,7 +98,7 @@ function drawBoard(slots: Slots, state: State, projectId: string, blockedMessage
   const blocked = blockedMessage !== null;
   if (error !== null && !blocked) {
     slots.lead.replaceChildren();
-    slots.board.set(['error', error], () => [el('p', { class: 'file-error' }, `${error.message} `, mono(error.code, 'muted'))]);
+    slots.board.set(['error', error], () => [problemNode(error)]);
     return;
   }
   const loading = view === null || (data === null && !blocked);

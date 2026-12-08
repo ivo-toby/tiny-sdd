@@ -3,7 +3,7 @@ import { addThread, showLatest, UNSUPPORTED } from '../features-controller.js';
 import { shortDigest } from '../features-model.js';
 import { STEP_DEFS } from '../feature-steps.js';
 import { documentKey, features, flagOf, isBehind, setFlag } from '../features-store.js';
-import { el, mono, present } from '../dom.js';
+import { el, present } from '../dom.js';
 import { Region } from '../region.js';
 import type { State } from '../store.js';
 import { bindNotes, decisionNodes, startPanel } from './document-actions.js';
@@ -11,6 +11,7 @@ import { createDocumentBody, type DocumentBody } from './document-body.js';
 import { fileBar, openFile } from './document-file-bar.js';
 import { stillOpenNodes } from './document-open.js';
 import { belowNode, roundsNode, threadsNode } from './document-side.js';
+import { problemNode } from './problem.js';
 
 export interface DocumentPage {
   readonly root: HTMLElement;
@@ -19,22 +20,22 @@ export interface DocumentPage {
 
 const SELECTION_SETTLE_MS = 250;
 const MUTED = 'pill-muted';
-const FILE_ERROR = 'file-error';
 const ENDED: readonly string[] = ['taken', 'rejected', 'resolved'];
 
-const STATE_WORD: Readonly<Record<Document['state'], string>> = { missing: 'missing', draft: 'draft', approved: 'approved', stale: 'stale', skipped: 'skipped' };
+/** Only what the decision block does not already say: a draft or a missing text has no chip. */
+const STATE_WORD: Readonly<Record<Document['state'], string | null>> = { missing: null, draft: null, approved: 'approved', stale: 'changed since you approved it', skipped: 'skipped' };
 const STATE_PILL: Readonly<Record<Document['state'], string>> = { missing: MUTED, draft: MUTED, approved: 'pill-ok', stale: 'pill-stale', skipped: MUTED };
 const LOOP_PILL: Readonly<Record<FeatureLoopState, { readonly tone: string; readonly text: string }>> = {
-  writing: { tone: 'running', text: 'the writer writes' },
-  reviewing: { tone: 'running', text: 'the reviewer reviews' },
-  clean: { tone: 'ok', text: 'review clean' },
-  limit: { tone: 'turn', text: 'round limit reached' },
-  failed: { tone: 'blocked', text: 'run failed' },
+  writing: { tone: 'running', text: 'being written' },
+  reviewing: { tone: 'running', text: 'being checked' },
+  clean: { tone: 'ok', text: '' },
+  limit: { tone: 'turn', text: 'the checks did not settle it' },
+  failed: { tone: 'blocked', text: 'did not finish' },
   stopped: { tone: 'muted', text: 'stopped' },
 };
 
 function loopPill(view: Document): Node | null {
-  if (view.loop === null) {
+  if (view.loop === null || view.loop.state === 'clean') {
     return null;
   }
   const pill = LOOP_PILL[view.loop.state];
@@ -49,7 +50,7 @@ function stepLabel(doc: Document['doc']): string {
 function headNodes(view: Document, shown: Document): Node[] {
   return present(
     el('h2', { class: 'doc-heading' }, stepLabel(view.doc)),
-    el('div', { class: 'doc-states' }, el('span', { class: `pill ${STATE_PILL[shown.state]}` }, STATE_WORD[shown.state]), loopPill(view)),
+    el('div', { class: 'doc-states' }, STATE_WORD[shown.state] === null ? null : el('span', { class: `pill ${STATE_PILL[shown.state]}` }, STATE_WORD[shown.state]), loopPill(view)),
   );
 }
 
@@ -70,7 +71,7 @@ function problemNodes(): Node[] {
   if (error.code === UNSUPPORTED) {
     return [el('div', { class: 'panel feature-unsupported', role: 'status' }, el('h2', {}, 'This tinysdd cannot run the document loop yet'), el('p', {}, error.message))];
   }
-  return [el('div', { class: 'panel' }, el('p', { class: FILE_ERROR }, `${error.message} `, mono(error.code, 'muted')))];
+  return [el('div', { class: 'panel' }, problemNode(error))];
 }
 
 interface Sides {

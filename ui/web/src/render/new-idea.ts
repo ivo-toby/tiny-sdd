@@ -19,7 +19,7 @@ const OPEN = 'new:brief-open';
 /** "I have a brief already": a title and the path of a file of the project, with the same file suggestions the review notes field has. */
 function briefForm(projectId: string): HTMLFormElement {
   const title = textField(TITLE, 'input', { 'aria-label': 'Title of the feature', placeholder: 'Notifications for new reviews' });
-  const file = textField(FILE, 'input', { 'aria-label': 'Path of the brief in the project', placeholder: 'docs/notify-brief.md', class: 'mono' });
+  const file = textField(FILE, 'input', { 'aria-label': 'Path of the file in the project', placeholder: 'docs/notify-brief.md', class: 'mono' });
   const submit = featureButton({ label: 'Create feature', busy: 'from-file', primary: true }, () => undefined);
   submit.type = 'submit';
   const cancel = featureButton({ label: 'Cancel', ghost: true }, () => {
@@ -38,7 +38,7 @@ function briefForm(projectId: string): HTMLFormElement {
   const form = el(
     'form',
     { class: 'brief-form' },
-    el('p', { class: 'muted help' }, 'The file becomes the brief of a new feature, as it is. You then send it to review, or approve it.'),
+    el('p', { class: 'muted help' }, 'The file becomes the text of what the new feature does, as it is. You then have it checked, or approve it.'),
     el('label', { class: 'feature-field' }, el('span', { class: 'field-label' }, 'Title'), title),
     el('div', { class: 'feature-field brief-file' }, el('label', { class: 'field-label' }, 'File in the project', file), ...choices),
     el('div', { class: 'feature-buttons' }, submit, cancel),

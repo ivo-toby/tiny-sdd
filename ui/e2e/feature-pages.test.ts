@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
 import { asks, clean, type Step } from '../dist/features/engine-rig.js';
+import { touchTasks } from '../dist/api/harness.js';
 import { makeTempDir } from '../dist/testing.js';
 import { assertQuiet, DESKTOP, PHONE, SHOTS, startFeatureRig, type FeatureRig } from './feature-rig.ts';
 
@@ -31,6 +32,13 @@ function partsFixture(): string {
   const file = join(makeTempDir(), 'next.json');
   writeFileSync(file, JSON.stringify({ ok: true, data: { schemaVersion: 1, tasks: [task('B-001', ID, 1), task('L-001', null, 2)], next: null } }));
   return file;
+}
+
+/** The briefs of the two parts, each with the title line a brief has, so the cards say what the part is. */
+function writeBriefs(project: string): void {
+  mkdirSync(join(project, 'briefs'), { recursive: true });
+  writeFileSync(join(project, 'briefs', 'B-001.md'), '# Task B-001: Read the broker list\n\nThe broker list is read from the file the operator names.\n');
+  writeFileSync(join(project, 'briefs', 'L-001.md'), '# Task L-001: Print the usage text\n\nThe command prints its usage text when it gets no arguments.\n');
 }
 
 const visibleBoard = (page: Page): ReturnType<Page['locator']> => page.locator('.view-features:not([hidden])');
@@ -60,6 +68,8 @@ describe('the features as pages in a browser', () => {
 
   const newRig = async (): Promise<FeatureRig> => {
     const rig = await startFeatureRig({ next: partsFixture() });
+    writeBriefs(rig.project);
+    touchTasks(rig.project, 1);
     rigs.push(rig);
     rig.setScript(steps(rig));
     rig.createChange(ID, 'Broker recut');
@@ -130,9 +140,9 @@ describe('the features as pages in a browser', () => {
     await lane(page, 'idea').locator('a.fc-interview').waitFor({ timeout: LONG_WAIT });
     await lane(page, 'brief').locator(`a.fc[data-feature="${ID}"]`).click();
     const doc = visibleDocument(page);
-    await doc.getByLabel('What the brief should cover').fill('A broker between two systems.');
-    await doc.getByRole('button', { name: 'Write the brief' }).click();
-    await doc.locator('.doc-states .pill', { hasText: 'review clean' }).waitFor({ timeout: LONG_WAIT });
+    await doc.getByLabel('A note about what it does').fill('A broker between two systems.');
+    await doc.getByRole('button', { name: 'Write what it does' }).click();
+    await doc.locator('button:not([disabled])', { hasText: /^Approve/u }).waitFor({ timeout: LONG_WAIT });
     await page.goto(new URL('/p/alpha/inbox', page.url()).href);
     const inbox = visibleInbox(page);
     const feature = inbox.locator(`.inbox-group[data-group="feature:${ID}"]`);
@@ -174,13 +184,34 @@ describe('the features as pages in a browser', () => {
     assertQuiet(problems.filter((line) => !line.includes('status of 404')));
   });
 
+  it('shows an error of the CLI as one plain sentence with its code, and the raw text only behind technical details', async () => {
+    const rig = await newRig();
+    const { page } = await rig.open(await chromiumOnce(), { path: '/p/alpha' });
+    await visibleBoard(page).locator(`a.fc[data-feature="${ID}"]`).waitFor();
+    const dump = "tinysdd did not print a JSON envelope (exit 1). stderr: undefined at resolve (node:path:1257:7) at replay (file:///tmp/stub/tinysdd.mjs:33:28) { code: 'ERR_INVALID_ARG_TYPE' }";
+    await page.route('**/api/projects/alpha/features', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { code: 'TINYSDD_INVALID_OUTPUT', message: dump } }) }));
+    for (const path of ['/p/alpha/features', `/p/alpha/features/${ID}`]) {
+      await page.goto(new URL(path, page.url()).href);
+      const problem = page.locator('.view:not([hidden]) .problem');
+      await problem.waitFor();
+      const shown = await problem.locator('p.file-error').innerText();
+      assert.match(shown, /Something went wrong/u);
+      assert.match(shown, /TINYSDD_INVALID_OUTPUT/u);
+      assert.doesNotMatch(shown, /stderr|node:path|\.mjs|envelope/u);
+      const details = problem.locator('details.problem-details');
+      assert.equal(await details.getAttribute('open'), null);
+      await details.locator('summary').click();
+      assert.match(await details.locator('.problem-raw').innerText(), /stderr: undefined at resolve/u);
+    }
+  });
+
   it('draws the board, a feature page and the Inbox in both themes at desktop and phone width without horizontal scroll', async () => {
     const rig = await newRig();
     for (const scheme of ['dark', 'light'] as const) {
       for (const [name, size] of [['desktop', DESKTOP], ['phone', PHONE]] as const) {
         const { page, context, problems } = await rig.open(await chromiumOnce(), { size, scheme, path: '/p/alpha' });
         await visibleBoard(page).locator(`a.fc[data-feature="${ID}"]`).waitFor();
-        for (const [label, path, ready] of [['board', '/p/alpha', 'a.fc-loose'], ['feature', `/p/alpha/features/${ID}`, '.step-bar'], ['inbox', '/p/alpha/inbox', '.inbox-group']] as const) {
+        for (const [label, path, ready] of [['board', '/p/alpha', 'a.fc-loose'], ['feature', `/p/alpha/features/${ID}`, '.doc-start'], ['inbox', '/p/alpha/inbox', '.inbox-group']] as const) {
           await page.goto(new URL(path, page.url()).href);
           await page.locator(`.view:not([hidden]) ${ready}`).first().waitFor();
           await page.screenshot({ path: join(SHOTS, `feature-pages-${label}-${scheme}-${name}.png`), fullPage: true });

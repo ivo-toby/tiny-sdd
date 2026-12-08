@@ -16,7 +16,7 @@ export interface DocumentCardText {
 
 const READ_BUTTON = 'Read it and decide';
 
-type Place = DocName | 'idea' | 'build';
+type Place = DocName | 'idea' | 'build' | 'done';
 
 const STAGES: readonly { readonly place: Place; readonly who: string; readonly what: string }[] = [
   { place: 'idea', who: 'You', what: 'The idea' },
@@ -24,6 +24,7 @@ const STAGES: readonly { readonly place: Place; readonly who: string; readonly w
   { place: 'design', who: 'You read', what: 'How it is built' },
   { place: 'slices', who: 'You read', what: 'The parts' },
   { place: 'build', who: 'Worker', what: 'Building' },
+  { place: 'done', who: 'You', what: 'Done' },
 ];
 
 function stateAt(index: number, at: number): StepModel['state'] {
@@ -45,12 +46,16 @@ function stagesAt(current: Place): StepModel[] {
   }));
 }
 
-/** The text a document is, in the words of the page. */
-const PHRASE: Readonly<Record<DocName, string>> = { brief: 'the text of what it does', design: 'the text of how it is built', slices: 'the list of parts' };
+/** The step a text is, as the page names it everywhere: its number and its words. */
+const STEP_OF: Readonly<Record<DocName, { readonly number: number; readonly label: string }>> = {
+  brief: { number: 2, label: 'What it does' },
+  design: { number: 3, label: 'How it is built' },
+  slices: { number: 4, label: 'The parts' },
+};
 
 const NEXT: Readonly<Record<DocName, string>> = {
-  brief: 'Once you approve it, how it is built is written and checked by a second model.',
-  design: 'Once you approve it, the parts are written and checked by a second model.',
+  brief: 'Once you approve it, how it is built gets written and checked.',
+  design: 'Once you approve it, the parts get written and checked.',
   slices: 'Once you approve them, they become parts that are built one by one, and you say go for each.',
 };
 
@@ -59,7 +64,6 @@ function docOf(item: FeatureInboxItem): DocName {
 }
 
 interface Names {
-  readonly name: string;
   readonly doc: DocName;
   readonly item: FeatureInboxItem;
 }
@@ -70,20 +74,25 @@ function approveFollows(item: FeatureInboxItem): string {
   return item.doc === null ? 'Approving it moves the feature on.' : NEXT[item.doc];
 }
 
+function openStep(doc: DocName): string {
+  const { number, label } = STEP_OF[doc];
+  return `Open step ${String(number)}: ${label}`;
+}
+
 const WORDS: Readonly<Record<FeatureInboxItem['kind'], (names: Names) => Words>> = {
-  start: ({ name }) => ({ heading: `${name}: the next text can be written`, what: 'The feature is started, but the next text does not exist yet.', button: 'Open the feature', follows: 'A writer model drafts it and a second model checks it. It comes back here for you to read.' }),
-  approve: ({ name, doc, item }) => ({ heading: `${name}: ${PHRASE[doc]} waits for you to read`, what: 'A writer model wrote it and a second model found nothing left to fix.', button: READ_BUTTON, follows: approveFollows(item) }),
-  limit: ({ name, doc }) => ({ heading: `${name}: ${PHRASE[doc]} did not come out clean`, what: 'The writer and the second model kept finding things to fix, and the rounds you allowed are used.', button: READ_BUTTON, follows: 'You decide: approve it as it is, comment on a passage, or have it checked again.' }),
-  failed: ({ name, doc }) => ({ heading: `${name}: a run on ${PHRASE[doc]} failed`, what: 'The writing or the check stopped with an error.', button: 'Open it', follows: 'The page shows what went wrong and lets you start the run again.' }),
-  stopped: ({ name, doc }) => ({ heading: `${name}: a run on ${PHRASE[doc]} was stopped`, what: 'Someone stopped the writing or the check before it finished.', button: 'Open it', follows: 'The page lets you start the run again.' }),
-  register: ({ name }) => ({ heading: `${name}: the parts are approved and can be created`, what: 'Everything is approved. The list of parts is ready to become parts of the project.', button: 'Open the feature', follows: 'Each one becomes a part on the board, and you say go for each.' }),
-  proposal: ({ name, doc }) => ({ heading: `${name}: a proposed change to ${PHRASE[doc]} waits for you`, what: 'The writer suggested new words for a passage you commented on.', button: READ_BUTTON, follows: 'Use the new text or not. Nothing changes until you decide.' }),
+  start: ({ doc }) => ({ heading: `${STEP_OF[doc].label} is not written yet`, what: 'The feature has started, but this step has no text yet.', button: openStep(doc), follows: 'It gets written and checked. Then it comes back here for you to read.' }),
+  approve: ({ doc, item }) => ({ heading: `${STEP_OF[doc].label} waits for you to read`, what: 'It is written and checked, and nothing serious is left to fix.', button: READ_BUTTON, follows: approveFollows(item) }),
+  limit: ({ doc }) => ({ heading: `${STEP_OF[doc].label} still has open points after the checks`, what: 'It was checked as often as you allowed and still has points to fix.', button: READ_BUTTON, follows: 'You decide: approve it as it is, comment on a passage, or have it checked again.' }),
+  failed: ({ doc }) => ({ heading: `${STEP_OF[doc].label}: writing stopped with an error`, what: 'The writing or the check stopped with an error.', button: openStep(doc), follows: 'The page says what went wrong and lets you try again.' }),
+  stopped: ({ doc }) => ({ heading: `${STEP_OF[doc].label}: writing was stopped`, what: 'Someone stopped the writing or the check before it finished.', button: openStep(doc), follows: 'The page lets you try again.' }),
+  register: () => ({ heading: 'The parts are approved and can be created', what: 'Everything is approved. The list of parts is ready to become parts of the project.', button: openStep('slices'), follows: 'Each one becomes a part you say go for.' }),
+  proposal: ({ doc }) => ({ heading: `${STEP_OF[doc].label}: a suggested change waits for you`, what: 'The writer suggested new words for a passage you commented on.', button: READ_BUTTON, follows: 'Use the new text or not. Nothing changes until you decide.' }),
 };
 
 /** The heading, the sentence, the button and what follows, per kind of waiting document. */
 export function documentText(item: FeatureInboxItem): DocumentCardText {
   const steps = stagesAt(item.kind === 'register' ? 'slices' : docOf(item));
-  return { ...WORDS[item.kind]({ name: item.title ?? item.feature, doc: docOf(item), item }), steps };
+  return { ...WORDS[item.kind]({ doc: docOf(item), item }), steps };
 }
 
 /** What an interview card says: the question, what the answers so far are worth, and what follows. */
