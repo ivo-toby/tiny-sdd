@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
 import { asks, clean, type Step } from '../dist/features/engine-rig.js';
-import { touchTasks } from '../dist/api/harness.js';
 import { makeTempDir } from '../dist/testing.js';
 import { assertQuiet, DESKTOP, PHONE, SHOTS, startFeatureRig, type FeatureRig } from './feature-rig.ts';
 
@@ -34,11 +33,13 @@ function partsFixture(): string {
   return file;
 }
 
-/** The briefs of the two parts, each with the title line a brief has, so the cards say what the part is. */
+/** The briefs of the two parts, each with the title line a brief has, so the cards say what the part is; the page is told they changed. */
 function writeBriefs(project: string): void {
   mkdirSync(join(project, 'briefs'), { recursive: true });
   writeFileSync(join(project, 'briefs', 'B-001.md'), '# Task B-001: Read the broker list\n\nThe broker list is read from the file the operator names.\n');
   writeFileSync(join(project, 'briefs', 'L-001.md'), '# Task L-001: Print the usage text\n\nThe command prints its usage text when it gets no arguments.\n');
+  // The titles are read when the parts are; a new empty ledger file in the runs folder makes the daemon read the parts again.
+  writeFileSync(join(project, '.tinysdd', 'runs', 'ui-refresh.jsonl'), '');
 }
 
 const visibleBoard = (page: Page): ReturnType<Page['locator']> => page.locator('.view-features:not([hidden])');
@@ -69,7 +70,6 @@ describe('the features as pages in a browser', () => {
   const newRig = async (): Promise<FeatureRig> => {
     const rig = await startFeatureRig({ next: partsFixture() });
     writeBriefs(rig.project);
-    touchTasks(rig.project, 1);
     rigs.push(rig);
     rig.setScript(steps(rig));
     rig.createChange(ID, 'Broker recut');
