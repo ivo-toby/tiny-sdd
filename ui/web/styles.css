@@ -327,12 +327,12 @@ code,
 
 .button.ghost {
   background: transparent;
-  border-color: transparent;
-  padding: 4px 8px;
+  border-color: var(--line);
+  padding: 4px 10px;
 }
 
 .button.ghost:hover:not(:disabled) {
-  border-color: var(--line-strong);
+  border-color: var(--accent);
   box-shadow: none;
 }
 
@@ -3893,42 +3893,59 @@ a.button.primary {
 .interview-answers {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
-  color: var(--ink-2);
-  font-size: 13px;
+  border-top: 1px solid var(--line);
+}
+
+.interview-answer {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
 }
 
 .interview-answer-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-  min-width: 0;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 10px;
 }
 
 .interview-tick {
   color: var(--ok);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.interview-qa {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: 80ch;
 }
 
 .interview-q {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .interview-a {
+  margin: 0;
   color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
 .interview-delegated {
   color: var(--muted);
   font-style: italic;
-}
-
-.interview-answer-row .button {
-  margin-left: auto;
+  font-weight: 400;
 }
 
 .interview-change {

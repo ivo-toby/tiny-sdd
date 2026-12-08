@@ -107,6 +107,8 @@ export interface FeatureSummary {
   readonly rounds: { readonly doc: DocName; readonly used: number; readonly max: number } | null;
   readonly findings: FindingCounts | null;
   readonly openQuestions: OpenQuestions;
+  /** When the folder of the change was made (ISO); the board shows the newest feature of a lane first. Null when it cannot be read. */
+  readonly createdAt: string | null;
 }
 
 /** `GET /api/projects/:id/features`. */

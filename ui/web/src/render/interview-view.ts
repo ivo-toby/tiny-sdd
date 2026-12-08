@@ -67,8 +67,20 @@ function answerControls(view: InterviewView, question: InterviewQuestionView, on
   return el('div', { class: 'interview-controls' }, options.length === 0 ? null : el('div', { class: 'interview-options' }, ...options, decide), options.length === 0 ? el('div', { class: 'interview-options' }, decide) : null, typedAnswer(view, question, onDone));
 }
 
-function answerLine(view: InterviewView, question: InterviewQuestionView): HTMLElement {
+/** One answered question: the question above, the answer under it in the stronger ink, and the button (if any) at the right. */
+function answerRow(question: InterviewQuestionView, change: HTMLElement | null): HTMLElement {
   const { answer } = question;
+  const said = answer?.kind === 'delegated' ? el('span', { class: 'interview-delegated' }, 'left to the writer') : (answer?.text ?? '');
+  return el(
+    'div',
+    { class: 'interview-answer-row' },
+    el('span', { class: 'interview-tick', 'aria-hidden': 'true' }, '✓'),
+    el('div', { class: 'interview-qa' }, el('p', { class: 'interview-q' }, question.text), el('p', { class: 'interview-a' }, said)),
+    change,
+  );
+}
+
+function answerLine(view: InterviewView, question: InterviewQuestionView): HTMLElement {
   const editKey = `iv:${view.id}:edit:${String(question.n)}`;
   const open = flagOf(editKey);
   const change = featureButton({ label: open ? 'Keep it' : 'Change', ghost: true }, () => {
@@ -79,11 +91,10 @@ function answerLine(view: InterviewView, question: InterviewQuestionView): HTMLE
   change.setAttribute('aria-label', `${open ? 'Keep' : 'Change'} the answer to question ${String(question.n)}`);
   change.setAttribute('aria-expanded', String(open));
   change.disabled = locked(view);
-  const said = answer?.kind === 'delegated' ? el('span', { class: 'interview-delegated' }, 'left to the writer') : (answer?.text ?? '');
   return el(
     'li',
     { class: 'interview-answer', 'data-question': String(question.n) },
-    el('div', { class: 'interview-answer-row' }, el('span', { class: 'interview-tick', 'aria-hidden': 'true' }, '✓'), el('span', { class: 'interview-q' }, question.text), el('span', { class: 'interview-a' }, ' — ', said), change),
+    answerRow(question, change),
     open ? el('div', { class: 'interview-change' }, el('p', { class: 'muted help' }, 'A new answer drops the questions after this one; the interview continues from here.'), answerControls(view, question, () => {
       setFlag(editKey, false);
     })) : null,
@@ -168,9 +179,7 @@ export function interviewsKey(views: readonly InterviewView[]): unknown {
 }
 
 function recordLine(question: InterviewQuestionView): HTMLElement {
-  const { answer } = question;
-  const said = answer?.kind === 'delegated' ? el('span', { class: 'interview-delegated' }, 'left to the writer') : (answer?.text ?? '');
-  return el('li', { class: 'interview-answer' }, el('div', { class: 'interview-answer-row' }, el('span', { class: 'interview-tick', 'aria-hidden': 'true' }, '✓'), el('span', { class: 'interview-q' }, question.text), el('span', { class: 'interview-a' }, ' — ', said)));
+  return el('li', { class: 'interview-answer' }, answerRow(question, null));
 }
 
 /** The idea, every question with its answer, and how the interview ended: what step 1 of a feature shows. */

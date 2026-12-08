@@ -85,6 +85,7 @@ export interface SummaryInput {
   readonly feature: StoredFeature | undefined;
   readonly settings: FeatureSettingsView;
   readonly decisions: number;
+  readonly createdAt: string | null;
 }
 
 function modelName(model: { readonly provider: string; readonly model: string } | null): string | null {
@@ -111,6 +112,7 @@ export function summarize(input: SummaryInput): FeatureSummary {
     rounds: doc === null || loop === undefined ? null : { doc, used: usedRounds(loop), max: loop.maxRounds },
     findings: loop === undefined ? null : findingCounts(loop),
     openQuestions: openQuestions(feature, input.decisions),
+    createdAt: input.createdAt,
   };
 }
 

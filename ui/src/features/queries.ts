@@ -5,7 +5,7 @@ import { fail, ok, type Result } from '../result.js';
 import type { ChangeStatus } from '../tinysdd/change-types.js';
 import { isDocName } from '../tinysdd/change-types.js';
 import { liveOf } from './run-ops.js';
-import { countOpenDecisions, readDocFiles } from './docs.js';
+import { countOpenDecisions, featureCreatedAt, readDocFiles } from './docs.js';
 import { isFeatureId, noProject, type Core, type Prepared } from './core.js';
 import { isActive, judgedRound, loopView, perDoc } from './model.js';
 import { resolveFeatureSettings, settingsView } from './settings.js';
@@ -45,7 +45,7 @@ export async function listFeatures(core: Core, projectId: string): Promise<Resul
   const features = await Promise.all(
     listed.value.map(async (entry) => {
       const decisions = entry.valid && entry.stage === 'slices' ? await countOpenDecisions(project.ref.path, entry.id) : 0;
-      return summarize({ entry, feature: core.get(featureKey(projectId, entry.id)), settings, decisions });
+      return summarize({ entry, feature: core.get(featureKey(projectId, entry.id)), settings, decisions, createdAt: await featureCreatedAt(project.ref.path, entry.id) });
     }),
   );
   return ok({ support: supportView(support.value), settings, features, interviews: inProgress(core, project) });
@@ -70,13 +70,14 @@ export async function featureDetail(core: Core, projectId: string, featureId: st
     return listed.ok ? fail('FEATURE_NOT_FOUND', `The project has no change "${featureId}".`) : listed;
   }
   const decisions = await countOpenDecisions(project.ref.path, featureId);
+  const createdAt = await featureCreatedAt(project.ref.path, featureId);
   const documents = perDoc((doc) => {
       const document = status.documents[doc];
       const loop = feature?.docs[doc];
       return { state: document.state, digest: document.digest, version: versionOf(feature, doc, document.digest), files: document.files.map((file) => ({ path: file.path, bytes: file.bytes })), loop: loop === undefined ? null : loopView(loop, liveOf(core, prepared.value, loop)), openThreads: openThreads(feature).filter((thread) => thread.doc === doc).length };
   });
   const decided = perDoc((doc) => ({ approval: status.documents[doc].approval === null ? null : { by: status.documents[doc].approval.by, at: status.documents[doc].approval.at }, skip: status.documents[doc].skip }));
-  return ok({ support: supportView(support), summary: summarize({ entry, feature, settings, decisions }), documents, registration: registrationOf(status), acceptance: status.acceptance, settings, decisions: decided, interview: interviewOfFeature(core, project, featureId) });
+  return ok({ support: supportView(support), summary: summarize({ entry, feature, settings, decisions, createdAt }), documents, registration: registrationOf(status), acceptance: status.acceptance, settings, decisions: decided, interview: interviewOfFeature(core, project, featureId) });
 }
 
 export function parseDoc(value: string): Result<DocName> {

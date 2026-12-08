@@ -24,6 +24,7 @@ function feature(overrides: Partial<FeatureSummary> = {}): FeatureSummary {
     rounds: { doc: 'brief', used: 0, max: 3 },
     findings: { aboveThreshold: 0, belowThreshold: 0, belowOpen: 0 },
     openQuestions: { threads: 0, decisions: 0, total: 0 },
+    createdAt: null,
     ...overrides,
   };
 }
@@ -73,6 +74,11 @@ describe('the board', () => {
     assert.deepEqual(blocks.map((block) => block.phase), ['product', 'build']);
     assert.deepEqual(blocks[0]?.lanes.map((lane) => lane.cards.length), [0, 1, 0, 0]);
     assert.deepEqual(blocks[1]?.lanes.map((lane) => lane.cards.length), [1, 1]);
+  });
+
+  it('shows the newest feature of a lane first, and one without a known time last', () => {
+    const blocks = boardBlocks(input([feature({ id: 'old', title: 'Old', createdAt: '2026-11-01T10:00:00.000Z' }), feature({ id: 'unknown', title: 'Unknown' }), feature({ id: 'new', title: 'New', createdAt: '2026-12-08T10:00:00.000Z' })]));
+    assert.deepEqual(blocks[0]?.lanes[1]?.cards.map((card) => card.title), ['New', 'Old', 'Unknown']);
   });
 
   it('adds a card without a feature to the building lane only when something belongs to none', () => {

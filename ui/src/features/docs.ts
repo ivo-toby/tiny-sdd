@@ -1,5 +1,5 @@
 import { mkdirSync, statSync } from 'node:fs';
-import { readdir, realpath } from 'node:fs/promises';
+import { readdir, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { MAX_TASK_FILE_BYTES, readProjectFile } from '../api/task-files.js';
 import { writeFileAtomic } from '../projects/registry.js';
@@ -18,6 +18,16 @@ const MAX_SLICE_JSON_BYTES = 65_536;
 /** `changes/<id>`: the one folder the daemon writes documents in. */
 export function changeFolder(featureId: string): string {
   return `changes/${featureId}`;
+}
+
+/** When the folder of a change was made: its birth time, or its last change where the file system keeps no birth time. Null when it cannot be read. */
+export async function featureCreatedAt(projectPath: string, featureId: string): Promise<string | null> {
+  try {
+    const info = await stat(join(projectPath, changeFolder(featureId)));
+    return new Date(info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs).toISOString();
+  } catch {
+    return null;
+  }
 }
 
 export interface DocFileView {

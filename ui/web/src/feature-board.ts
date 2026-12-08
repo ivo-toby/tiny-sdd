@@ -225,16 +225,29 @@ function laneOf(feature: FeatureCore): FeatureStepName {
   return currentStepOf(feature) ?? 'idea';
 }
 
+/** The newest feature first, so one that was just made is at the top of its lane; features without a known time come last, by id. */
+function newestFirst(features: readonly FeatureSummary[]): FeatureSummary[] {
+  return [...features].sort((left, right) => {
+    if (left.createdAt === right.createdAt) {
+      return left.id.localeCompare(right.id);
+    }
+    if (left.createdAt === null || right.createdAt === null) {
+      return left.createdAt === null ? 1 : -1;
+    }
+    return right.createdAt.localeCompare(left.createdAt);
+  });
+}
+
 /** The board: PRODUCT with the lanes 1 to 4 and BUILD with 5 and 6. An interview is a card of lane 1, "Without a feature" one of lane 5. */
 export function boardBlocks(input: BoardInput): Block[] {
   const cards = new Map<FeatureStepName, BoardCard[]>(STEP_DEFS.map((def) => [def.name, []]));
   const put = (lane: FeatureStepName, card: BoardCard): void => {
     cards.get(lane)?.push(card);
   };
-  for (const interview of input.interviews) {
+  for (const interview of [...input.interviews].sort((left, right) => right.createdAt.localeCompare(left.createdAt))) {
     put('idea', interviewCard(input.projectId, interview));
   }
-  for (const feature of input.features) {
+  for (const feature of newestFirst(input.features)) {
     put(laneOf(feature), featureCard({ projectId: input.projectId, feature, view: input.view, waiting: input.waiting }));
   }
   if (input.loose !== null) {

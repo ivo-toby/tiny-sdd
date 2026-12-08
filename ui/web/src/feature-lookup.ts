@@ -22,6 +22,7 @@ export function legacyFeature(id: string, view: Pick<ProjectView, 'features'>): 
     rounds: null,
     findings: null,
     openQuestions: { threads: 0, decisions: 0, total: 0 },
+    createdAt: null,
   };
 }
 
