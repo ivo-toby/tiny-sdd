@@ -94,7 +94,7 @@ describe('the board', () => {
 
 describe('features that only the tasks know', () => {
   it('lists a name from the tasks that the list does not have, and finds it once the list is read', () => {
-    const project = view({ tasks: [task('a', { feature: 'old' }), task('b', { feature: 'notify' }), task('c')] });
+    const project = view({ tasks: [task('a', { feature: 'old' }), task('b', { feature: 'notify' }), task('c', { feature: null })] });
     assert.deepEqual(legacyNames(project, new Set(['notify'])), ['old']);
     assert.equal(findFeature('old', listOf([]), project)?.legacy, true);
     assert.equal(findFeature('old', null, project), null);

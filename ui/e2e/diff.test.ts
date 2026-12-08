@@ -246,6 +246,21 @@ describe('the diff view in a browser', () => {
     assert.deepEqual(problems, []);
   });
 
+  it('offers the changes of a feature on its building step, with their size, and the way back to it', async () => {
+    const { page, problems } = await open();
+    await page.goto(url('/p/alpha/features/feat-one'));
+    const button = page.locator('.view-feature:not([hidden]) a.changes-button');
+    await button.waitFor();
+    await page.locator('.view-feature:not([hidden]) a.changes-button .diff-plus').waitFor();
+    assert.match(await button.innerText(), /^Changes so far\s+\+\d+\s+−\d+/u);
+    await button.click();
+    await page.locator('.diff-file').first().waitFor();
+    assert.equal(new URL(page.url()).pathname, '/p/alpha/f/feat-one/changes');
+    await page.getByRole('link', { name: '← Back to the feature' }).click();
+    await page.locator('.view-feature:not([hidden]) a.changes-button').waitFor();
+    assert.deepEqual(problems.filter((line) => !line.includes('500')), []);
+  });
+
   it('draws hostile paths and text as text, and notes from the hook under their lines', async () => {
     const { page, problems } = await open();
     await page.goto(url('/p/alpha/t/T-002/changes'));

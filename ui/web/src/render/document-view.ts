@@ -162,7 +162,8 @@ function drawDocument(parts: Parts, target: Target, view: Document, shown: Docum
   const file = openFile(shown, key);
   const source = flagOf(`source:${key}`);
   const stamp = [features.version, key];
-  parts.layout.toggleAttribute('hidden', false);
+  const written = shown.files.length > 0;
+  parts.layout.toggleAttribute('hidden', !written);
   parts.head.set(stamp, () => headNodes(view, shown));
   parts.decision.set(stamp, () => decisionNodes(view, shown, target.projectId));
   parts.start.set(stamp, () => present(startPanel(view, key)));
@@ -174,7 +175,7 @@ function drawDocument(parts: Parts, target: Target, view: Document, shown: Docum
   }
   parts.sides.threads.set(stamp, () => threadsNode(view));
   parts.sides.below.set(stamp, () => belowNode(view));
-  parts.technical.set(stamp, () => technicalNodes(view, shown, key));
+  parts.technical.set([...stamp, written], () => (written ? technicalNodes(view, shown, key) : []));
 }
 
 function draw(parts: Parts, target: Target): void {
