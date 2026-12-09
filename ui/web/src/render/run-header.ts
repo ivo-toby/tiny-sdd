@@ -6,6 +6,7 @@ import { el, elapsedEl, mono, muted, pillEl } from '../dom.js';
 import { formatElapsed, formatTimestamp } from '../format.js';
 import { projectPath, taskPath, viewPath } from '../routes.js';
 import { runTabs } from './diff-head.js';
+import { typeLabel } from '../workers-model.js';
 import { runStatus, tokenLine, usedOfLimit, type RunStatus } from '../run-rows.js';
 import type { RunState, State } from '../store.js';
 
@@ -45,10 +46,15 @@ function labelled(name: string, value: string | null): Node | null {
   return value === null ? null : el('span', {}, `${name} `, mono(value));
 }
 
+function runnerText(info: RunInfoData | null): string | null {
+  const runner = info?.runner ?? null;
+  return runner === null ? null : typeLabel(runner);
+}
+
 function whoNodes(projectId: string, facts: Facts, info: RunInfoData | null): Node[] {
   const task = facts.taskId === null ? null : el('span', {}, 'Task ', el('a', { class: 'mono', href: taskPath(projectId, facts.taskId) }, facts.taskId));
   const started = info?.startedAt ?? null;
-  return [task, labelled('Worker', facts.worker), labelled('Model', info?.model ?? null), labelled('Runner', info?.runner ?? null), labelled('Started', started === null ? null : formatTimestamp(started))].filter((node) => node !== null);
+  return [task, labelled('Worker', facts.worker), labelled('Model', info?.model ?? null), labelled('Runner', runnerText(info)), labelled('Started', started === null ? null : formatTimestamp(started))].filter((node) => node !== null);
 }
 
 function factNodes(run: RunState): Node[] {

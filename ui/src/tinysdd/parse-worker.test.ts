@@ -18,14 +18,14 @@ describe('stateOfStatus', () => {
 describe('parseWorkerConfig', () => {
   it('reads the workers, the default and where each is defined', () => {
     const parsed = parseWorkerConfig({
-      config: { defaultWorker: 'a', workers: { a: { type: 'pi', provider: 'p', model: 'm', profile: 'x-v1' }, b: { type: 'pi', provider: 'p', model: 'n' } } },
+      config: { defaultWorker: 'a', workers: { a: { type: 'pi', provider: 'p', model: 'm', profile: 'x-v1' }, b: { type: 'opencode', provider: 'p', model: 'n', opencodeConfig: '/x/oc.json' } } },
       provenance: { workers: { b: { source: 'config.local.json' } } },
     });
     assert.deepEqual(parsed.ok && parsed.value, {
       defaultWorker: 'a',
       workers: [
-        { name: 'a', type: 'pi', provider: 'p', model: 'm', profileRef: 'x-v1', source: 'config.json' },
-        { name: 'b', type: 'pi', provider: 'p', model: 'n', profileRef: null, source: 'config.local.json' },
+        { name: 'a', type: 'pi', provider: 'p', model: 'm', opencodeConfig: null, profileRef: 'x-v1', source: 'config.json' },
+        { name: 'b', type: 'opencode', provider: 'p', model: 'n', opencodeConfig: '/x/oc.json', profileRef: null, source: 'config.local.json' },
       ],
     });
   });

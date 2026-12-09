@@ -15,6 +15,7 @@ export interface ConfiguredWorker {
   readonly type: string;
   readonly provider: string;
   readonly model: string;
+  readonly opencodeConfig: string | null;
   readonly profileRef: string | null;
   readonly source: 'config.json' | 'config.local.json';
 }
@@ -37,6 +38,7 @@ function workerOf(reader: ReturnType<typeof createReader>, name: string, value: 
     type: reader.str(source, path, 'type'),
     provider: reader.str(source, path, 'provider'),
     model: reader.str(source, path, 'model'),
+    opencodeConfig: reader.optStr(source, path, 'opencodeConfig'),
     profileRef: reader.optStr(source, path, 'profile'),
     source: sourceOf(provenance, name),
   };

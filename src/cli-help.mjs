@@ -386,13 +386,15 @@ const COMMANDS = [
   {
     command: 'worker set',
     group: 'Worker config',
-    summary: 'Create a worker or change its provider, model or profile in .tinysdd/config.json; a new model gets the profile measured on its route.',
-    usage: 'tinysdd [--json] [--project PATH] worker set --worker NAME [--provider ID] [--model ID] [--profile ID|PATH]',
+    summary: 'Create a worker or change its type, provider, model, OpenCode config file or profile in .tinysdd/config.json; a new model gets the profile measured on its route.',
+    usage: 'tinysdd [--json] [--project PATH] worker set --worker NAME [--type pi|opencode] [--provider ID] [--model ID] [--opencode-config PATH] [--profile ID|PATH]',
     flags: [
       { flag: '--worker NAME', description: 'worker to create or change', required: true },
       { flag: '--provider ID', description: 'provider id; required with --model when creating' },
       { flag: '--model ID', description: 'model id; the profile is matched on this exact route' },
       { flag: '--profile ID|PATH', description: 'explicit profile, required when several match the route' },
+      { flag: '--type pi|opencode', description: 'worker type; a new worker is pi unless told otherwise, and an existing worker keeps its type' },
+      { flag: '--opencode-config PATH', description: 'absolute path to the OpenCode config file that defines the provider; required for an opencode worker, refused for pi' },
     ],
     example: 'tinysdd worker set --worker coder --provider pi --model qwen3-30b',
   },

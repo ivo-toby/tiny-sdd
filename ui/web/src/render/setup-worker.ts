@@ -12,6 +12,8 @@ export interface WorkerForm {
 
 const DEFAULT_WORKER_NAME = 'worker';
 const PICK = 'Choose a profile.';
+const HELP_CLASS = 'muted help';
+const OPENCODE_NOTE = 'Initialising can only set up a Pi worker. To use an OpenCode worker, initialise the project without one, then add the worker under Settings, in the Workers card.';
 
 /** The profiles whose route is the chosen model: none (say so), one (used), or several (the operator picks). */
 class ProfileChooser {
@@ -32,7 +34,7 @@ class ProfileChooser {
       return [];
     }
     if (this.profiles === null) {
-      return [el('p', { class: 'muted help' }, 'The model profiles could not be read, so the worker is set up without a profile.')];
+      return [el('p', { class: HELP_CLASS }, 'The model profiles could not be read, so the worker is set up without a profile.')];
     }
     if (this.matches.length === 0) {
       return [
@@ -64,11 +66,11 @@ class ProfileChooser {
 
 function nameField(): { readonly node: HTMLElement; readonly input: HTMLInputElement } {
   const input = el('input', { id: 'worker-name', type: 'text', value: DEFAULT_WORKER_NAME, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'worker-name-help' });
-  const node = el('div', { class: 'setup-field' }, el('label', { for: 'worker-name', class: 'field-label' }, 'Worker name'), input, el('p', { id: 'worker-name-help', class: 'muted help' }, 'Lowercase letters, digits, - and _.'));
+  const node = el('div', { class: 'setup-field' }, el('label', { for: 'worker-name', class: 'field-label' }, 'Worker name'), input, el('p', { id: 'worker-name-help', class: HELP_CLASS }, 'Lowercase letters, digits, - and _.'));
   return { node, input };
 }
 
-/** The worker choice for `init`: a name, a Pi provider and model, and the profile that matches the model. */
+/** The worker choice for `init`, which makes Pi workers only: a name, a Pi provider and model, and the profile that matches the model. */
 export function createWorkerForm(options: SetupOptionsData | null, pi: PiModelsData | null): WorkerForm {
   const use = el('input', { id: 'use-worker', type: 'checkbox', checked: '' });
   const picker = createPicker(pi);
@@ -81,7 +83,7 @@ export function createWorkerForm(options: SetupOptionsData | null, pi: PiModelsD
   use.addEventListener('change', () => {
     fields.hidden = !use.checked;
   });
-  const root = el('fieldset', { class: 'setup-worker' }, el('legend', {}, 'Worker'), el('label', { class: 'check', for: 'use-worker' }, use, ' Set up a worker now'), fields);
+  const root = el('fieldset', { class: 'setup-worker' }, el('legend', {}, 'Worker'), el('label', { class: 'check', for: 'use-worker' }, use, ' Set up a worker now'), fields, el('p', { class: HELP_CLASS }, OPENCODE_NOTE));
   return {
     root,
     choice() {

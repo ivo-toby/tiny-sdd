@@ -285,6 +285,53 @@ describe('the workers in the settings view of a browser', () => {
     await context.close();
   });
 
+  it('makes an OpenCode worker from names read out of its config file, shows its type, and turns it into a Pi worker', async () => {
+    const file = join(makeTempDir(), 'opencode.json');
+    writeFileSync(file, JSON.stringify({ provider: { lab: { npm: '@ai-sdk/openai-compatible', options: { apiKey: 'sk-never-shown-0000' }, models: { 'qwen-oc': {}, 'gemma-oc': {} } }, skipme: { npm: '@ai-sdk/anthropic', models: { claude: {} } } } }));
+    const { context, page, problems } = await open(browser, rig);
+    await row(page, 'coder').locator('.worker-type', { hasText: 'Pi' }).waitFor();
+    const add = adder(page);
+    await add.getByLabel('Worker name').fill('oc');
+    await add.getByLabel('Type').selectOption('opencode');
+    assert.equal(await add.getByLabel('Provider').count(), 1, 'only the OpenCode provider field is in the form');
+    await add.getByLabel('OpenCode config file').fill(join(file, '..', 'missing.json'));
+    await add.getByText(/could not be read/u).waitFor();
+    await add.getByLabel('OpenCode config file').fill(file);
+    await add.getByText(/Suggestions come from that file: 1 provider\. 1 other provider of the file is left out/u).waitFor();
+    assert.deepEqual(await add.locator('datalist[id$="oc-providers"] option').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('value'))), ['lab']);
+    await add.getByLabel('Provider').fill('lab');
+    await eventually(async () => (await add.locator('datalist[id$="oc-models"] option').count()) === 2, 5000);
+    await add.getByLabel('Model').fill('qwen-oc');
+    await add.getByRole('button', { name: 'Add worker' }).click();
+    await row(page, 'oc').waitFor();
+    assert.deepEqual(configOf(rig).workers['oc'], { type: 'opencode', provider: 'lab', model: 'qwen-oc', opencodeConfig: file });
+    assert.equal(await page.locator('body').innerText().then((text) => text.includes('sk-never-shown')), false, 'no secret reaches the page');
+    const oc = row(page, 'oc');
+    await oc.locator('.worker-type', { hasText: 'OpenCode' }).waitFor();
+    assert.match(await oc.locator('.worker-summary').innerText(), /^OpenCode · lab · qwen-oc/u);
+    assert.equal(await oc.getByLabel('OpenCode config file').inputValue(), file);
+    await oc.getByLabel('Type').selectOption('pi');
+    assert.equal(await oc.getByLabel('OpenCode config file').count(), 0, 'the file field is gone for Pi');
+    await oc.getByRole('button', { name: 'Save' }).click();
+    await oc.locator('.settings-status').getByText(/^Saved worker oc\./u).waitFor();
+    assert.deepEqual(configOf(rig).workers['oc'], { type: 'pi', provider: 'lab', model: 'qwen-oc' });
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  it('shows the CLI refusal next to the config file field when an OpenCode worker has none', async () => {
+    const { context, page } = await open(browser, rig);
+    const second = row(page, 'second');
+    await second.getByLabel('Type').selectOption('opencode');
+    await second.getByRole('button', { name: 'Save' }).click();
+    const refusal = second.locator('.field-error:not([hidden])');
+    await refusal.waitFor();
+    assert.match(await refusal.innerText(), /needs --opencode-config/u);
+    assert.equal(await refusal.evaluate((node) => node.closest('.sfield')?.querySelector('input')?.id), 'worker-second-opencode-config');
+    assert.equal(configOf(rig).workers['second']?.['type'], 'pi', 'nothing was written');
+    await context.close();
+  });
+
   it('shows the workers read only, with one sentence about the upgrade, when the CLI is too old', async () => {
     old.harness.stub.set({ replay: { worker: 'handmade-worker-help-old.json' } });
     const { context, page } = await open(browser, old);
@@ -292,7 +339,7 @@ describe('the workers in the settings view of a browser', () => {
     await notice.waitFor();
     assert.match(await notice.innerText(), /has no `worker set, worker remove, worker default`, so the workers stay read only here: upgrade the CLI/u);
     await row(page, 'qwen').waitFor();
-    assert.match(await row(page, 'qwen').locator('.worker-summary').innerText(), /local · qwen3-coder-30b · no profile/u);
+    assert.match(await row(page, 'qwen').locator('.worker-summary').innerText(), /Pi · local · qwen3-coder-30b · no profile/u);
     assert.equal(await page.locator('.worker-panel').getByRole('button', { name: /Save|Remove|Make default|Add worker/u }).count(), 0, 'no control is shown');
     assert.equal(await page.locator('.worker-panel input:visible, .worker-panel select:visible').count(), 0, 'no field is shown');
     await page.locator('.worker-panel').screenshot({ path: join(SHOTS, 'settings-workers-readonly-dark-desktop.png') });

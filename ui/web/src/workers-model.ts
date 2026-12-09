@@ -3,22 +3,48 @@
 import type { ProfileChoice, ProfileOptionsData, ProfileState, WorkerChange, WorkerEntry } from '../../src/api/settings-contract.js';
 import type { Failure } from './api.js';
 
-/** The text of the three controls of a worker. `profile` is an explicit choice; empty means the CLI decides. */
+export type WorkerType = 'pi' | 'opencode';
+
+/** The small label of a worker type; a type this page does not know is shown as the CLI wrote it. */
+export function typeLabel(type: string): string {
+  if (type === 'pi') {
+    return 'Pi';
+  }
+  return type === 'opencode' ? 'OpenCode' : type;
+}
+
+/** The text of the controls of a worker. `profile` is an explicit choice; empty means the CLI decides. `opencodeConfig` is used for an OpenCode worker only. */
 export interface WorkerDraft {
+  readonly type: WorkerType;
+  readonly opencodeConfig: string;
   readonly provider: string;
   readonly model: string;
   readonly profile: string;
 }
 
-export type WorkerField = 'name' | 'provider' | 'model' | 'profile' | 'row';
+export type WorkerField = 'name' | 'type' | 'opencodeConfig' | 'provider' | 'model' | 'profile' | 'row';
 
 export function draftOf(entry: WorkerEntry | null): WorkerDraft {
-  return { provider: entry?.provider ?? '', model: entry?.model ?? '', profile: '' };
+  return { type: entry?.type === 'opencode' ? 'opencode' : 'pi', opencodeConfig: entry?.opencodeConfig ?? '', provider: entry?.provider ?? '', model: entry?.model ?? '', profile: '' };
+}
+
+function kindBody(saved: WorkerEntry | null, draft: WorkerDraft): Record<string, string> {
+  const before = draftOf(saved);
+  const body: Record<string, string> = {};
+  // A new Pi worker sends no type: the CLI's default is Pi, and a CLI older than --type still accepts it.
+  if (draft.type !== before.type) {
+    body['type'] = draft.type;
+  }
+  const config = draft.opencodeConfig.trim();
+  if (draft.type === 'opencode' && config !== '' && (draft.type !== before.type || config !== before.opencodeConfig)) {
+    body['opencodeConfig'] = config;
+  }
+  return body;
 }
 
 /** Only what differs from the saved worker; a new worker sends its provider and model whatever they are. */
 export function buildBody(saved: WorkerEntry | null, draft: WorkerDraft): Readonly<Record<string, string>> {
-  const body: Record<string, string> = {};
+  const body: Record<string, string> = kindBody(saved, draft);
   const before = draftOf(saved);
   for (const key of ['provider', 'model', 'profile'] as const) {
     const text = draft[key].trim();
@@ -34,20 +60,19 @@ export function isChanged(saved: WorkerEntry | null, draft: WorkerDraft): boolea
 }
 
 const ROW_CODES = ['WORKER_LAUNCH_RUNNING', 'WORKER_IS_DEFAULT', 'WORKER_IN_USE', 'WORKER_REFERENCED', 'WORKER_LOCAL_OVERRIDE', 'WORKER_NOT_FOUND'];
-const QUOTED = /"(provider|model|profile)"/u;
+const QUOTED = /"(provider|model|profile|type|opencodeConfig)"/u;
+const QUOTED_FIELDS: readonly WorkerField[] = ['provider', 'model', 'profile', 'type', 'opencodeConfig'];
+const NAMED_IN_TEXT: readonly (readonly [RegExp, WorkerField])[] = [
+  [/opencode[-_]?config/iu, 'opencodeConfig'],
+  [/--type/u, 'type'],
+  [/worker name/u, 'name'],
+  [/provider/u, 'provider'],
+  [/model/u, 'model'],
+];
 
 function fieldInText(message: string): WorkerField {
-  const quoted = QUOTED.exec(message)?.[1];
-  if (quoted === 'provider' || quoted === 'model' || quoted === 'profile') {
-    return quoted;
-  }
-  if (message.includes('worker name')) {
-    return 'name';
-  }
-  if (message.includes('provider')) {
-    return 'provider';
-  }
-  return message.includes('model') ? 'model' : 'row';
+  const quoted = QUOTED_FIELDS.find((field) => field === QUOTED.exec(message)?.[1]);
+  return quoted ?? NAMED_IN_TEXT.find(([pattern]) => pattern.test(message))?.[1] ?? 'row';
 }
 
 /** The code the CLI printed, or the daemon's own when the CLI was not asked. */

@@ -1037,13 +1037,23 @@ config. Use the worker commands, which write only the worker keys of
 tinysdd worker set --worker gemma --provider titan --model titan/llamacpp/gemma4-26b-a4b-256k
 tinysdd worker set --worker qwen --model titan/llamacpp/qwen3.6-35b-a3b-256k   # change the model of qwen
 tinysdd worker set --worker qwen --profile qwen36-v1                          # pick a profile explicitly
+tinysdd worker set --worker oc --type opencode --opencode-config /abs/opencode.json --provider lab --model qwen3   # an OpenCode worker
 tinysdd worker default --worker gemma
 tinysdd worker remove --worker qwen
 ```
 
 `worker set` creates a worker (it needs `--provider` and `--model`; the first
 worker of a project also becomes the default) or changes the given fields of an
-existing one and keeps every other key (`limits`, `skills`, ...). A new model
+existing one and keeps every other key (`limits`, `skills`, ...). `--type
+pi|opencode` picks the worker type (a new worker is Pi unless told otherwise; an
+existing one keeps its type). An OpenCode worker needs `--opencode-config`, the
+absolute path of the OpenCode config file that defines its provider; the path is
+refused for a Pi worker (`INVALID_ARGUMENT`), and switching an OpenCode worker
+to Pi drops it and says so in `warnings`. Profiles are matched on the model
+route, not on the worker type, so they work the same for both types (the
+OpenCode runner ignores the profile settings it does not support and says so at
+preflight). `init` only creates a Pi worker; for an OpenCode worker run `init`
+without worker flags, then `worker set --type opencode`. A new model
 gets the one profile measured on exactly that route; several matches fail with
 `PROFILE_MATCH_AMBIGUOUS` (rerun with `--profile ID`), a profile of another
 route with `PROFILE_ROUTE_MISMATCH`. A model with no profile leaves the worker

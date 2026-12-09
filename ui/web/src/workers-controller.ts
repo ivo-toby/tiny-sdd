@@ -1,4 +1,4 @@
-import type { ProfileOptionsData, WorkerChange, WorkersData } from '../../src/api/settings-contract.js';
+import type { OpenCodeModelsData, ProfileOptionsData, WorkerChange, WorkersData } from '../../src/api/settings-contract.js';
 import type { Failure, Reply } from './api.js';
 import { refreshOpenProject, sessionLost } from './settings-controller.js';
 import { notify } from './store.js';
@@ -79,6 +79,19 @@ export async function lookupProfiles(model: string): Promise<Done<ProfileOptions
     return noProject();
   }
   const reply = await workersApi.getProfileOptions(workers.projectId, model);
+  if (!reply.ok) {
+    sessionLost(reply.error);
+    return { ok: false, error: reply.error };
+  }
+  return { ok: true, value: reply.data };
+}
+
+/** The provider and model names of an OpenCode config file; a failure carries the plain sentence that says why the file cannot be listed. */
+export async function lookupOpenCodeModels(path: string): Promise<Done<OpenCodeModelsData>> {
+  if (workers.projectId === null) {
+    return noProject();
+  }
+  const reply = await workersApi.getOpenCodeModels(workers.projectId, path);
   if (!reply.ok) {
     sessionLost(reply.error);
     return { ok: false, error: reply.error };
