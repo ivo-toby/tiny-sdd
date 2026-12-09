@@ -16,6 +16,7 @@ import { emptyFeature } from './store.js';
 import type { UseFigures } from '../api/feature-contract.js';
 
 const KEY = `${PROJECT}\u0000${ID}`;
+const AT = { key: KEY, projectPath: '/p', featureId: ID };
 
 function value<T>(result: Result<T>): T {
   if (!result.ok) {
@@ -92,7 +93,7 @@ describe('the use of a writer and a reviewer round', () => {
       ['reviewer', 'review', 1, 'done', 'recorded', 'reviewer-provider/reviewer-model'],
     ]);
     assert.deepEqual(entries[0]?.tokens, { input: 120, output: 30, cacheRead: 0, cacheWrite: 0, reasoning: null });
-    assert.equal(entries[0]?.costUsd, 0.0021);
+    assert.equal(entries[0].costUsd, 0.0021);
     const lines = ledger(rig);
     assert.deepEqual(lines.map((line) => [line.feature, line.phase, line.model, line.input, line.output, line.cacheRead, line.cacheWrite, line.totalTokens]), [
       [ID, 'specify', 'writer-provider/writer-model', 120, 30, 0, 0, 150],
@@ -260,8 +261,8 @@ describe('writing waiting turns to the ledger', () => {
   it('writes each waiting turn once, also when two flushes run at the same time', async () => {
     const calls: string[] = [];
     const h = host([entry('a', 'pending'), entry('b', 'pending'), entry('c', 'pending')], calls);
-    await Promise.all([flushLedger(h, KEY, '/p', ID), flushLedger(h, KEY, '/p', ID)]);
-    await flushLedger(h, KEY, '/p', ID);
+    await Promise.all([flushLedger(h, AT), flushLedger(h, AT)]);
+    await flushLedger(h, AT);
     assert.deepEqual(calls.sort(), ['a', 'b', 'c']);
     assert.deepEqual(h.get(KEY)?.usage?.map((item) => item.ledger), ['recorded', 'recorded', 'recorded']);
   });
@@ -269,10 +270,10 @@ describe('writing waiting turns to the ledger', () => {
   it('never repeats a write that a restart cut off: it is marked as possibly missing', async () => {
     const calls: string[] = [];
     const h = host([entry('cut', 'recording')], calls);
-    await flushLedger(h, KEY, '/p', ID);
+    await flushLedger(h, AT);
     assert.deepEqual(calls, []);
     const marked = h.get(KEY)?.usage?.[0];
     assert.equal(marked?.ledger, 'failed');
-    assert.match(marked?.ledgerNote ?? '', /may be missing/u);
+    assert.match(marked.ledgerNote ?? '', /may be missing/u);
   });
 });

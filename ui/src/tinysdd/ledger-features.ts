@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { isRecord } from '../result.js';
 
 const FEATURE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
-const MAX_LEDGER_BYTES = 8 * 1024 * 1024;
+/** The core's own limit for a ledger: 8 MiB. */
+const MAX_LEDGER_BYTES = 8_388_608;
 
 /**
  * The features that name themselves in the project's usage ledger (`.tinysdd/runs/usage.jsonl`). A feature that has had interviews and

@@ -14,6 +14,8 @@ const GONE = 'gone';
 const NOT_A_FILE = 'not-a-file';
 /** At most this many changed files are hashed; more than that is itself reported as a change. */
 const MAX_FILES = 5000;
+/** The daemon writes this itself after each model turn (`usage record`, #273): a project that does not ignore `.tinysdd/runs/` must not see it as the writer's doing. */
+const OWN_LEDGER = '.tinysdd/runs/usage.jsonl';
 
 function listFiles(projectPath: string): Promise<Result<string[]>> {
   return new Promise((resolve) => {
@@ -66,7 +68,7 @@ export async function fingerprintOutside(projectPath: string, allowed: readonly 
   if (!listed.ok) {
     return listed;
   }
-  const names = listed.value.filter((name) => !inside(name, allowed)).sort();
+  const names = listed.value.filter((name) => !inside(name, allowed) && !name.startsWith(OWN_LEDGER)).sort();
   const marks = new Map<string, string>();
   for (const name of names.slice(0, MAX_FILES)) {
     marks.set(name, await markOf(projectPath, name));

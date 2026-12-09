@@ -9,7 +9,7 @@ import { checkEdit } from './docs.js';
 import type { FeatureDeps } from './ports.js';
 import { buildFeedbackMessage } from './prompts.js';
 import { modelName, resolveFeatureSettings, writerAgent, type WriterAgent } from './settings.js';
-import { recordTurn, usageId } from './usage.js';
+import { recordRun, usageId } from './usage.js';
 import { featureSessionFile, type Reason, type StoredFeature, type StoredThread, type ThreadMessage } from './store.js';
 
 /** Read and search only: a comment is answered with a proposal, never with an edit. */
@@ -139,8 +139,7 @@ export async function answerThread(ref: ThreadRef): Promise<void> {
   project.announce('features');
   const answer = await run.run();
   host.setThreadRun(threadKey(key, threadId), undefined);
-  const outcome = run.wasStopped ? 'stopped' : answer.ok ? 'done' : 'failed';
-  await recordTurn(host, { key, projectPath: project.ref.path, featureId: ref.featureId }, { id: usageId('thread', threadId), step: 'comment', doc: marked.doc, round: null, model: modelName(ready.value.writer), at: host.deps.now().toISOString(), outcome, usage: run.usage });
+  await recordRun(host, { key, projectPath: project.ref.path, featureId: ref.featureId }, { info: { id: usageId('thread', threadId), step: 'comment', doc: marked.doc, round: null, model: modelName(ready.value.writer), at: host.deps.now().toISOString() }, run, answered: answer.ok });
   if (!run.wasStopped) {
     if (answer.ok) {
       await settleAnswer(host, project, { key, featureId: ref.featureId, threadId, text: answer.value.text, seen: ready.value.doc.digest ?? '', files: ready.value.doc.files.map((file) => file.path) });

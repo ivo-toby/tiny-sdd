@@ -1,3 +1,4 @@
+import { plural } from './format.js';
 import type { DocumentUsageView, RoundUseView, UseFigures } from '../../src/api/feature-contract.js';
 
 const CENT = 0.01;
@@ -26,7 +27,7 @@ export function useText(figures: UseFigures, withWord = true): string {
   if (figures.known === 0) {
     return 'the model reported no use';
   }
-  const missing = figures.unknown === 0 ? '' : ` (${String(figures.unknown)} more ${figures.unknown === 1 ? 'turn' : 'turns'} reported nothing)`;
+  const missing = figures.unknown === 0 ? '' : ` (${plural(figures.unknown, 'more turn')} reported nothing)`;
   return `${numbers(figures, withWord ? 'tokens ' : '')}${missing}`;
 }
 

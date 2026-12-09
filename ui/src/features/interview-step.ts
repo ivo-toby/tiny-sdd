@@ -132,6 +132,13 @@ interface TurnUse {
   readonly usage: ReviewRun['usage'];
 }
 
+function interviewOutcome(turn: TurnUse): 'done' | 'failed' | 'stopped' {
+  if (turn.stopped) {
+    return 'stopped';
+  }
+  return turn.ok ? 'done' : 'failed';
+}
+
 /** What the turn used goes on the interview until the feature exists; the ledger needs a feature to name. */
 function keepUsage(core: Core, project: LoopProject, turn: TurnUse): void {
   const { started } = turn;
@@ -142,7 +149,7 @@ function keepUsage(core: Core, project: LoopProject, turn: TurnUse): void {
     round: null,
     model: turn.model,
     at: core.deps.now().toISOString(),
-    outcome: turn.stopped ? 'stopped' : turn.ok ? 'done' : 'failed',
+    outcome: interviewOutcome(turn),
     usage: turn.usage,
   });
   if (entry !== undefined) {
@@ -159,7 +166,7 @@ async function handOverUsage(core: Core, project: LoopProject, interviewId: stri
   const key = featureKey(project.ref.id, featureId);
   core.update(key, (feature) => withUsage(feature, entries));
   change(core, project.ref.id, interviewId, (current) => ({ ...current, usage: [] }));
-  await flushLedger(core, key, project.ref.path, featureId);
+  await flushLedger(core, { key, projectPath: project.ref.path, featureId });
 }
 
 interface Settled {

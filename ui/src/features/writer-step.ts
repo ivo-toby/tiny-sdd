@@ -10,7 +10,7 @@ import { decide } from './review-step.js';
 import { buildWriterMessage } from './prompts.js';
 import { modelName, resolveFeatureSettings, writerAgent, type WriterAgent } from './settings.js';
 import { endLoop, iso, loopOf, MAX_ATTEMPTS, runKey, type Ctx } from './step-kit.js';
-import { recordTurn, usageId } from './usage.js';
+import { recordRun, usageId } from './usage.js';
 import { featureSessionFile, withVersion, type QueuedFinding, type StoredDocLoop } from './store.js';
 
 /** One writer turn. Returns true when the loop changed state and the next step may follow. */
@@ -124,8 +124,7 @@ async function runWriter(ctx: Ctx, loop: StoredDocLoop): Promise<boolean> {
   const answer = await run.run();
   host.setRun(runKey(ctx.key, ctx.doc), undefined);
   const n = lastRound(loop).n;
-  const outcome = run.wasStopped ? 'stopped' : answer.ok ? 'done' : 'failed';
-  await recordTurn(host, { key: ctx.key, projectPath: project.ref.path, featureId: ctx.featureId }, { id: usageId(ctx.doc, 'writer', n), step: 'writer', doc: ctx.doc, round: n, model: modelName(made.value.writer), at: iso(host), outcome, usage: run.usage });
+  await recordRun(host, { key: ctx.key, projectPath: project.ref.path, featureId: ctx.featureId }, { info: { id: usageId(ctx.doc, 'writer', n), step: 'writer', doc: ctx.doc, round: n, model: modelName(made.value.writer), at: iso(host) }, run, answered: answer.ok });
   return settleWriter(ctx, { answered: answer.ok, failure: answer.ok ? undefined : answer.error, stopped: run.wasStopped, baseline: made.value.baseline, before: made.value.before });
 }
 

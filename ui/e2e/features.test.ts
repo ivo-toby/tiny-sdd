@@ -140,9 +140,10 @@ describe('the product stage in a browser', () => {
 
   it('shows what a round used, what the step used and what the whole feature used, also on a phone', async () => {
     const rig = await newRig();
-    const used = [{ input: 84120, output: 6310, cost: 0.41 }, { input: 12400, output: 900, cost: 0 }];
+    const writerUse = { input: 84120, output: 6310, cost: 0.41 };
+    const reviewerUse = { input: 12400, output: 900, cost: 0 };
     rig.setScript(briefSteps(rig, [clean()]).map((step) => {
-      const usage = step.when[0]?.startsWith('Write') === true ? used[0] : used[1];
+      const usage = step.when[0]?.startsWith('Write') === true ? writerUse : reviewerUse;
       return { ...step, answers: step.answers.map((answer) => ({ ...answer, usage })) };
     }));
     const { page, problems } = await cleanBrief(rig, PHONE);

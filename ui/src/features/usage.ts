@@ -113,19 +113,30 @@ export interface UsageHost {
   update(key: string, change: (feature: StoredFeature) => StoredFeature): StoredFeature | undefined;
 }
 
-function setLedger(host: UsageHost, key: string, id: string, ledger: LedgerState, ledgerNote: string | null): void {
-  host.update(key, (feature) => ({ ...feature, usage: (feature.usage ?? []).map((entry) => (entry.id === id ? { ...entry, ledger, ledgerNote } : entry)) }));
+export interface LedgerTarget {
+  readonly key: string;
+  readonly projectPath: string;
+  readonly featureId: string;
+}
+
+function setLedger(host: UsageHost, at: { readonly key: string; readonly id: string }, state: { readonly ledger: LedgerState; readonly ledgerNote: string | null }): void {
+  host.update(at.key, (feature) => ({ ...feature, usage: (feature.usage ?? []).map((entry) => (entry.id === at.id ? { ...entry, ...state } : entry)) }));
 }
 
 const inFlight = new Set<string>();
 
-async function writeOne(host: UsageHost, target: { readonly key: string; readonly projectPath: string; readonly featureId: string }, entry: StoredUsage): Promise<void> {
+function flagOf(key: string, id: string): string {
+  return `${key}\u0000${id}`;
+}
+
+async function writeOne(host: UsageHost, target: LedgerTarget, entry: StoredUsage): Promise<void> {
   const { tokens } = entry;
+  const at = { key: target.key, id: entry.id };
   if (tokens === null) {
     return;
   }
   // Marked before the call: the ledger cannot tell a repeated write from a new one, so a restart that finds `recording` never writes it again.
-  setLedger(host, target.key, entry.id, 'recording', null);
+  setLedger(host, at, { ledger: 'recording', ledgerNote: null });
   const written = await host.deps.client.usageRecord(target.projectPath, {
     feature: target.featureId,
     phase: entry.phase,
@@ -138,36 +149,43 @@ async function writeOne(host: UsageHost, target: { readonly key: string; readonl
     ...(tokens.reasoning === null ? {} : { reasoning: Math.round(tokens.reasoning) }),
   });
   if (written.ok) {
-    setLedger(host, target.key, entry.id, 'recorded', null);
-  } else {
-    setLedger(host, target.key, entry.id, 'failed', cliReason(written.error).message);
-    host.deps.announce(`usage: the ledger did not take the use of ${entry.id}: ${written.error.message}`);
+    setLedger(host, at, { ledger: 'recorded', ledgerNote: null });
+    return;
   }
+  setLedger(host, at, { ledger: 'failed', ledgerNote: cliReason(written.error).message });
+  host.deps.announce(`usage: the ledger did not take the use of ${entry.id}: ${written.error.message}`);
+}
+
+/** A write that an earlier process began and never finished: it may be in the ledger or not, so it is marked and never written again. */
+function markCutOff(host: UsageHost, key: string): void {
+  for (const entry of host.get(key)?.usage ?? []) {
+    if (entry.ledger === 'recording' && !inFlight.has(flagOf(key, entry.id))) {
+      setLedger(host, { key, id: entry.id }, { ledger: 'failed', ledgerNote: 'The daemon stopped while this was written to the usage list, so it may be missing there.' });
+    }
+  }
+}
+
+/** Takes the entry for this flush unless another flush of the feature has it or it was written meanwhile; looked at again at the time of the write. */
+function claim(host: UsageHost, key: string, id: string): StoredUsage | undefined {
+  const entry = host.get(key)?.usage?.find((item) => item.id === id);
+  if (entry?.ledger !== 'pending' || inFlight.has(flagOf(key, id))) {
+    return undefined;
+  }
+  inFlight.add(flagOf(key, id));
+  return entry;
 }
 
 /**
  * Writes every entry that waits to the project's ledger, one at a time, each once. A turn that cannot be written is marked and the
- * caller goes on: a ledger that fails never fails a turn. A write that a restart cut off is marked `failed` without a second write.
+ * caller goes on: a ledger that fails never fails a turn.
  */
-export async function flushLedger(host: UsageHost, key: string, projectPath: string, featureId: string): Promise<void> {
+export async function flushLedger(host: UsageHost, target: LedgerTarget): Promise<void> {
   try {
-    for (const entry of host.get(key)?.usage ?? []) {
-      if (entry.ledger === 'recording' && !inFlight.has(`${key}\u0000${entry.id}`)) {
-        setLedger(host, key, entry.id, 'failed', 'The daemon stopped while this was written to the usage list, so it may be missing there.');
-      }
-    }
-    for (const { id } of (host.get(key)?.usage ?? []).filter((item) => item.ledger === 'pending')) {
-      // Looked at again here: another flush of the same feature may have taken this entry while an earlier one was written.
-      const flag = `${key}\u0000${id}`;
-      const entry = host.get(key)?.usage?.find((item) => item.id === id);
-      if (entry?.ledger !== 'pending' || inFlight.has(flag)) {
-        continue;
-      }
-      inFlight.add(flag);
-      try {
-        await writeOne(host, { key, projectPath, featureId }, entry);
-      } finally {
-        inFlight.delete(flag);
+    markCutOff(host, target.key);
+    for (const { id } of (host.get(target.key)?.usage ?? []).filter((item) => item.ledger === 'pending')) {
+      const entry = claim(host, target.key, id);
+      if (entry !== undefined) {
+        await writeOne(host, target, entry).finally(() => inFlight.delete(flagOf(target.key, id)));
       }
     }
   } catch (error) {
@@ -175,14 +193,29 @@ export async function flushLedger(host: UsageHost, key: string, projectPath: str
   }
 }
 
+function outcomeOf(run: TurnRun, answered: boolean): StoredUsage['outcome'] {
+  if (run.wasStopped) {
+    return 'stopped';
+  }
+  return answered ? 'done' : 'failed';
+}
+
+/** The run of one turn, as far as its record needs it. */
+export interface TurnRun {
+  readonly wasStopped: boolean;
+  readonly usage: TurnUsage | null;
+}
+
+export type TurnInfo = Omit<TurnFacts, 'outcome' | 'usage'>;
+
 /** Stores the finished turn in the feature's record and then in the ledger. Never rejects, never fails the turn. */
-export async function recordTurn(host: UsageHost, target: { readonly key: string; readonly projectPath: string; readonly featureId: string }, facts: TurnFacts): Promise<void> {
+export async function recordRun(host: UsageHost, target: LedgerTarget, ended: { readonly info: TurnInfo; readonly run: TurnRun; readonly answered: boolean }): Promise<void> {
   try {
-    const entry = usageEntry(facts);
+    const entry = usageEntry({ ...ended.info, outcome: outcomeOf(ended.run, ended.answered), usage: ended.run.usage });
     if (entry !== undefined) {
       host.update(target.key, (feature) => withUsage(feature, [entry]));
     }
-    await flushLedger(host, target.key, target.projectPath, target.featureId);
+    await flushLedger(host, target);
   } catch (error) {
     host.deps.announce(`usage: a turn could not be recorded: ${error instanceof Error ? error.message : String(error)}`);
   }

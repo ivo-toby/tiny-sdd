@@ -281,10 +281,7 @@ export class FeatureEngine implements Core {
         this.spawn(runKey(key, doc), project.ref.id, () => this.drive(ctx));
       }
     }
-    if ((feature.usage ?? []).some((entry) => entry.ledger === 'pending' || entry.ledger === 'recording')) {
-      // What a restart left unwritten (#273): written now, once.
-      this.spawn(`${key}\u0000usage`, project.ref.id, () => flushLedger(this, key, project.ref.path, feature.featureId));
-    }
+    this.flushWaiting(project, feature);
     for (const thread of feature.threads) {
       if (thread.state === 'open' || thread.state === 'answering') {
         if (thread.state === 'answering' && !this.working.has(`${key}\u0000thread\u0000${thread.id}`)) {
@@ -292,6 +289,14 @@ export class FeatureEngine implements Core {
         }
         this.kick(project, key, feature.featureId, thread.id);
       }
+    }
+  }
+
+  /** What a restart left unwritten in the ledger (#273) is written now, once. */
+  private flushWaiting(project: LoopProject, feature: StoredFeature): void {
+    const key = featureKey(project.ref.id, feature.featureId);
+    if ((feature.usage ?? []).some((entry) => entry.ledger === 'pending' || entry.ledger === 'recording')) {
+      this.spawn(`${key}\u0000usage`, project.ref.id, () => flushLedger(this, { key, projectPath: project.ref.path, featureId: feature.featureId }));
     }
   }
 
