@@ -1,8 +1,12 @@
 import type { ConversationEvent, ConversationItem } from '../api/conversation-contract.js';
 import type { Result } from '../result.js';
 
-/** What Pi is started with, for every role (the controlling agent, the reviewer). */
+export type AgentKind = 'pi' | 'claude';
+
+/** What the agent is started with, for every role (the controlling agent, the reviewer). */
 export interface HarnessSettings {
+  /** Which agent runs the role; `pi` when missing. With `claude`, `provider` and `piBin` are not used and `model` is a Claude model id or alias. */
+  readonly agent?: AgentKind | undefined;
   readonly piBin: string;
   readonly provider: string;
   readonly model: string;
