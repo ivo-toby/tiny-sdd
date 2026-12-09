@@ -360,13 +360,24 @@ by keyboard and fits a phone.
     unknown, not as zero. The count in the navigation is the total, with a `+`
     when some numbers are unknown.
   - **Settings** (`/p/ID/settings`): the daemon defaults and this project's
-    overrides, with a switch between **all projects** and the project. Models:
-    provider, model and thinking of the controller and the reviewer, chosen from
-    Pi's list (names only). Review loop: whether it starts after every worker run,
-    the threshold as P0 to P4 buttons, most rounds, the operator name and
-    **Accept without me**. In a project, a field left empty follows the default,
-    shown as "follows default: X"; clearing an override sends `null` and the
-    project follows the default again. In a project, a **Workers** card lists the
+    overrides, with a switch between **all projects** and the project. Every
+    group has a title and one line on what it is for. The global page has four
+    groups, in this order: **Who writes and who checks** (provider, model and
+    thinking of the controller, the reviewer and the reviewer for specs and plans,
+    chosen from Pi's list, names only; where the list comes from is said once for
+    the group; each role keeps the names of its environment variables behind
+    **Advanced**), **What the writer may look up** (the MCP servers), **Rules**
+    (**Review**: whether it starts after every worker run, the threshold as P0 to
+    P4 buttons, most rounds, the operator name and **Accept without me**;
+    **Interview**: most questions) and **This daemon** (host, port and the folders
+    that may hold projects, last because it is rarely touched). In a project, each
+    field is marked **default** (it follows the setting for all projects, which is
+    shown) or **own value** (with the default shown and a **Use default** button);
+    clearing an override sends `null` and the
+    project follows the default again; nothing a project cannot change is shown. The project page starts with the **Workers** group. Groups that apply at once
+    (Workers, MCP servers) are marked **applies at once**, drawn with a dashed edge and are not part of the
+    form; the fields of the other groups share one **Save** bar at the end of the groups (it is not fixed to the window, so it never covers a group).
+    In a project, a **Workers** card lists the
     project's workers and edits them through the `tinysdd worker set|remove|default`
     commands (see [Worker routes](#worker-routes)): each row has a small label for its
     type, **Pi** or **OpenCode**, and the add and edit forms start with a choice of type. For
@@ -380,9 +391,8 @@ by keyboard and fits a phone.
     **Remove** (asks twice), and a form to add a worker. A refusal of the CLI shows
     next to its field, or on the row when it names none; unsaved text in a row
     survives redraws and re-reads. With a CLI that lacks those commands the rows are
-    read only, under one sentence that says what to upgrade. The daemon scope also has host, port,
-    the folders that may hold projects and the names of the environment variables
-    passed to the controller and the reviewer, each marked **restart to apply**
+    read only, under one sentence that says what to upgrade. The daemon fields (host, port, folders)
+    and the environment variable names are each marked **restart to apply**
     (a notice stays up while a saved value is not yet in use). **Save** sends only
     the fields you changed, shows a refusal next to its field and says which
     changes are live and which need a restart; **Discard** goes back to the saved
@@ -598,7 +608,7 @@ Add a `controller` object to the daemon config and restart (or save it through [
 | `piBin` | `pi` | The Pi executable: a name found on the daemon's `PATH`, or an absolute path. |
 | `skillPath` | `~/.agents/tinysdd/skills/tinysdd` | The `tinysdd` skill folder that `tinysdd setup` installs. A folder without `SKILL.md` is refused with `CONTROLLER_SKILL_MISSING`. |
 | `envPassthrough` | `[]` | Names of daemon environment variables handed to the agent process. |
-| `mcpServers` | `[]` | Names of MCP servers from Pi's own `mcp.json` that the controller model may use: the controlling agent, the document writer and the interviewer. Empty means `--no-mcp`. See [Web search for the writer](#web-search-for-the-writer); the Settings page edits it in the card MCP SERVERS. |
+| `mcpServers` | `[]` | Names of MCP servers from Pi's own `mcp.json` that the controller model may use: the controlling agent, the document writer and the interviewer. Empty means `--no-mcp`. See [Web search for the writer](#web-search-for-the-writer); the Settings page edits it in the group **What the writer may look up**. |
 | `idleMinutes` | 15 | An agent process with no activity is stopped after this long and started again, with the same session, on the next message. |
 | `maxProcesses` | 4 | Most agent processes at once. A message that would start one more is refused with `CONVERSATION_LIMIT`; delete a conversation or wait for one to go idle. |
 
@@ -1019,7 +1029,7 @@ changed.
 
 By default the writer and the interviewer read only the project folder. To let
 them look things up, give them MCP servers. Everything is done on the global
-Settings page, in the card **MCP SERVERS** (nothing to type in a shell):
+Settings page, in the group **What the writer may look up** (nothing to type in a shell):
 
 - **Add a server.** "Web search with SearXNG" asks only for the address of your
   [SearXNG](https://docs.searxng.org/). It creates the server `searxng`

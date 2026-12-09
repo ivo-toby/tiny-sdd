@@ -1,7 +1,7 @@
 // The two fields that are not typed: a checkbox and the P0 to P4 threshold.
 import { el } from '../dom.js';
 import { THRESHOLDS, defaultFor } from '../settings-model.js';
-import { ERROR_CLASS, HINT_CLASS, aField, domId, followsLine, startOf, type Box, type Context } from './settings-fields.js';
+import { ERROR_CLASS, HINT_CLASS, aField, domId, originOf, startOf, type Box, type Context } from './settings-fields.js';
 
 /** A box for a field that has no single input to label. */
 function plainBox(node: HTMLElement, error: HTMLElement, mark: (message: string | null) => void): Box {
@@ -22,13 +22,10 @@ export function boolField(ctx: Context, id: string, text: string, description: s
   const defaultOn = defaultFor(id, input.global) === 'true';
   let value = startOf(ctx, id);
   const check = el('input', { id: domId(input.scope, id), type: 'checkbox' });
-  const reset = el('button', { type: 'button', class: 'button small ghost' }, 'Use default');
-  const note = el('p', { class: HINT_CLASS });
+  const origin = originOf(field, input, 'always');
   const draw = (): void => {
     check.checked = value === '' ? defaultOn : value === 'true';
-    reset.hidden = input.scope !== 'project' || value === '';
-    note.hidden = input.scope !== 'project';
-    note.textContent = followsLine(field, input, value === '');
+    origin.refresh(value === '');
   };
   const choose = (next: string): void => {
     value = next;
@@ -38,13 +35,13 @@ export function boolField(ctx: Context, id: string, text: string, description: s
   check.addEventListener('change', () => {
     choose(check.checked ? 'true' : 'false');
   });
-  reset.addEventListener('click', () => {
+  origin.reset.addEventListener('click', () => {
     choose('');
   });
   draw();
   const error = el('p', { class: ERROR_CLASS, hidden: '' });
-  const words = el('span', {}, el('span', { class: 'check-title' }, text), description === null ? null : el('span', { class: 'hint check-desc' }, description));
-  const node = el('div', { class: 'sfield' }, el('label', { class: 'check-line', for: check.id }, check, words), el('div', { class: 'hints' }, note, reset), error);
+  const words = el('span', {}, el('span', { class: 'check-title' }, text, origin.badge === null ? null : ' ', origin.badge), description === null ? null : el('span', { class: 'hint check-desc' }, description));
+  const node = el('div', { class: 'sfield' }, el('label', { class: 'check-line', for: check.id }, check, words), el('div', { class: 'hints' }, ...origin.hints), error);
   ctx.boxes.set(id, plainBox(node, error, (message) => check.toggleAttribute('aria-invalid', message !== null)));
   ctx.controls.set(id, {
     get: () => value,
@@ -66,7 +63,9 @@ export function thresholdField(ctx: Context): Node {
   let value = startOf(ctx, id);
   const names = ctx.input.scope === 'project' ? ['', ...THRESHOLDS] : [...THRESHOLDS];
   const buttons = names.map((name) => el('button', { type: 'button', class: 'seg-button mono' }, name === '' ? `default (${base})` : name));
+  const origin = originOf(aField(id), ctx.input, 'none');
   const draw = (): void => {
+    origin.refresh(value === '');
     const level = THRESHOLDS.findIndex((name) => name === (value === '' ? base : value));
     buttons.forEach((button, position) => {
       const name = names[position] ?? '';
@@ -85,7 +84,7 @@ export function thresholdField(ctx: Context): Node {
   const labelId = `${domId(ctx.input.scope, id)}-label`;
   const error = el('p', { class: ERROR_CLASS, hidden: '' });
   const words = 'P0 breaks the build or loses data. P2 is a real defect. P3 and P4 are polish, for very tidy projects.';
-  const node = el('div', { class: 'sfield' }, el('span', { class: 'sfield-label', id: labelId }, 'Send findings back to the worker from this class up'), el('div', { class: 'seg-group', role: 'group', 'aria-labelledby': labelId }, ...buttons), el('p', { class: HINT_CLASS }, words), error);
+  const node = el('div', { class: 'sfield' }, el('span', { class: 'sfield-label', id: labelId }, 'Send findings back to the worker from this class up', origin.badge), el('div', { class: 'seg-group', role: 'group', 'aria-labelledby': labelId }, ...buttons), el('p', { class: HINT_CLASS }, words), error);
   ctx.boxes.set(id, plainBox(node, error, () => undefined));
   ctx.controls.set(id, {
     get: () => value,

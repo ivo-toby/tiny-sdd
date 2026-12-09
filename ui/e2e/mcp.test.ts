@@ -93,9 +93,9 @@ describe('the MCP card in a browser', () => {
     await page.goto(`http://127.0.0.1:${String(rig.harness.port)}/settings`);
     await page.getByLabel('Access key').fill(rig.harness.key);
     await page.getByRole('button', { name: 'Log in' }).click();
-    const card = page.getByRole('region', { name: 'MCP SERVERS' });
+    const card = page.getByRole('region', { name: 'What the writer may look up' });
     await card.waitFor();
-    await card.getByText('What the writer can look up outside the project. Reviewers never get these.').waitFor();
+    await card.getByText(/Reviewers never get these. Changes here apply at once./u).waitFor();
     await card.getByText('No servers yet. Add one below.').waitFor();
     assert.equal(await page.getByLabel('MCP servers for the writer (web search)').count(), 0, 'the old text field is gone');
 

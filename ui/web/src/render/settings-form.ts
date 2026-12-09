@@ -2,8 +2,9 @@
 // around the form never loses it. The view builds a new form only when saved data changed or the operator discards.
 import { el } from '../dom.js';
 import { buildPatch, errorTarget, isDirty, type Draft, type Scope, type Section } from '../settings-model.js';
-import { ERROR_CLASS, HINT_CLASS, domId, type Context, type FormInput } from './settings-fields.js';
-import { modelPair, textField, thinkingField, type ModelSection } from './settings-pickers.js';
+import { ERROR_CLASS, HINT_CLASS, domId, groupHead, type Context, type FormInput } from './settings-fields.js';
+import { hasModelLists, modelPair, textField, thinkingField, type ModelSection } from './settings-pickers.js';
+import { SOURCE_SENTENCE } from './setup-picker.js';
 import { boolField, thresholdField } from './settings-toggles.js';
 
 export type { FormInput } from './settings-fields.js';
@@ -22,68 +23,85 @@ interface CardSpec {
   readonly scope: Scope;
   readonly id: string;
   readonly title: string;
+  readonly about: string;
   readonly sections: readonly Section[];
-  readonly badge?: boolean;
+  readonly restart?: boolean;
 }
 
+const GROUP_CLASS = 'settings-group';
 const ROW_CLASS = 'sfield-row';
 const CARD_CLASS = 'panel settings-card';
 type CardErrors = Map<Section, HTMLElement>;
 
-function restartBadgeNode(): HTMLElement {
-  return el('span', { class: 'restart-badge mono' }, 'restart to apply');
-}
-
+/** One group of the form: a title, one line on what it is for, a place for a refusal, then the fields. */
 function card(spec: CardSpec, errors: CardErrors, ...body: (Node | null)[]): HTMLElement {
   const problem = el('p', { class: ERROR_CLASS, hidden: '' });
   spec.sections.forEach((section) => errors.set(section, problem));
   const titleId = `${domId(spec.scope, spec.id)}-title`;
-  const badge = spec.badge === true ? restartBadgeNode() : null;
-  const head = el('div', { class: 'settings-card-head' }, el('span', { class: 'section-label mono', id: titleId }, spec.title), badge);
-  return el('section', { class: CARD_CLASS, 'aria-labelledby': titleId }, head, problem, ...body.filter((node) => node !== null));
+  const head = groupHead({ id: titleId, title: spec.title, about: spec.about, restart: spec.restart === true });
+  return el('section', { class: CARD_CLASS, id: domId(spec.scope, spec.id), 'aria-labelledby': titleId }, head, problem, ...body.filter((node) => node !== null));
+}
+
+/** The environment variable names of one role: rarely touched, so behind a disclosure. Global only; a project cannot change them. */
+function advanced(ctx: Context, section: ModelSection): Node | null {
+  if (ctx.input.scope !== 'global') {
+    return null;
+  }
+  const names = { hint: 'Names only, separated by commas. The values never show here.' };
+  return el('details', { class: 'feature-disclosure settings-advanced' }, el('summary', {}, 'Advanced'), textField(ctx, `${section}.envPassthrough`, names));
 }
 
 function agentGroup(ctx: Context, section: ModelSection, text: { readonly title: string; readonly about: string }): Node {
-  return el('fieldset', { class: 'settings-group' }, el('legend', {}, text.title), el('p', { class: HINT_CLASS }, text.about), el('div', { class: ROW_CLASS }, ...modelPair(ctx, section), thinkingField(ctx, section)));
+  return el('fieldset', { class: GROUP_CLASS }, el('legend', {}, text.title), el('p', { class: HINT_CLASS }, text.about), el('div', { class: ROW_CLASS }, ...modelPair(ctx, section), thinkingField(ctx, section)), advanced(ctx, section));
 }
 
-function modelsCard(ctx: Context, errors: CardErrors): HTMLElement {
+function modelSource(ctx: Context): string {
+  return hasModelLists(ctx) ? 'The lists come from Pi. Only names are read from it.' : `The list of Pi models could not be read, so type the names. ${SOURCE_SENTENCE}`;
+}
+
+function rolesCard(ctx: Context, errors: CardErrors): HTMLElement {
   const { scope } = ctx.input;
+  const about = scope === 'global' ? 'The model that writes, and the two that check its work.' : 'The models this project uses. A field left on its default follows the setting for all projects.';
   return card(
-    { scope, id: 'models', title: 'MODELS', sections: ['controller', 'reviewer', 'documentReviewer'] },
+    { scope, id: 'roles', title: 'Who writes and who checks', about, sections: ['controller', 'reviewer', 'documentReviewer'] },
     errors,
-    agentGroup(ctx, 'controller', { title: 'Controller', about: 'The agent you talk to on the Conversations page.' }),
-    agentGroup(ctx, 'reviewer', { title: 'Reviewer', about: 'Reviews every finished worker run.' }),
-    agentGroup(ctx, 'documentReviewer', { title: 'Reviewer for specs and plans', about: 'Reviews briefs, designs and slice plans. It must not be the model that writes them (the controller).' }),
-    el('p', { class: HINT_CLASS }, 'The lists come from Pi. Only names are read from it.'),
+    agentGroup(ctx, 'controller', { title: 'Controller', about: 'Writes briefs, designs and plans, and is the agent you talk to on the Conversations page.' }),
+    agentGroup(ctx, 'reviewer', { title: 'Reviewer', about: 'Checks every finished worker run.' }),
+    agentGroup(ctx, 'documentReviewer', { title: 'Reviewer for specs and plans', about: 'Checks briefs, designs and slice plans. It must not be the model that writes them (the controller).' }),
+    el('p', { class: HINT_CLASS }, modelSource(ctx)),
   );
 }
 
-function reviewCard(ctx: Context, errors: CardErrors): HTMLElement {
+function reviewGroup(ctx: Context): Node {
   const accept = 'Only after a clean review and a passing task verify on the same run. Anything else lands in your inbox.';
-  return card(
-    { scope: ctx.input.scope, id: 'review', title: 'REVIEW LOOP', sections: ['review'] },
-    errors,
+  return el(
+    'fieldset',
+    { class: 'settings-group' },
+    el('legend', {}, 'Review'),
     boolField(ctx, 'review.enabled', 'Start after every worker run', null),
     thresholdField(ctx),
     el('div', { class: ROW_CLASS }, textField(ctx, 'review.maxRounds', { label: 'Most rounds', type: 'number' }), textField(ctx, 'review.operator', { label: 'Operator name on verdicts' })),
-    textField(ctx, 'review.maxQuestions', { label: 'Most interview questions', type: 'number', hint: 'The interview that turns an idea into a brief ends by itself after this many questions. Default 8, at most 30.' }),
     boolField(ctx, 'review.autoAccept', 'Accept without me', accept),
   );
 }
 
+function interviewGroup(ctx: Context): Node {
+  const hint = 'The interview that turns an idea into a brief ends by itself after this many questions. Default 8, at most 30.';
+  return el('fieldset', { class: GROUP_CLASS }, el('legend', {}, 'Interview'), textField(ctx, 'review.maxQuestions', { label: 'Most interview questions', type: 'number', hint }));
+}
+
+function rulesCard(ctx: Context, errors: CardErrors): HTMLElement {
+  const about = ctx.input.scope === 'global' ? 'How reviews and interviews run.' : 'How reviews and interviews run in this project.';
+  return card({ scope: ctx.input.scope, id: 'rules', title: 'Rules', about, sections: ['review'] }, errors, reviewGroup(ctx), interviewGroup(ctx));
+}
+
 function daemonCard(ctx: Context, errors: CardErrors): HTMLElement {
   const roots = ctx.input.global.effectiveProjectRoots.join(', ');
-  const names = { hint: 'Names only, separated by commas.' };
   return card(
-    { scope: 'global', id: 'daemon', title: 'DAEMON', sections: ['daemon'], badge: true },
+    { scope: 'global', id: 'daemon', title: 'This daemon', about: 'Where the page listens and which folders may hold projects. Rarely changed.', sections: ['daemon'], restart: true },
     errors,
     el('div', { class: ROW_CLASS }, textField(ctx, 'host'), textField(ctx, 'port', { type: 'number' })),
     textField(ctx, 'projectRoots', { rows: 2, hint: `One folder per line. When none is set, the folders in force are: ${roots}.` }),
-    textField(ctx, 'controller.envPassthrough', names),
-    textField(ctx, 'reviewer.envPassthrough', names),
-    textField(ctx, 'documentReviewer.envPassthrough', names),
-    el('p', { class: HINT_CLASS }, 'The access key and the values of these variables never show here.'),
   );
 }
 
@@ -104,6 +122,27 @@ function actions(): Actions {
 function showStatus(status: HTMLElement, text: string, tone: 'ok' | 'bad'): void {
   status.replaceChildren(text);
   status.setAttribute('data-tone', tone);
+}
+
+/**
+ * The groups of the scope in order, the live group (MCP) between them, and the one Save bar at the end. The bar is the form;
+ * every field names it, so Enter in a field saves, and nothing of the live group is part of it.
+ */
+function bodyOf(ctx: Context, errors: CardErrors, bar: HTMLFormElement): HTMLElement {
+  const { scope } = ctx.input;
+  const groups = [rolesCard(ctx, errors), rulesCard(ctx, errors), scope === 'global' ? daemonCard(ctx, errors) : null];
+  groups.forEach((group) => {
+    group?.querySelectorAll('input, select, textarea').forEach((control) => {
+      control.setAttribute('form', bar.id);
+    });
+  });
+  const [roles, rules, daemon] = groups;
+  return el('div', { class: 'settings-body' }, roles, ctx.input.liveGroup ?? null, rules, daemon, bar);
+}
+
+function saveBar(scope: Scope, buttons: HTMLElement): HTMLFormElement {
+  const label = scope === 'global' ? 'Save settings for all projects' : 'Save settings for this project';
+  return el('form', { id: `settings-form-${scope}`, class: 'settings-savebar', novalidate: '', 'aria-label': label }, buttons);
 }
 
 /** Builds the form of one scope. */
@@ -129,9 +168,8 @@ export function createScopeForm(input: FormInput): ScopeForm {
     input.onEdit(dirty());
   };
   const live: Context = { ...ctx, edited };
-  const cards = [modelsCard(live, errors), reviewCard(live, errors), ...(scope === 'global' ? [daemonCard(live, errors)] : [])];
-  const label = scope === 'global' ? 'Settings for all projects' : 'Settings for this project';
-  const root = el('form', { class: 'settings-form', novalidate: '', 'aria-label': label }, ...cards, buttons.node);
+  const root = saveBar(scope, buttons.node);
+  const body = bodyOf(live, errors, root);
   root.addEventListener('submit', (event) => {
     event.preventDefault();
     const patch = buildPatch(scope, input.saved, draft());
@@ -145,7 +183,7 @@ export function createScopeForm(input: FormInput): ScopeForm {
   buttons.discard.addEventListener('click', input.onDiscard);
   buttons.save.disabled = !dirty();
   return {
-    root,
+    root: body,
     draft,
     dirty,
     status: (text, tone) => {
@@ -162,6 +200,7 @@ function refuse(ctx: Context, errors: CardErrors, status: HTMLElement, refusal: 
   const field = target.field === null ? undefined : ctx.boxes.get(target.field);
   if (field !== undefined && target.field !== null) {
     field.showError(refusal.message);
+    field.node.closest('details')?.setAttribute('open', '');
     ctx.controls.get(target.field)?.focus();
     return;
   }

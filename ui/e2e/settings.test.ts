@@ -107,7 +107,7 @@ describe('the settings view in a browser', () => {
     await page.getByRole('button', { name: 'alpha' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'alpha' }).getAttribute('aria-pressed'), 'true');
     assert.equal(await page.getByRole('button', { name: 'all projects' }).getAttribute('aria-pressed'), 'false');
-    assert.equal(await page.getByRole('region', { name: 'DAEMON' }).count(), 0, 'the daemon section is global only');
+    assert.equal(await page.getByRole('region', { name: 'This daemon' }).count(), 0, 'the daemon section is global only');
 
     // All projects: the defaults.
     await page.getByRole('button', { name: 'all projects' }).click();
@@ -121,7 +121,7 @@ describe('the settings view in a browser', () => {
     await shown(page).getByLabel('Most rounds').fill('4');
     await shown(page).getByLabel('Start after every worker run').check();
     await save.click();
-    const status = shown(page).locator('.settings-status');
+    const status = shown(page).locator('.settings-savebar .settings-status');
     await status.getByText(SAVED).waitFor();
     assert.match(await status.innerText(), /Live now .*Review threshold.*Controller provider|Live now .*Controller model/u);
     assert.doesNotMatch(await status.innerText(), /Needs a restart/u);
@@ -205,7 +205,7 @@ describe('the settings view in a browser', () => {
     await page.getByRole('button', { name: 'all projects' }).click();
     await shown(page).getByLabel('Host').fill('127.0.0.2');
     await page.getByRole('button', { name: 'alpha' }).click();
-    await shown(page).locator('form').evaluate((form) => {
+    await shown(page).locator('.settings-savebar').evaluate((form) => {
       form.setAttribute('data-same-form', '1');
     });
     // The page redraws: the theme button redraws everything, and a route change reads the project and the list again.
@@ -225,8 +225,9 @@ describe('the settings view in a browser', () => {
     const { context, page, bodies } = await open(browser, rig, { path: '/' });
     await page.getByRole('link', { name: 'Settings' }).click();
     await page.waitForURL('**/settings');
-    await page.getByRole('region', { name: 'DAEMON' }).waitFor();
+    await page.getByRole('region', { name: 'This daemon' }).waitFor();
     assert.equal(await page.locator('.scope-switch').count(), 0, 'no scope switch without a project');
+    await shown(page).getByRole('group', { name: 'Controller' }).getByText('Advanced').click();
     await shown(page).getByLabel('Environment variables for the controller').waitFor();
     assert.equal(await shown(page).getByLabel('Environment variables for the controller').inputValue(), ENV_NAME);
     for (const path of ['/settings', '/p/alpha/settings']) {
@@ -254,16 +255,42 @@ describe('the settings view in a browser', () => {
   it('looks right in both themes on a desktop and a phone', async () => {
     for (const scheme of ['dark', 'light'] as const) {
       for (const [label, size] of [['desktop', DESKTOP], ['phone', PHONE]] as const) {
-        const { context, page } = await open(browser, rig, { path: '/p/alpha/settings', size, scheme });
-        await shown(page).getByLabel('Most rounds').waitFor();
-        await page.screenshot({ path: join(SHOTS, `settings-project-${scheme}-${label}.png`), fullPage: true });
-        await page.getByRole('button', { name: 'all projects' }).click();
+        const project = await open(browser, rig, { path: '/p/alpha/settings', size, scheme });
+        await shown(project.page).getByLabel('Most rounds').waitFor();
+        await project.page.getByRole('region', { name: 'Workers' }).waitFor();
+        await project.page.screenshot({ path: join(SHOTS, `settings-project-${scheme}-${label}.png`), fullPage: true });
+        await assertNoSideways(project.page, `the project page on ${label} in ${scheme}`);
+        await project.context.close();
+
+        const { context, page } = await open(browser, rig, { path: '/settings', size, scheme });
         await shown(page).getByLabel('Port').waitFor();
+        await page.getByRole('region', { name: 'What the writer may look up' }).waitFor();
         await page.screenshot({ path: join(SHOTS, `settings-global-${scheme}-${label}.png`), fullPage: true });
-        const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-        assert.ok(sideways <= 0, `no sideways scroll on ${label} in ${scheme}`);
+        await assertNoSideways(page, `the global page on ${label} in ${scheme}`);
         await context.close();
       }
     }
   });
+
+  it('orders the groups by what the operator sets and ends the form with one Save bar', async () => {
+    const { context, page } = await open(browser, rig, { path: '/settings', size: PHONE });
+    await page.getByRole('region', { name: 'This daemon' }).waitFor();
+    const titles = await page.locator('.settings-slot:not([hidden]) .settings-group-title').allInnerTexts();
+    assert.deepEqual(titles, ['Who writes and who checks', 'What the writer may look up', 'Rules', 'This daemon']);
+    assert.equal(await page.getByText('The list of Pi models could not be read').count(), 0);
+    assert.equal(await page.getByText('The lists come from Pi.').count(), 1, 'the model source is said once');
+    await page.evaluate(() => { window.scrollTo(0, document.body.scrollHeight); });
+    const daemon = await page.getByRole('region', { name: 'This daemon' }).boundingBox();
+    const bar = await shown(page).locator('.settings-savebar').boundingBox();
+    assert.ok(daemon !== null && bar !== null);
+    assert.ok(bar.y >= daemon.y + daemon.height - 1, 'the Save bar does not cover the last group');
+    await page.getByRole('group', { name: 'Controller' }).getByText('Advanced').click();
+    await page.screenshot({ path: join(SHOTS, 'settings-global-advanced-phone.png'), fullPage: true });
+    await context.close();
+  });
 });
+
+async function assertNoSideways(page: Page, where: string): Promise<void> {
+  const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(sideways <= 0, `no sideways scroll on ${where}`);
+}

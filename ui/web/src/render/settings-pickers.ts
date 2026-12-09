@@ -1,8 +1,7 @@
 // Text, provider and model, and thinking: the fields that hold a name.
 import { el } from '../dom.js';
 import { THINKING_LEVELS, defaultFor, type FieldDef } from '../settings-model.js';
-import { SOURCE_SENTENCE } from './setup-picker.js';
-import { HINT_CLASS, aField, defaultText, domId, emptyOption, fieldBox, followsLine, register, restartBadge, selectOf, startOf, withCurrent, type Context } from './settings-fields.js';
+import { HINT_CLASS, aField, defaultText, domId, emptyOption, fieldBox, originOf, register, restartBadge, selectOf, startOf, withCurrent, type Box, type Context, type Control, type Origin } from './settings-fields.js';
 
 export type ModelSection = 'controller' | 'reviewer' | 'documentReviewer';
 
@@ -24,19 +23,22 @@ export function textField(ctx: Context, id: string, options: TextOptions = {}): 
   const field = aField(id);
   const typed = typedInput(field, ctx, options);
   typed.value = startOf(ctx, id);
-  const follows = ctx.input.scope === 'project' ? el('p', { class: HINT_CLASS }) : null;
+  const origin = originOf(field, ctx.input);
   const show = (): void => {
-    if (follows !== null) {
-      follows.textContent = followsLine(field, ctx.input, typed.value.trim() === '');
-    }
+    origin.refresh(typed.value.trim() === '');
   };
   typed.addEventListener('input', () => {
     show();
     ctx.edited();
   });
+  origin.reset.addEventListener('click', () => {
+    typed.value = '';
+    show();
+    ctx.edited();
+  });
   show();
   const hint = options.hint === undefined ? null : el('p', { class: HINT_CLASS }, options.hint);
-  const made = fieldBox({ id: typed.id, label: options.label ?? field.label, control: typed, extras: [restartBadge(field, ctx.input)], hints: [hint, follows] });
+  const made = fieldBox({ id: typed.id, label: options.label ?? field.label, control: typed, extras: [origin.badge, restartBadge(field, ctx.input)], hints: [hint, ...origin.hints] });
   const control = {
     get: () => typed.value,
     set(value: string) {
@@ -55,42 +57,71 @@ function modelsOf(ctx: Context, section: ModelSection, provider: string): readon
   return ctx.input.pi?.providers.find((item) => item.id === chosen)?.models ?? [];
 }
 
-/** Provider and model of one agent: Pi's lists when they could be read, typed names when not. */
+/** True when Pi's model lists could be read, so the model fields are lists and not typed names. */
+export function hasModelLists(ctx: Context): boolean {
+  return ctx.input.pi !== null && ctx.input.pi.providers.length > 0;
+}
+
+function selectControl(select: HTMLSelectElement, after: () => void): Control {
+  return {
+    get: () => select.value,
+    set(value: string) {
+      Object.assign(select, { value });
+      after();
+    },
+    focus: () => {
+      select.focus();
+    },
+  };
+}
+
+/** Provider and model of one agent: Pi's lists when they could be read, typed names when not. The group says where the lists come from. */
 export function modelPair(ctx: Context, section: ModelSection): Node[] {
   const { pi } = ctx.input;
-  if (pi === null || pi.providers.length === 0) {
-    const note = el('p', { class: HINT_CLASS }, `The list of Pi models could not be read, so type the names. ${SOURCE_SENTENCE}`);
-    return [textField(ctx, `${section}.provider`, { label: 'Provider' }), textField(ctx, `${section}.model`, { label: 'Model' }), note];
+  if (pi === null || !hasModelLists(ctx)) {
+    return [textField(ctx, `${section}.provider`, { label: 'Provider' }), textField(ctx, `${section}.model`, { label: 'Model' })];
   }
   const [providerField, modelField] = [aField(`${section}.provider`), aField(`${section}.model`)];
   const providerOptions = [emptyOption(providerField, ctx.input), ...pi.providers.map((item) => el('option', { value: item.id }, item.id))];
   const provider = selectOf(domId(ctx.input.scope, providerField.id), providerOptions, startOf(ctx, providerField.id));
   const model = selectOf(domId(ctx.input.scope, modelField.id), [], '');
+  const origins = { provider: originOf(providerField, ctx.input), model: originOf(modelField, ctx.input) };
+  const sync = (): void => {
+    origins.provider.refresh(provider.value === '');
+    origins.model.refresh(model.value === '');
+  };
   const fillModels = (keep: string): void => {
     const names = modelsOf(ctx, section, provider.value).map((name) => el('option', { value: name }, name));
     model.replaceChildren(...withCurrent([emptyOption(modelField, ctx.input), ...names], keep));
     model.value = keep;
+    sync();
   };
   fillModels(startOf(ctx, modelField.id));
-  provider.addEventListener('change', () => {
+  const providerChanged = (): void => {
     fillModels(modelsOf(ctx, section, provider.value).includes(model.value) ? model.value : '');
     ctx.edited();
-  });
-  model.addEventListener('change', ctx.edited);
-  const providerControl = {
-    get: () => provider.value,
-    set(value: string) {
-      provider.value = value;
-      fillModels(model.value);
-    },
-    focus: () => {
-      provider.focus();
-    },
   };
-  const modelControl = { get: () => model.value, set: fillModels, focus: () => { model.focus(); } };
+  provider.addEventListener('change', providerChanged);
+  model.addEventListener('change', () => {
+    sync();
+    ctx.edited();
+  });
+  origins.provider.reset.addEventListener('click', () => {
+    provider.value = '';
+    providerChanged();
+  });
+  origins.model.reset.addEventListener('click', () => {
+    fillModels('');
+    ctx.edited();
+  });
+  const providerControl = selectControl(provider, () => {
+    fillModels(model.value);
+  });
+  const modelSet = { ...selectControl(model, sync), set: fillModels };
+  const boxOf = (select: HTMLSelectElement, label: string, origin: Origin): Box => fieldBox({ id: select.id, label, control: select, extras: [origin.badge], hints: origin.hints });
   return [
-    register(ctx, providerField.id, providerControl, fieldBox({ id: provider.id, label: 'Provider', control: provider })),
-    register(ctx, modelField.id, modelControl, fieldBox({ id: model.id, label: 'Model', control: model })),
+    register(ctx, providerField.id, providerControl, boxOf(provider, 'Provider', origins.provider)),
+    register(ctx, modelField.id, modelSet, boxOf(model, 'Model', origins.model)),
   ];
 }
 
@@ -98,15 +129,20 @@ export function thinkingField(ctx: Context, section: ModelSection): Node {
   const field = aField(`${section}.thinking`);
   const options = [emptyOption(field, ctx.input), ...THINKING_LEVELS.map((level) => el('option', { value: level }, level))];
   const select = selectOf(domId(ctx.input.scope, field.id), options, startOf(ctx, field.id));
-  select.addEventListener('change', ctx.edited);
-  const control = {
-    get: () => select.value,
-    set(value: string) {
-      select.value = value;
-    },
-    focus: () => {
-      select.focus();
-    },
+  const origin = originOf(field, ctx.input);
+  const sync = (): void => {
+    origin.refresh(select.value === '');
   };
-  return register(ctx, field.id, control, fieldBox({ id: select.id, label: 'Thinking', control: select }));
+  select.addEventListener('change', () => {
+    sync();
+    ctx.edited();
+  });
+  origin.reset.addEventListener('click', () => {
+    select.value = '';
+    sync();
+    ctx.edited();
+  });
+  sync();
+  const control = selectControl(select, sync);
+  return register(ctx, field.id, control, fieldBox({ id: select.id, label: 'Thinking', control: select, extras: [origin.badge], hints: origin.hints }));
 }

@@ -6,7 +6,7 @@ import { allowMcp, checkMcp, directMcp, getMcp, addMcp, removeMcp } from '../mcp
 import { checkText, problemLines, runsLines } from '../mcp-model.js';
 import { sessionLost } from '../settings-controller.js';
 import type { Failure, Reply } from '../api.js';
-import { ERROR_CLASS, HINT_CLASS } from './settings-fields.js';
+import { ERROR_CLASS, HINT_CLASS, groupHead } from './settings-fields.js';
 import { createAddForm } from './settings-mcp-add.js';
 
 export interface McpCard {
@@ -20,7 +20,7 @@ interface Outcome {
   readonly text: string;
 }
 
-const HELP = 'What the writer can look up outside the project. Reviewers never get these.';
+const HELP = 'Tools the writer may use to look things up outside the project. Reviewers never get these. Changes here apply at once.';
 
 class Card implements McpCard {
   readonly root: HTMLElement;
@@ -41,9 +41,8 @@ class Card implements McpCard {
     const add = createAddForm((body) => this.add(body));
     this.root = el(
       'section',
-      { class: 'panel settings-card mcp-card', 'aria-labelledby': titleId },
-      el('div', { class: 'settings-card-head' }, el('span', { class: 'section-label mono', id: titleId }, 'MCP SERVERS')),
-      el('p', { class: HINT_CLASS }, HELP),
+      { class: 'panel settings-card settings-live mcp-card', 'aria-labelledby': titleId },
+      groupHead({ id: titleId, title: 'What the writer may look up', about: HELP, live: true }),
       this.top,
       this.list,
       this.note,

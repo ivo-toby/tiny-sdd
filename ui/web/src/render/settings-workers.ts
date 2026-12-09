@@ -6,9 +6,10 @@ import type { Failure } from '../api.js';
 import { el } from '../dom.js';
 import { settings } from '../settings-store.js';
 import { workers } from '../workers-store.js';
+import { groupHead } from './settings-fields.js';
 import { WorkerEditor, type Tone } from './settings-worker-row.js';
 
-const ABOUT = 'The worker writes the code of a task. A change takes effect at the next worker start and never changes an approval: an approval binds the name of the worker a task asks for, not its model.';
+const ABOUT = 'The worker writes the code of a task. Changes here apply at once; a running worker keeps its old setting until it starts again. An approval is never changed: it binds the name of the worker a task asks for, not its model.';
 const UNAVAILABLE = 'The project cannot be read now, so its workers are not shown.';
 
 export interface WorkersPanel {
@@ -31,9 +32,9 @@ class Panel implements WorkersPanel {
 
   constructor(private readonly pi: PiModelsData | null) {
     this.adder = new WorkerEditor({ mode: 'add', idPrefix: 'worker-new', pi, announce: (text, tone) => { this.say(text, tone); } });
-    const title = el('span', { class: 'section-label mono', id: 'workers-title' }, 'WORKERS');
+    const head = groupHead({ id: 'workers-title', title: 'Workers', about: ABOUT, live: true });
     this.addBox = el('div', { class: 'worker-add' }, el('h3', { class: 'worker-add-title' }, 'Add a worker'), this.adder.root);
-    this.root = el('div', { class: 'settings-form worker-panel' }, el('section', { class: 'panel settings-card', 'aria-labelledby': 'workers-title', 'data-workers': '' }, el('div', { class: 'settings-card-head' }, title), el('p', { class: 'hint' }, ABOUT), this.notice, this.problem, this.empty, this.list, this.status, this.addBox));
+    this.root = el('div', { class: 'settings-form worker-panel' }, el('section', { class: 'panel settings-card settings-live', 'aria-labelledby': 'workers-title', 'data-workers': '' }, head, this.notice, this.problem, this.empty, this.list, this.status, this.addBox));
   }
 
   private say(text: string, tone: Tone): void {

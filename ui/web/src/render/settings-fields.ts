@@ -13,6 +13,8 @@ export interface FormInput {
   /** What the controls start with: the saved values, or an unsaved draft that is carried over. */
   readonly initial: Draft;
   readonly pi: PiModelsData | null;
+  /** A group that applies at once (the MCP servers), placed after the roles and outside the Save form. */
+  readonly liveGroup?: HTMLElement;
   /** Runs after every edit, so the view can tell whether anything is unsaved. */
   readonly onEdit: (dirty: boolean) => void;
   readonly onSave: (patch: Patch) => Promise<void>;
@@ -76,6 +78,40 @@ export function followsLine(field: FieldDef, input: FormInput, empty: boolean): 
   return empty ? followsText(field, input) : `default: ${defaultText(field, input) ?? NO_VALUE}`;
 }
 
+/**
+ * What a project shows for one field: whether the value is its own or the inherited default, what the default is, and a
+ * button that goes back to it. In the global scope there is nothing to inherit, so every part is empty.
+ */
+export interface Origin {
+  readonly badge: Node | null;
+  readonly hints: readonly Node[];
+  /** The caller adds the click listener: only it knows how to empty its control. */
+  readonly reset: HTMLButtonElement;
+  refresh(empty: boolean): void;
+}
+
+/** `own` shows the default's line only while the field has its own value: an empty field already shows the default itself. */
+export function originOf(field: FieldDef, input: FormInput, lines: 'always' | 'own' | 'none' = 'own'): Origin {
+  const reset = el('button', { type: 'button', class: 'button small ghost' }, 'Use default');
+  if (input.scope !== 'project') {
+    return { badge: null, hints: [], reset, refresh: () => undefined };
+  }
+  const badge = el('span', { class: 'origin-badge mono' });
+  const line = el('p', { class: HINT_CLASS });
+  return {
+    badge,
+    hints: lines === 'none' ? [] : [line, reset],
+    reset,
+    refresh(empty) {
+      badge.textContent = empty ? 'default' : 'own value';
+      badge.setAttribute('data-own', String(!empty));
+      line.textContent = followsLine(field, input, empty);
+      reset.hidden = empty;
+      line.hidden = empty && lines === 'own';
+    },
+  };
+}
+
 export function emptyOption(field: FieldDef, input: FormInput): HTMLOptionElement {
   return el('option', { value: '' }, input.scope === 'project' ? followsText(field, input) : NO_VALUE);
 }
@@ -130,4 +166,21 @@ export function register(ctx: Context, id: string, control: Control, made: Box):
   ctx.controls.set(id, control);
   ctx.boxes.set(id, made);
   return made.node;
+}
+
+export interface GroupHead {
+  readonly id: string;
+  readonly title: string;
+  readonly about: string;
+  /** True for a group whose changes apply when the operator acts, with no Save. */
+  readonly live?: boolean;
+  /** True for a group that needs a restart of the daemon. */
+  readonly restart?: boolean;
+}
+
+/** The top of a settings group: its title, one line on what it is for, and how its changes apply. */
+export function groupHead(spec: GroupHead): HTMLElement {
+  const badge = spec.live === true ? el('span', { class: 'live-badge mono' }, 'applies at once') : null;
+  const restart = spec.restart === true ? el('span', { class: 'restart-badge mono' }, 'restart to apply') : null;
+  return el('div', { class: 'settings-group-head' }, el('div', { class: 'settings-group-line' }, el('h2', { class: 'settings-group-title', id: spec.id }, spec.title), badge, restart), el('p', { class: HINT_CLASS }, spec.about));
 }

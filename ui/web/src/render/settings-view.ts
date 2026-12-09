@@ -23,8 +23,8 @@ interface Shown {
 }
 
 const INTRO: Readonly<Record<Scope, string>> = {
-  global: 'These are the defaults for all projects. A project can override the models and the review loop on its own Settings page.',
-  project: 'Values for this project override the defaults for all projects. A field you leave empty follows the default.',
+  global: 'These are the defaults for all projects. A project can set its own models and rules on its own Settings page. Groups marked "applies at once" change as soon as you act; the other fields need Save.',
+  project: 'The workers and the settings of this project. A field marked "default" follows the setting for all projects; set a value to make it this project\'s own.',
 };
 
 function problemNode(code: string, message: string): HTMLElement {
@@ -49,7 +49,6 @@ class SettingsPanel implements SettingsView {
   private readonly slots: Record<Scope, HTMLElement> = { global: el('div', { class: 'settings-slot' }), project: el('div', { class: 'settings-slot' }) };
   private readonly workerSlot = el('div', { class: 'worker-slot' });
   private readonly mcp = createMcpCard();
-  private readonly mcpSlot = el('div', { class: 'mcp-slot' }, this.mcp.root);
   private workers: WorkersPanel | undefined;
   private scope: Scope;
   private drawnLabel: string | undefined;
@@ -59,7 +58,7 @@ class SettingsPanel implements SettingsView {
     const head = el('div', { class: 'view-head settings-head' }, el('h1', { class: 'view-title' }, 'Settings'), el('span', { class: 'settings-spacer' }), mode === 'global' ? null : this.switchBox);
     const back = mode === 'global' ? el('p', {}, el('a', { href: '/' }, 'Back to the project list')) : null;
     const kind = mode === 'global' ? 'page-section settings-page view' : 'view settings-view';
-    this.root = el(mode === 'global' ? 'section' : 'div', { class: kind }, head, this.intro, this.notice, this.problems.root, this.workerSlot, this.slots.global, this.mcpSlot, this.slots.project, back);
+    this.root = el(mode === 'global' ? 'section' : 'div', { class: kind }, head, this.intro, this.notice, this.problems.root, this.workerSlot, this.slots.global, this.slots.project, back);
   }
 
   update(state: State): void {
@@ -115,6 +114,7 @@ class SettingsPanel implements SettingsView {
       saved,
       initial: carried ?? saved,
       pi: settings.pi,
+      ...(which === 'global' ? { liveGroup: this.mcp.root } : {}),
       onEdit: (dirty) => {
         settings.dirty[which] = dirty;
       },
@@ -182,7 +182,6 @@ class SettingsPanel implements SettingsView {
 
   private show(): void {
     this.slots.global.hidden = this.scope !== 'global';
-    this.mcpSlot.hidden = this.scope !== 'global';
     this.slots.project.hidden = this.mode !== 'project' || this.scope !== 'project';
     this.workerSlot.hidden = this.mode !== 'project' || this.scope !== 'project';
     this.intro.replaceChildren(INTRO[this.scope]);
