@@ -5,7 +5,7 @@ import { documentKey, features, flagOf, isBehind, setDraft, setFlag } from '../f
 import { el, present } from '../dom.js';
 import { plural } from '../format.js';
 import { askTitle, retryOpen, roundLabel, seriousOpen, smallOpen } from './document-open-points.js';
-import { featurePath } from '../routes.js';
+import { featurePath, viewPath } from '../routes.js';
 import { featureButton, skipForm, textField } from './feature-ui.js';
 import { problemNode } from './problem.js';
 
@@ -288,6 +288,13 @@ function actionsRow(view: Document, projectId: string, round: { readonly buttons
   return el('div', { class: 'doc-actions' }, ...deciding, registerControl(view, projectId), decide ? asLine() : null);
 }
 
+/** Where the models are chosen, for a refusal that only the settings can lift. */
+function settingsLink(view: Document, projectId: string): Node | null {
+  const codes = [view.actions.start, view.actions.round].flatMap((allowed) => (allowed.ok ? [] : [allowed.code]));
+  const about = codes.some((code) => code === 'FEATURE_SAME_MODEL' || code === 'CONTROLLER_NOT_CONFIGURED');
+  return about && needsDecision(view) ? el('p', { class: 'doc-off-link' }, el('a', { class: 'button', href: viewPath(projectId, 'settings') }, 'Open Settings to choose the models')) : null;
+}
+
 function reasons(view: Document, behind: boolean): Node[] {
   const decide = needsDecision(view);
   const approve = behind ? el('p', { class: 'feature-refusal muted' }, 'Approve is off: the document changed; read the new version first.') : reasonLine('Approve', view.actions.approve);
@@ -327,6 +334,7 @@ export function decisionNodes(view: Document, shown: Document, projectId: string
       approvedLine(view),
       // Why a button is off stands above the buttons: below them it was read as a footnote.
       ...reasons(view, behind),
+      settingsLink(view, projectId),
       actionsRow(view, projectId, round, behind),
       decide ? round.note : null,
       flagOf(`skip:${view.feature.id}:open`) && view.doc === 'design' ? skipForm(view.feature.id) : null,

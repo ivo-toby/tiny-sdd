@@ -200,7 +200,8 @@ describe('the product stage in a browser', () => {
     await rounds.nth(1).locator('summary').click();
     await rounds.nth(1).getByText('Remarks, not sent back (1)').waitFor();
     await technical.getByText('File and version').waitFor();
-    await technical.screenshot({ path: join(SHOTS, 'document-technical-desktop.png') });
+    // Of the page, not of the block: the block is drawn again when the page learns something, and a picture of a replaced element fails.
+    await page.screenshot({ path: join(SHOTS, 'document-technical-desktop.png'), fullPage: true });
     assertQuiet(problems);
   });
 
