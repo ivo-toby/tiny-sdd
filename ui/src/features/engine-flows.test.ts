@@ -201,7 +201,7 @@ describe('a restart in the middle of a round', () => {
       { when: ['Review the brief'], answers: [{ text: clean() }] },
     ]);
     value(await startRun(rig.engine, target('brief'), {}));
-    await until(rig, () => rig.engine.runOf(KEY, 'brief') !== undefined, 'the writer to run');
+    await until(rig, () => rig.engine.turnRunning, 'the writer to work on its prompt');
     await rig.engine.close();
     const stored = loadFeatures(rig.dataDir, PROJECT);
     const saved = value(stored).features[0]?.docs.brief;

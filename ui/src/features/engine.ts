@@ -122,6 +122,11 @@ export class FeatureEngine implements Core {
     this.setRun(key, run);
   }
 
+  /** True once some run's model works on its prompt; a run that only starts its process does not count. */
+  get turnRunning(): boolean {
+    return [...this.runs.values(), ...this.interviewRuns.values()].some((run) => run.transcript.isWorking);
+  }
+
   hasRun(key: string): boolean {
     return this.runs.has(key);
   }

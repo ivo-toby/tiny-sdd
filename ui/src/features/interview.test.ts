@@ -322,7 +322,7 @@ describe('a restart in the middle of a turn', () => {
     const rig = newRig();
     setScript(rig, [turn(1, { hang: true }, { text: asks('Who uses it?') })]);
     const id = await start(rig);
-    await until(rig, () => rig.engine.interviewRun(PROJECT, id) !== undefined, 'the model to work');
+    await until(rig, () => rig.engine.turnRunning, 'the model to work');
     await rig.engine.close();
     const saved = value(loadInterviews(rig.dataDir, PROJECT)).interviews[0];
     assert.equal(saved?.phase, 'turn');

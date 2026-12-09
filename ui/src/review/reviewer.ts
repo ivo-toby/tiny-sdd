@@ -75,6 +75,11 @@ export class ReviewRun {
     return this.stopped;
   }
 
+  /** A method, so a check after an `await` is not taken for one that cannot change. */
+  private stopRequested(): boolean {
+    return this.stopped;
+  }
+
   /** Runs to the end; never rejects. The answer is the reviewer's last message in full. */
   async run(): Promise<Result<AgentAnswer>> {
     try {
@@ -136,9 +141,16 @@ export class ReviewRun {
       },
     );
     this.harness = harness;
+    if (this.stopRequested()) {
+      return this.finish(harness, 'aborted');
+    }
     const started = await harness.start();
     if (!started.ok) {
       return started;
+    }
+    // A stop that came while the process started aborted nothing: without this the prompt would still be sent and waited for.
+    if (this.stopRequested()) {
+      return this.finish(harness, 'aborted');
     }
     const outcome = this.waitForTurn(this.limitMs);
     const sent = await harness.send(options.message, 'prompt');

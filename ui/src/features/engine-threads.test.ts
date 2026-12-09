@@ -144,7 +144,7 @@ describe('feedback on a selection: a proposal, taken exactly once', () => {
   it('answers the question after a restart in the middle of the writer', async () => {
     const { rig, first } = await briefRig([{ hang: true }, { text: proposal({ explanation: 'Say it plainly.', file: FILE, old: FIRST, new: 'Plain.' }) }]);
     const id = await comment(rig, first);
-    await until(rig, () => threadStateOf(rig, id) === 'answering', 'the writer to work on the question');
+    await until(rig, () => threadStateOf(rig, id) === 'answering' && rig.engine.turnRunning, 'the writer to work on the question');
     await rig.engine.close();
     const saved = value(loadFeatures(rig.dataDir, PROJECT)).features[0]?.threads[0];
     assert.equal(saved?.attempts, 1);
