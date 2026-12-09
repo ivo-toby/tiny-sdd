@@ -24,6 +24,7 @@ describe('a model that works on a document', () => {
     const tool = (id: string, args: string): Parameters<typeof progressText>[1][number] => ({ kind: 'tool', id, name: 'read', command: null, args, state: 'done', result: null, truncated: false, isError: false, durationMs: 1 });
     assert.equal(progressText('writer', []), 'The writer is working.');
     assert.equal(progressText('writer', [tool('1', 'src/a.ts'), tool('2', 'src/b.ts')]), 'The writer is working: 2 steps so far. Last: read src/b.ts');
+    assert.equal(progressText('reviewer', [tool('1', '{"limit":6,"offset":108,"path":"changes/x/design.md"}')]), 'The reviewer is working: 1 step so far. Last: read changes/x/design.md');
     assert.match(progressText('reviewer', [tool('1', 'x'.repeat(200))]), /1 step so far\. Last: read x{85}…$/u);
   });
 });

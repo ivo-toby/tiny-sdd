@@ -23,6 +23,24 @@ export function liveKey(projectId: string, taskId: string, round: number): strin
 
 const NOW_CHARS = 90;
 
+const SUBJECT_KEYS = ['path', 'file_path', 'pattern', 'query', 'url', 'command'];
+
+function parsed(args: string): unknown {
+  try {
+    return JSON.parse(args);
+  } catch {
+    return null;
+  }
+}
+
+/** What a step is about: the file, pattern or question out of its arguments, or the arguments as they are. */
+function subjectOf(args: string): string {
+  const value = parsed(args);
+  const entries: [string, unknown][] = typeof value === 'object' && value !== null ? Object.entries(value) : [];
+  const texts = SUBJECT_KEYS.map((key) => entries.find(([name]) => name === key)?.[1]).filter((item) => typeof item === 'string');
+  return texts[0] ?? args;
+}
+
 /** What the model does at this moment, from its transcript: how many steps it took and the last one. */
 export function progressText(who: string, items: readonly ConversationItem[]): string {
   const tools = items.filter((item) => item.kind === 'tool');
@@ -30,7 +48,7 @@ export function progressText(who: string, items: readonly ConversationItem[]): s
   if (last === undefined) {
     return `The ${who} is working.`;
   }
-  const what = `${last.name} ${last.command ?? last.args}`.replaceAll(/\s+/gu, ' ').trim();
+  const what = `${last.name} ${last.command ?? subjectOf(last.args)}`.replaceAll(/\s+/gu, ' ').trim();
   const shown = what.length > NOW_CHARS ? `${what.slice(0, NOW_CHARS)}…` : what;
   return `The ${who} is working: ${String(tools.length)} ${tools.length === 1 ? 'step' : 'steps'} so far. Last: ${shown}`;
 }

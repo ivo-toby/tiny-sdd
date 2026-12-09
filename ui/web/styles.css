@@ -5493,3 +5493,32 @@ a.fstep:hover {
 .doc-off-link {
   margin: 8px 0 0;
 }
+
+/* Nothing in the band may change the layout while it counts: the clock has its own line and fixed-width digits, the button
+   keeps its place beside the sentence, and the last step is one line that is cut, not wrapped. */
+.doc-working-head {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.doc-working-line {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.doc-working-clock {
+  flex: 0 0 100%;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.doc-working-head > button {
+  flex: none;
+}
+
+.doc-working-watch .review-live-state {
+  overflow: hidden;
+  overflow-wrap: normal;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
