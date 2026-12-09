@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { constants as fsConstants } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import {
@@ -32,6 +32,7 @@ import {
   validateProfileReference,
 } from './config.mjs';
 import { profilesForRoute } from './profile-catalog.mjs';
+import { WORKER_TYPES } from './runners/types.mjs';
 import { compileContext, contextSizeMetrics, parseContextManifest } from './context-compiler.mjs';
 import { checksRunTypecheck, isTypecheckRelevantPath, parseChecksManifest } from './checks-manifest.mjs';
 import {
@@ -1155,7 +1156,37 @@ async function refuseRunningLaunch(root, workerName, action) {
 }
 
 function publicWorkerEntry(worker) {
-  return { type: worker.type, provider: worker.provider, model: worker.model, ...(worker.profile === undefined ? {} : { profile: worker.profile }) };
+  return {
+    type: worker.type,
+    provider: worker.provider,
+    model: worker.model,
+    ...(worker.opencodeConfig === undefined ? {} : { opencodeConfig: worker.opencodeConfig }),
+    ...(worker.profile === undefined ? {} : { profile: worker.profile }),
+  };
+}
+
+// The worker type and OpenCode config file a `worker set` leaves behind. A Pi
+// worker has no config file, so one is refused for it, and switching an OpenCode
+// worker to Pi drops the file.
+function resolveWorkerKind(existing, options) {
+  const requested = options.type;
+  if (requested !== undefined && !WORKER_TYPES.includes(requested)) {
+    throw tinyError('INVALID_ARGUMENT', `--type must be ${WORKER_TYPES.join(' or ')}`);
+  }
+  const type = requested ?? existing?.type ?? 'pi';
+  const given = options.opencodeConfig;
+  if (given !== undefined && (typeof given !== 'string' || !isAbsolute(given))) {
+    throw tinyError('INVALID_ARGUMENT', '--opencode-config must be an absolute path to an OpenCode config file');
+  }
+  if (type === 'pi') {
+    if (given !== undefined) throw tinyError('INVALID_ARGUMENT', '--opencode-config is only valid for an OpenCode worker; pass --type opencode');
+    return { type, opencodeConfig: undefined, dropped: existing?.opencodeConfig !== undefined };
+  }
+  const opencodeConfig = given ?? existing?.opencodeConfig;
+  if (opencodeConfig === undefined) {
+    throw tinyError('INVALID_ARGUMENT', 'an OpenCode worker needs --opencode-config, an absolute path to the OpenCode config file that defines the provider');
+  }
+  return { type, opencodeConfig, dropped: false };
 }
 
 // Create a worker or change its provider, model or profile. A new model gets
@@ -1164,14 +1195,14 @@ function publicWorkerEntry(worker) {
 // route nobody measured.
 export async function setWorker(projectRoot, options = {}) {
   const name = validateTaskId(options.worker);
-  const provided = ['provider', 'model', 'profile'].filter((key) => options[key] !== undefined);
+  const provided = ['provider', 'model', 'profile', 'type', 'opencodeConfig'].filter((key) => options[key] !== undefined);
   return withWorkerConfig(projectRoot, async ({ root, document, local, state }) => {
     refuseLocalOverride(local, name, 'worker');
     const existing = Object.hasOwn(document.workers, name) ? document.workers[name] : undefined;
     if (existing === undefined && (options.provider === undefined || options.model === undefined)) {
       throw tinyError('INVALID_ARGUMENT', `worker ${name} does not exist; worker set needs --provider and --model to create it`);
     }
-    if (existing !== undefined && provided.length === 0) throw tinyError('INVALID_ARGUMENT', 'worker set needs at least one of --provider, --model or --profile');
+    if (existing !== undefined && provided.length === 0) throw tinyError('INVALID_ARGUMENT', 'worker set needs at least one of --provider, --model, --profile, --type or --opencode-config');
     const provider = requireText(options.provider ?? existing.provider, 'provider');
     const model = requireText(options.model ?? existing.model, 'model');
     const modelChanged = existing === undefined || model !== existing.model;
@@ -1180,7 +1211,10 @@ export async function setWorker(projectRoot, options = {}) {
     let selection;
     if (options.profile !== undefined || modelChanged) selection = await selectInitProfile(root, model, options.profile, 'worker set');
     const warnings = [];
-    const next = { ...(existing ?? { type: 'pi' }), provider, model };
+    const kind = resolveWorkerKind(existing, options);
+    const next = { ...(existing ?? {}), type: kind.type, provider, model };
+    if (kind.opencodeConfig === undefined) delete next.opencodeConfig;
+    else next.opencodeConfig = kind.opencodeConfig;
     let profile;
     if (selection === undefined) {
       profile = existing?.profile === undefined ? workerProfileInfo('none') : workerProfileInfo('config', await loadProfile(root, existing.profile));
@@ -1193,6 +1227,8 @@ export async function setWorker(projectRoot, options = {}) {
       next.profile = selection.reference;
       profile = workerProfileInfo(selection.selectedBy, await loadProfile(root, selection.reference), existing?.profile !== undefined && existing.profile !== selection.reference ? existing.profile : undefined);
     }
+    if (kind.dropped) warnings.push(`worker ${name} is now a Pi worker; its opencodeConfig is removed`);
+    if (existing !== undefined && existing.type !== kind.type) warnings.push(`worker ${name} changes from ${existing.type} to ${kind.type}; provider ${provider} and model ${model} must exist for the new type`);
     if (existing?.modelMetadata !== undefined && modelChanged) warnings.push(`workers.${name}.modelMetadata describes the previous model; review it in .tinysdd/config.json`);
     document.workers[name] = next;
     const created = existing === undefined;

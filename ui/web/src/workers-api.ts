@@ -1,4 +1,4 @@
-import type { ProfileOptionsData, WorkerEditData, WorkerSetData, WorkersData } from '../../src/api/settings-contract.js';
+import type { OpenCodeModelsData, ProfileOptionsData, WorkerEditData, WorkerSetData, WorkersData } from '../../src/api/settings-contract.js';
 import { call, GET, hasKeys, isRecord, narrow, post, projectUrl, type Reply } from './api.js';
 
 function isWorkers(value: unknown): value is WorkersData {
@@ -15,6 +15,10 @@ function isEdit(value: unknown): value is WorkerEditData {
 
 function isOptions(value: unknown): value is ProfileOptionsData {
   return hasKeys(value, ['model', 'candidates', 'warnings']) && Array.isArray(value['candidates']);
+}
+
+function isOpenCodeModels(value: unknown): value is OpenCodeModelsData {
+  return hasKeys(value, ['providers', 'skipped', 'unavailable']) && Array.isArray(value['providers']);
 }
 
 function put(body: object): RequestInit {
@@ -34,6 +38,11 @@ export async function getWorkers(projectId: string): Promise<Reply<WorkersData>>
 /** What `worker set` would find for a model; only the model is sent. */
 export async function getProfileOptions(projectId: string, model: string): Promise<Reply<ProfileOptionsData>> {
   return narrow(await call(`${workersUrl(projectId)}/profiles?model=${encodeURIComponent(model)}`, GET), isOptions, 'the profiles of a model');
+}
+
+/** Provider and model names of one OpenCode config file; the daemon sends nothing else of that file. */
+export async function getOpenCodeModels(projectId: string, path: string): Promise<Reply<OpenCodeModelsData>> {
+  return narrow(await call(`${workersUrl(projectId)}/opencode-models?path=${encodeURIComponent(path)}`, GET), isOpenCodeModels, 'the OpenCode providers');
 }
 
 /** Creates or changes a worker; `body` holds only what changed. The CLI may refuse. */

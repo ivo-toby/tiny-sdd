@@ -6,6 +6,8 @@ import { parseRouteProfiles, parseSelectedProfile, parseWorkerAck, parseWorkerCh
 /** What `worker set` is asked: only the keys the operator changed. */
 export interface WorkerSetRequest {
   readonly name: string;
+  readonly type?: 'pi' | 'opencode';
+  readonly opencodeConfig?: string;
   readonly provider?: string;
   readonly model?: string;
   readonly profile?: string;
@@ -37,6 +39,8 @@ function setArgs(request: WorkerSetRequest): string[] {
     'worker',
     'set',
     `--worker=${request.name}`,
+    ...(request.type === undefined ? [] : [`--type=${request.type}`]),
+    ...(request.opencodeConfig === undefined ? [] : [`--opencode-config=${request.opencodeConfig}`]),
     ...(request.provider === undefined ? [] : [`--provider=${request.provider}`]),
     ...(request.model === undefined ? [] : [`--model=${request.model}`]),
     ...(request.profile === undefined ? [] : [`--profile=${request.profile}`]),

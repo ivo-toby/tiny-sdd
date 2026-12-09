@@ -17,6 +17,7 @@ describe('client worker commands', () => {
     const worker = client(stub);
     await worker.workerSet(PROJECT, { name: 'coder', model: '-weird' });
     await worker.workerSet(PROJECT, { name: 'coder', provider: 'titan', model: 'titan/x', profile: 'p-v1' });
+    await worker.workerSet(PROJECT, { name: 'oc', type: 'opencode', opencodeConfig: '/a b/opencode.json', provider: 'lab', model: 'm' });
     await worker.workerRemove(PROJECT, 'old');
     await worker.workerDefault(PROJECT, 'coder');
     await worker.routeProfiles(PROJECT, 'titan/x');
@@ -24,6 +25,7 @@ describe('client worker commands', () => {
     assert.deepEqual(stub.calls(), [
       ['--json', '--project', PROJECT, 'worker', 'set', '--worker=coder', '--model=-weird'],
       ['--json', '--project', PROJECT, 'worker', 'set', '--worker=coder', '--provider=titan', '--model=titan/x', '--profile=p-v1'],
+      ['--json', '--project', PROJECT, 'worker', 'set', '--worker=oc', '--type=opencode', '--opencode-config=/a b/opencode.json', '--provider=lab', '--model=m'],
       ['--json', '--project', PROJECT, 'worker', 'remove', '--worker=old'],
       ['--json', '--project', PROJECT, 'worker', 'default', '--worker=coder'],
       ['--json', '--project', PROJECT, 'models', '--route=titan/x'],

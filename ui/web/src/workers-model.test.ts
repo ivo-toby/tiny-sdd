@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ProfileOptionsData, WorkerChange, WorkerEntry } from '../../src/api/settings-contract.js';
 import type { Failure } from './api.js';
-import { buildBody, draftOf, isChanged, launchNote, profileLine, readOnlyReason, refusalField, savedMessage } from './workers-model.js';
+import { buildBody, draftOf, isChanged, launchNote, profileLine, readOnlyReason, refusalField, savedMessage, typeLabel, type WorkerDraft } from './workers-model.js';
 
 function worker(overrides: Partial<WorkerEntry> = {}): WorkerEntry {
-  return { name: 'coder', type: 'pi', provider: 'titan', model: 'titan/gemma', profile: { id: 'gemma-v1', status: 'baseline', state: 'measured' }, isDefault: true, source: 'config.json', launches: [], ...overrides };
+  return { name: 'coder', type: 'pi', opencodeConfig: null, provider: 'titan', model: 'titan/gemma', profile: { id: 'gemma-v1', status: 'baseline', state: 'measured' }, isDefault: true, source: 'config.json', launches: [], ...overrides };
 }
 
 function refusal(cliCode: string, message: string): Failure {
@@ -19,14 +19,42 @@ describe('buildBody', () => {
     const saved = worker();
     assert.deepEqual(buildBody(saved, draftOf(saved)), {});
     assert.deepEqual(buildBody(saved, { ...draftOf(saved), model: 'titan/qwen' }), { model: 'titan/qwen' });
-    assert.deepEqual(buildBody(saved, { provider: 'other', model: 'titan/gemma', profile: 'x-v1' }), { provider: 'other', profile: 'x-v1' });
+    assert.deepEqual(buildBody(saved, { ...draftOf(saved), provider: 'other', model: 'titan/gemma', profile: 'x-v1' }), { provider: 'other', profile: 'x-v1' });
     assert.deepEqual(buildBody(saved, { ...draftOf(saved), model: '  titan/gemma  ' }), {});
   });
 
   it('sends provider and model of a new worker, and no empty value', () => {
-    assert.deepEqual(buildBody(null, { provider: 'p', model: 'm', profile: '' }), { provider: 'p', model: 'm' });
-    assert.deepEqual(buildBody(null, { provider: '', model: 'm', profile: '' }), { model: 'm' });
-    assert.equal(isChanged(null, { provider: '', model: '', profile: '' }), false);
+    const blank: WorkerDraft = draftOf(null);
+    assert.deepEqual(buildBody(null, { ...blank, provider: 'p', model: 'm' }), { provider: 'p', model: 'm' });
+    assert.deepEqual(buildBody(null, { ...blank, model: 'm' }), { model: 'm' });
+    assert.equal(isChanged(null, blank), false);
+  });
+
+  it('sends the type and the config file of a new OpenCode worker, and of a Pi worker turned into one', () => {
+    const blank = draftOf(null);
+    assert.deepEqual(buildBody(null, { ...blank, type: 'opencode', opencodeConfig: ' /a/oc.json ', provider: 'p', model: 'm' }), { type: 'opencode', opencodeConfig: '/a/oc.json', provider: 'p', model: 'm' });
+    const saved = worker();
+    assert.deepEqual(buildBody(saved, { ...draftOf(saved), type: 'opencode', opencodeConfig: '/a/oc.json' }), { type: 'opencode', opencodeConfig: '/a/oc.json' });
+    assert.equal(isChanged(null, { ...blank, type: 'opencode' }), true);
+  });
+
+  it('sends only the config file of an OpenCode worker whose file changed, and only the type when it becomes Pi', () => {
+    const saved = worker({ type: 'opencode', opencodeConfig: '/a/oc.json' });
+    assert.deepEqual(buildBody(saved, draftOf(saved)), {});
+    assert.deepEqual(buildBody(saved, { ...draftOf(saved), opencodeConfig: '/b/oc.json' }), { opencodeConfig: '/b/oc.json' });
+    assert.deepEqual(buildBody(saved, { ...draftOf(saved), type: 'pi' }), { type: 'pi' });
+  });
+
+  it('never sends a config file for a Pi draft', () => {
+    assert.deepEqual(buildBody(null, { ...draftOf(null), opencodeConfig: '/a/oc.json', provider: 'p', model: 'm' }), { provider: 'p', model: 'm' });
+  });
+});
+
+describe('typeLabel', () => {
+  it('names both worker types and keeps an unknown one as written', () => {
+    assert.equal(typeLabel('pi'), 'Pi');
+    assert.equal(typeLabel('opencode'), 'OpenCode');
+    assert.equal(typeLabel('future'), 'future');
   });
 });
 
@@ -42,6 +70,8 @@ describe('refusalField', () => {
 
   it('finds the field an argument error names, and the daemon own refusal of a body', () => {
     assert.equal(refusalField(refusal('INVALID_ARGUMENT', 'worker x does not exist; worker set needs --provider and --model to create it')), 'provider');
+    assert.equal(refusalField(refusal('INVALID_ARGUMENT', 'an OpenCode worker needs --opencode-config, an absolute path to the OpenCode config file that defines the provider')), 'opencodeConfig');
+    assert.equal(refusalField(refusal('INVALID_ARGUMENT', '--type must be pi or opencode')), 'type');
     assert.equal(refusalField(refusal('INVALID_ARGUMENT', 'model must be nonempty')), 'model');
     assert.equal(refusalField({ code: 'INVALID_BODY', message: '"model" must be one word', retryAfter: null }), 'model');
     assert.equal(refusalField({ code: 'NETWORK', message: 'The daemon cannot be reached.', retryAfter: null }), 'row');
@@ -60,7 +90,7 @@ describe('profileLine', () => {
   });
 
   it('follows the CLI for a changed model: waiting, one profile, none, several', () => {
-    const draft = { provider: 'titan', model: 'titan/twin', profile: '' };
+    const draft: WorkerDraft = { ...draftOf(worker()), model: 'titan/twin' };
     assert.match(profileLine({ saved: worker(), draft, options: null }).text, /Looking for a profile/u);
     assert.match(profileLine({ saved: worker(), draft, options: { ...TWO, model: 'other' } }).text, /Looking for a profile/u);
     const one = profileLine({ saved: worker(), draft, options: { ...TWO, candidates: TWO.candidates.slice(0, 1) } });
@@ -77,7 +107,7 @@ describe('profileLine', () => {
   });
 
   it('asks for a model before it can say anything for a new worker', () => {
-    assert.match(profileLine({ saved: null, draft: { provider: '', model: '', profile: '' }, options: null }).text, /Choose a model/u);
+    assert.match(profileLine({ saved: null, draft: draftOf(null), options: null }).text, /Choose a model/u);
   });
 });
 

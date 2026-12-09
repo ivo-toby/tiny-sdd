@@ -331,14 +331,14 @@ tinysdd worker start --task ID [--worker NAME] [--profile ID|PATH] [--base-run R
 tinysdd worker status --id LAUNCH_ID
 tinysdd worker stop --id LAUNCH_ID [--wait-ms N]
 tinysdd worker events --run RUN_ID [--after N] [--limit N]
-tinysdd worker set --worker NAME [--provider ID] [--model ID] [--profile ID|PATH]
+tinysdd worker set --worker NAME [--type pi|opencode] [--provider ID] [--model ID] [--opencode-config PATH] [--profile ID|PATH]
 tinysdd worker remove --worker NAME
 tinysdd worker default --worker NAME
 ```
 
 `set`, `remove` and `default` change the workers of an existing project in
 `.tinysdd/config.json` (profile selection as in `init`; refused while a launch of
-that worker runs). Approvals bind a task's worker name, not the worker's model, so
+that worker runs; `--type opencode --opencode-config /abs/path` makes an OpenCode worker). Approvals bind a task's worker name, not the worker's model, so
 a change keeps them; see `docs/quickstart.md`, "Configure a worker".
 
 `run` waits for completion. `start` detaches the worker from the caller's shell;

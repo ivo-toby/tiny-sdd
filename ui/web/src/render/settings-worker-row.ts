@@ -4,9 +4,10 @@ import type { PiModelsData } from '../../../src/api/contract.js';
 import type { ProfileOptionsData, WorkerEntry, WorkerSupport } from '../../../src/api/settings-contract.js';
 import { el } from '../dom.js';
 import { dropWorker, lookupProfiles, makeDefault, saveWorker, type Done } from '../workers-controller.js';
-import { buildBody, defaultMessage, draftOf, isChanged, launchNote, removedMessage, profileLine, readOnlyReason, refusalField, refusalText, savedMessage, type WorkerDraft, type WorkerField } from '../workers-model.js';
+import { buildBody, defaultMessage, draftOf, isChanged, launchNote, removedMessage, profileLine, readOnlyReason, refusalField, refusalText, savedMessage, typeLabel, type WorkerDraft, type WorkerField } from '../workers-model.js';
 import { ERROR_CLASS, fieldBox, HINT_CLASS, type Box } from './settings-fields.js';
-import { createPair, createProfilePicker, type Picker } from './settings-worker-pickers.js';
+import { WorkerKind } from './settings-worker-kind.js';
+import { createProfilePicker, type Picker } from './settings-worker-pickers.js';
 
 export type Tone = 'ok' | 'bad';
 
@@ -37,8 +38,7 @@ export class WorkerEditor {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private armed: ReturnType<typeof setTimeout> | undefined;
   private readonly name: Picker | null;
-  private readonly provider: Picker;
-  private readonly model: Picker;
+  private readonly kind: WorkerKind;
   private readonly profile: ReturnType<typeof createProfilePicker>;
   private readonly boxes = new Map<WorkerField, Box>();
   private readonly pickers = new Map<WorkerField, Picker>();
@@ -60,16 +60,12 @@ export class WorkerEditor {
     const edited = (): void => {
       this.edited();
     };
-    const pair = createPair({ idPrefix: config.idPrefix, pi: config.pi, onEdit: edited });
-    this.provider = pair.provider;
-    this.model = pair.model;
+    this.kind = new WorkerKind(config.idPrefix, config.pi, edited);
     this.profile = createProfilePicker(`${config.idPrefix}-profile`, edited);
     this.name = config.mode === 'add' ? this.nameField(edited) : null;
-    for (const [field, picker] of [['provider', this.provider], ['model', this.model], ['profile', this.profile]] as const) {
-      this.boxes.set(field, picker.box);
-      this.pickers.set(field, picker);
-    }
-    this.controls = el('div', { class: 'worker-controls' }, el('div', { class: 'sfield-row' }, this.provider.box.node, this.model.box.node), pair.note, this.profileText, this.profile.box.node, this.problem, this.actions());
+    this.boxes.set('profile', this.profile.box);
+    this.pickers.set('profile', this.profile);
+    this.controls = el('div', { class: 'worker-controls' }, this.kind.node, this.profileText, this.profile.box.node, this.problem, this.actions());
     const head = el('div', { class: 'worker-head' }, this.name === null ? this.title : this.name.box.node, this.badges);
     this.root = el(config.mode === 'add' ? 'div' : 'li', { class: 'worker-row', ...(config.mode === 'edit' ? {} : { 'data-add': '' }) }, head, this.note, this.reason, this.summary, this.controls);
     this.wire();
@@ -112,10 +108,11 @@ export class WorkerEditor {
 
   /** The panel tells the editor what is saved now; unsaved text is never replaced. */
   update(entry: WorkerEntry | null, support: WorkerSupport): void {
+    // A row that has just been made has nothing typed yet; its blank draft must not count as a change from the worker it now shows.
+    const fresh = this.saved === null && entry !== null;
     this.saved = entry;
     this.support = support;
-    const wasDirty = this.dirty();
-    if (!wasDirty) {
+    if (fresh || !this.dirty()) {
       this.reset();
     }
     this.draw();
@@ -126,13 +123,11 @@ export class WorkerEditor {
   }
 
   private draft(): WorkerDraft {
-    return { provider: this.provider.get(), model: this.model.get(), profile: this.profile.get() };
+    return { ...this.kind.get(), profile: this.profile.get() };
   }
 
   private reset(): void {
-    const draft = draftOf(this.saved);
-    this.provider.set(draft.provider);
-    this.model.set(draft.model);
+    this.kind.reset(draftOf(this.saved));
     this.name?.set('');
     this.profile.set('');
     this.options = null;
@@ -140,7 +135,7 @@ export class WorkerEditor {
   }
 
   private clearErrors(): void {
-    this.boxes.forEach((box) => {
+    [...this.boxes.values(), ...this.kind.boxes()].forEach((box) => {
       box.showError(null);
     });
     this.problem.hidden = true;
@@ -155,7 +150,7 @@ export class WorkerEditor {
 
   private lookup(): void {
     clearTimeout(this.timer);
-    const model = this.model.get().trim();
+    const model = this.kind.get().model.trim();
     if (model === '' || model === this.saved?.model || this.options?.model === model) {
       this.lookupFailed = false;
       return;
@@ -201,12 +196,12 @@ export class WorkerEditor {
     }
     const note = launchNote(saved);
     this.title.textContent = saved.name;
-    this.badges.replaceChildren(...(saved.isDefault ? [el('span', { class: 'worker-badge mono' }, 'default')] : []), ...(saved.source === 'config.local.json' ? [el('span', { class: 'worker-badge mono' }, 'config.local.json')] : []));
+    this.badges.replaceChildren(el('span', { class: 'worker-badge worker-type mono' }, typeLabel(saved.type)), ...(saved.isDefault ? [el('span', { class: 'worker-badge mono' }, 'default')] : []), ...(saved.source === 'config.local.json' ? [el('span', { class: 'worker-badge mono' }, 'config.local.json')] : []));
     this.root.setAttribute('data-worker', saved.name);
     this.note.hidden = note === null;
     this.note.textContent = note ?? '';
     this.makeDefaultButton.hidden = saved.isDefault;
-    this.summary.textContent = `${saved.provider} · ${saved.model} · ${saved.profile === null ? 'no profile' : `${saved.profile.id} (${saved.profile.state})`}`;
+    this.summary.textContent = `${typeLabel(saved.type)} · ${saved.provider} · ${saved.model} · ${saved.profile === null ? 'no profile' : `${saved.profile.id} (${saved.profile.state})`}`;
   }
 
   private drawProfile(): void {
@@ -247,14 +242,14 @@ export class WorkerEditor {
   private refuse(field: WorkerField, message: string): void {
     this.status.replaceChildren('Not saved.');
     this.status.setAttribute('data-tone', 'bad');
-    const box = this.boxes.get(field);
+    const box = this.boxes.get(field) ?? this.kind.picker(field)?.box;
     if (box === undefined) {
       this.problem.hidden = false;
       this.problem.textContent = message;
       return;
     }
     box.showError(message);
-    this.pickers.get(field)?.focus();
+    (this.pickers.get(field) ?? this.kind.picker(field))?.focus();
   }
 
   private async settle(pending: Promise<Done<string>>, success: (name: string) => string): Promise<void> {

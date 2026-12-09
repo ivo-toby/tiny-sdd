@@ -4,6 +4,7 @@ import type { ProfileChoice } from '../../../src/api/settings-contract.js';
 import { el } from '../dom.js';
 import { fieldBox, HINT_CLASS, selectOf, withCurrent, type Box } from './settings-fields.js';
 import { SOURCE_SENTENCE } from './setup-picker.js';
+import type { WorkerType } from '../workers-model.js';
 
 export interface Picker {
   readonly box: Box;
@@ -100,5 +101,27 @@ export function createProfilePicker(id: string, onEdit: () => void): ProfilePick
       select.value = choices.some((choice) => choice.id === keep) ? keep : '';
       box.node.hidden = choices.length === 0;
     },
+  };
+}
+
+const TYPES: readonly { readonly value: WorkerType; readonly label: string }[] = [{ value: 'pi', label: 'Pi' }, { value: 'opencode', label: 'OpenCode' }];
+
+export interface TypePicker extends Picker {
+  readonly typeNow: () => WorkerType;
+}
+
+/** The first choice of a worker: which agent runs it. */
+export function createTypePicker(id: string, onEdit: () => void): TypePicker {
+  const select = el('select', { id }, ...TYPES.map((type) => el('option', { value: type.value }, type.label)));
+  select.addEventListener('change', onEdit);
+  const typeNow = (): WorkerType => (select.value === 'opencode' ? 'opencode' : 'pi');
+  return {
+    box: fieldBox({ id, label: 'Type', control: select }),
+    get: typeNow,
+    typeNow,
+    set(value) {
+      select.value = value === 'opencode' ? 'opencode' : 'pi';
+    },
+    focus: () => { select.focus(); },
   };
 }

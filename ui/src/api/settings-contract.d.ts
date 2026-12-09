@@ -136,9 +136,12 @@ export interface WorkerLaunch {
 
 export interface WorkerEntry {
   readonly name: string;
+  /** `pi` or `opencode`. */
   readonly type: string;
   readonly provider: string;
   readonly model: string;
+  /** The absolute path of the OpenCode config file; null for a Pi worker. */
+  readonly opencodeConfig: string | null;
   /** Null when the worker has none: it runs without model settings. */
   readonly profile: WorkerProfile | null;
   readonly isDefault: boolean;
@@ -205,4 +208,16 @@ export interface WorkerSetData {
 export interface WorkerEditData {
   readonly worker: string;
   readonly workers: WorkersData;
+}
+
+/**
+ * `GET /api/projects/:id/workers/opencode-models?path=ABSOLUTE`: the provider names and model names of one OpenCode config file.
+ * Names only: no key, URL, header or any other value of the file is ever sent.
+ */
+export interface OpenCodeModelsData {
+  readonly providers: readonly { readonly id: string; readonly models: readonly string[] }[];
+  /** Providers of the file the worker cannot use (only openai-compatible providers run), left out of the list. */
+  readonly skipped: number;
+  /** One plain sentence that says why no names could be listed (the file is missing, is not JSON, ...); null when the names are listed. */
+  readonly unavailable: string | null;
 }

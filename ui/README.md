@@ -204,8 +204,10 @@ worker's provider and model are chosen from the names in Pi's `models.json`
 provider names and model ids from it, never keys or other fields. The page then
 lists the profiles from `tinysdd models` whose route equals the model, or the
 `tinysdd profiles new --route <model id>` command when none matches. When the
-file cannot be read, provider and model are free text. Nothing
-changes until you press the button of a step.
+file cannot be read, provider and model are free text. `tinysdd init` can only
+create a Pi worker, so this flow offers no OpenCode choice: initialise without a
+worker and add an OpenCode worker afterwards under Settings, in the Workers card.
+Nothing changes until you press the button of a step.
 
 1. **Path.** The absolute path of a folder on the daemon's machine. Checking it
    changes nothing.
@@ -366,8 +368,14 @@ by keyboard and fits a phone.
     shown as "follows default: X"; clearing an override sends `null` and the
     project follows the default again. In a project, a **Workers** card lists the
     project's workers and edits them through the `tinysdd worker set|remove|default`
-    commands (see [Worker routes](#worker-routes)): provider and model from Pi's list (typed when the list cannot
-    be read), the profile the CLI would use for the chosen model and whether it is
+    commands (see [Worker routes](#worker-routes)): each row has a small label for its
+    type, **Pi** or **OpenCode**, and the add and edit forms start with a choice of type. For
+    a Pi worker, provider and model come from Pi's list (typed when the list cannot
+    be read). For an OpenCode worker, the form asks for the absolute path of its OpenCode
+    config file, and offers the provider and model names found in that file as
+    suggestions (a name can always be typed; when the file cannot be read, the page says
+    why in one sentence). Changing a worker's type is allowed when the result is a valid
+    config; the file path is not kept for a Pi worker. The page shows the profile the CLI would use for the chosen model and whether it is
     measured, proposed or absent, **Save** (sends only what changed), **Make default**,
     **Remove** (asks twice), and a form to add a worker. A refusal of the CLI shows
     next to its field, or on the row when it names none; unsaved text in a row
@@ -414,7 +422,7 @@ by keyboard and fits a phone.
   Back and Forward work everywhere. The product name links to the project list
   (there is no project switcher in the top bar).
 - **Run view** (`/p/ID/r/RUN`). Opened from a run in the task view or from
-  "follow" in the task table. It shows the worker, model, runner and start time,
+  "follow" in the task table. It shows the worker, model, runner (Pi or OpenCode) and start time,
   tool calls and check runs against their limits, tokens, and the run's events
   as a list: text, tools, results and checks, with filters. A working launch has
   a **Stop worker** button; a launch that failed shows its launcher's code and
@@ -1243,21 +1251,22 @@ refusal is `422 TINYSDD_ERROR` with the CLI's own `cli: { code, message }`.
 
 | Route | Does |
 | --- | --- |
-| `GET /api/projects/:id/workers` | `WorkersData`: `support` (`ok`, `message`, `missing`), `defaultWorker` and `workers[]` with `name`, `type`, `provider`, `model`, `profile` (`id`, `status`, `state` measured or proposed; null without one), `isDefault`, `source` (`config.json` or `config.local.json`) and `launches` (the starting, running or stopping launches of that worker). Reads `config show`, one `config show --worker` per worker with a profile, and the snapshot's launches. |
+| `GET /api/projects/:id/workers` | `WorkersData`: `support` (`ok`, `message`, `missing`), `defaultWorker` and `workers[]` with `name`, `type` (`pi` or `opencode`), `provider`, `model`, `opencodeConfig` (the config file path of an OpenCode worker, else null), `profile` (`id`, `status`, `state` measured or proposed; null without one), `isDefault`, `source` (`config.json` or `config.local.json`) and `launches` (the starting, running or stopping launches of that worker). Reads `config show`, one `config show --worker` per worker with a profile, and the snapshot's launches. |
 | `GET /api/projects/:id/workers/profiles?model=ID` | What `worker set` would find for that model, from `tinysdd models --route`: `candidates[]` (`id`, `status`, `state`, `pass1`) and the CLI's `warnings`. One candidate is used, several need a choice, none leaves the worker without a profile. |
-| `PUT /api/projects/:id/workers/:name` | `{ provider?, model?, profile? }`, at least one, each one word: `tinysdd worker set --worker NAME ...`. Creates the worker (the CLI wants provider and model then) or changes the given fields. Answers `{ change, workers }`: `change` has `created`, `changed`, `profile` (`selectedBy`, `id`, `status`, `state` measured, proposed or absent, `previous`) and the CLI's `warnings`. |
+| `GET /api/projects/:id/workers/opencode-models?path=ABSOLUTE` | The provider and model names of one OpenCode config file: `providers[]` (`id`, `models[]`) and `skipped`, the number of providers left out because only openai-compatible providers can run. It reads the same two shapes as the core's OpenCode runner (`provider.<id>` with `npm`, or `providers.<id>` with `package`; a model is a key of `models`) and sends names only: never a key, URL, header or other value. `unavailable` is null when the names are listed. A relative path is `400 INVALID_QUERY`. A file that is missing, is not a file, is too large, is not JSON or has no usable provider is still a `200` with empty `providers` and one plain sentence in `unavailable` that carries no detail of the file, so the page can show it without an error in the console. |
+| `PUT /api/projects/:id/workers/:name` | `{ type?, opencodeConfig?, provider?, model?, profile? }`, at least one; `type` is `pi` or `opencode`, `opencodeConfig` an absolute path, the rest one word each: `tinysdd worker set --worker NAME ...`. Creates the worker (the CLI wants provider and model then) or changes the given fields. Answers `{ change, workers }`: `change` has `created`, `changed`, `profile` (`selectedBy`, `id`, `status`, `state` measured, proposed or absent, `previous`) and the CLI's `warnings`. |
 | `POST /api/projects/:id/workers/:name/remove` | `tinysdd worker remove`. Answers `{ worker, workers }`. |
 | `POST /api/projects/:id/default-worker` | `{ "worker": NAME }`: `tinysdd worker default`. Answers `{ worker, workers }`. |
 
 The daemon checks only the shape of what it sends on (a worker name of lowercase
-letters, digits, `-` and `_`; one-word values that cannot be taken for a flag:
+letters, digits, `-` and `_`; an absolute path for `opencodeConfig`; one-word values that cannot be taken for a flag:
 `400 INVALID_BODY`, `400 INVALID_QUERY`). The CLI's refusals reach the page as
 printed: `PROFILE_MATCH_AMBIGUOUS`, `PROFILE_ROUTE_MISMATCH` (shown at the profile
 field), `WORKER_LAUNCH_RUNNING` (a launch of that worker runs: stop it with
 `worker stop` or wait), `WORKER_IS_DEFAULT`, `WORKER_IN_USE` (open tasks name the
 worker), `WORKER_REFERENCED` (`workerTiers` or a phase gate names it),
 `WORKER_LOCAL_OVERRIDE` (`config.local.json` defines it), `WORKER_NOT_FOUND`,
-`INVALID_ARGUMENT`, `INVALID_TASK_ID` (shown on the row or at the name).
+`INVALID_ARGUMENT` (also for a missing OpenCode config file or one on a Pi worker; shown at that field), `INVALID_TASK_ID` (shown on the row or at the name). A CLI that predates `worker set --type` refuses the new flags with its own message; the page shows it as printed.
 
 **An older CLI.** The routes ask `tinysdd worker --help` once and keep the answer
 (a refusal is asked again after 30 seconds, so an upgrade is noticed without a
@@ -1415,7 +1424,7 @@ the change at once.
 | `GET/POST /api/projects/:id/features...` | yes | The document loop: the Features list, one feature, the Document view, runs, rounds, findings, comment threads, approve, skip design, register. See [The document loop](#the-document-loop-brief-design-slices). |
 | `GET /api/settings`, `PUT /api/settings` | yes | The daemon settings and how each applies; change `controller`, `reviewer`, `review`, `projectRoots`, `host`, `port`. See [Settings routes](#settings-routes). |
 | `GET /api/projects/:id/settings`, `PUT` | yes | One project's overrides of `controller`, `reviewer` and `review`, the effective values and the workers (name, provider, model; the Workers card uses the worker routes below). |
-| `GET /api/projects/:id/workers`, `GET .../workers/profiles?model=ID`, `PUT .../workers/:name`, `POST .../workers/:name/remove`, `POST .../default-worker` | yes | The project's workers and what changes them, through `tinysdd worker set`, `remove` and `default`. See [Worker routes](#worker-routes). |
+| `GET /api/projects/:id/workers`, `GET .../workers/profiles?model=ID`, `GET .../workers/opencode-models?path=ABSOLUTE`, `PUT .../workers/:name`, `POST .../workers/:name/remove`, `POST .../default-worker` | yes | The project's workers and what changes them, through `tinysdd worker set`, `remove` and `default`. See [Worker routes](#worker-routes). |
 
 The daemon keeps each project's snapshot current by watching the project's
 `.tinysdd/` files (150 ms after a change, plus a full read every 30 seconds)
