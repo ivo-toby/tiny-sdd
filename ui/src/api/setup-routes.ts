@@ -1,3 +1,4 @@
+import { readClaudeModels } from '../conversations/claude-models.js';
 import type { ProjectHub } from '../projects/hub.js';
 import { piAgentDir, readPiModels } from '../projects/pi-models.js';
 import { createProject, initProject, inspectPath, registerProject, setupOptions, type SetupContext } from '../projects/setup.js';
@@ -75,6 +76,13 @@ export function registerHandler(context: SetupContext, hub: ProjectHub): Handler
 }
 
 /** The provider names and model ids of Pi's `models.json`; reads no other field. */
+/** The Claude models of this machine's sign-in, asked from Claude Code itself; no model is called. */
+export function claudeModelsHandler(): Handler {
+  return async ({ response }) => {
+    reply(response, await readClaudeModels(process.env));
+  };
+}
+
 export function piModelsHandler(dir: string | undefined): Handler {
   return async ({ response }) => {
     reply(response, await readPiModels(dir ?? piAgentDir(process.env)));

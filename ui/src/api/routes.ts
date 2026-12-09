@@ -11,7 +11,7 @@ import type { Route } from './router.js';
 import { runEventsHandler, runInfoHandler, runStreamHandler } from './run-routes.js';
 import { diffRoutes } from './diff-routes.js';
 import { fileRoutes } from './file-routes.js';
-import { createHandler, initHandler, inspectHandler, optionsHandler, piModelsHandler, registerHandler } from './setup-routes.js';
+import { createHandler, initHandler, inspectHandler, optionsHandler, claudeModelsHandler, piModelsHandler, registerHandler } from './setup-routes.js';
 import type { SettingsService } from '../settings/service.js';
 import { settingsRoutes } from './settings-routes.js';
 import { mcpRoutes } from './mcp-routes.js';
@@ -71,6 +71,7 @@ export function createRoutes(services: ApiServices): Route[] {
     { method: 'POST', pattern: '/api/setup/inspect', access: 'session', handler: inspectHandler(setup, hub) },
     { method: 'POST', pattern: '/api/setup/options', access: 'session', handler: optionsHandler(setup) },
     { method: 'GET', pattern: '/api/setup/pi-models', access: 'session', handler: piModelsHandler(services.piAgentDir) },
+    { method: 'GET', pattern: '/api/setup/claude-models', access: 'session', handler: claudeModelsHandler() },
     { method: 'POST', pattern: '/api/setup/create', access: 'session', handler: createHandler(setup) },
     { method: 'POST', pattern: '/api/setup/init', access: 'session', handler: initHandler(setup, hub) },
     { method: 'POST', pattern: '/api/setup/register', access: 'session', handler: registerHandler(setup, hub) },

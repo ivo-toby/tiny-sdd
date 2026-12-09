@@ -4,6 +4,7 @@ import { el } from '../dom.js';
 import { buildPatch, errorTarget, isDirty, type Draft, type Scope, type Section } from '../settings-model.js';
 import { ERROR_CLASS, HINT_CLASS, domId, groupHead, type Context, type FormInput } from './settings-fields.js';
 import { agentChoice } from './settings-agent.js';
+import { claudeModelField } from './settings-claude-model.js';
 import { hasModelLists, modelPair, textField, thinkingField, type ModelSection } from './settings-pickers.js';
 import { SOURCE_SENTENCE } from './setup-picker.js';
 import { boolField, thresholdField } from './settings-toggles.js';
@@ -52,11 +53,9 @@ function advanced(ctx: Context, section: ModelSection): Node | null {
   return el('details', { class: 'feature-disclosure settings-advanced' }, el('summary', {}, 'Advanced'), textField(ctx, `${section}.envPassthrough`, names));
 }
 
-const CLAUDE_MODEL_HINT = 'A Claude model name or alias, for example opus, sonnet or claude-opus-4-5.';
-
-/** The model fields of one role: Pi has a provider and a model; Claude has a model only, typed, because Pi's lists do not apply. */
+/** The model fields of one role: Pi has a provider and a model; Claude has a model only, from the list Claude Code gives. */
 function modelRow(ctx: Context, section: ModelSection, agent: string): Node[] {
-  const model = agent === 'claude' ? [textField(ctx, `${section}.model`, { label: 'Model', hint: CLAUDE_MODEL_HINT })] : modelPair(ctx, section);
+  const model = agent === 'claude' ? [claudeModelField(ctx, section)] : modelPair(ctx, section);
   return [...model, thinkingField(ctx, section)];
 }
 

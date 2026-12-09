@@ -1,3 +1,4 @@
+import type { ClaudeModelsData } from '../../src/api/claude-contract.js';
 import { isRunEventsPage, isRunInfo } from './run-events.js';
 import type {
   ActionData,
@@ -208,6 +209,15 @@ export async function setupInspect(path: string): Promise<Reply<SetupInspection>
 
 export async function setupOptions(path: string): Promise<Reply<SetupOptionsData>> {
   return narrow(await call('/api/setup/options', post({ path })), isSetupOptions, 'the model profiles');
+}
+
+function isClaudeModels(value: unknown): value is ClaudeModelsData {
+  return hasKeys(value, ['models']) && Array.isArray(value['models']);
+}
+
+/** The Claude models this machine's sign-in can use, from Claude Code itself. */
+export async function getClaudeModels(): Promise<Reply<ClaudeModelsData>> {
+  return narrow(await call('/api/setup/claude-models', GET), isClaudeModels, 'the Claude model list');
 }
 
 /** Provider names and model ids of Pi's own list; the daemon sends nothing else of that file. */

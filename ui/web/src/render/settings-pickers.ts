@@ -62,7 +62,7 @@ export function hasModelLists(ctx: Context): boolean {
   return ctx.input.pi !== null && ctx.input.pi.providers.length > 0;
 }
 
-function selectControl(select: HTMLSelectElement, after: () => void): Control {
+export function selectControl(select: HTMLSelectElement, after: () => void): Control {
   return {
     get: () => select.value,
     set(value: string) {
