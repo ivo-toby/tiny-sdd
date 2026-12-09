@@ -4997,3 +4997,98 @@ a.fstep:hover {
   background: var(--panel-2, rgba(127, 127, 127, 0.12));
   border-radius: 6px;
 }
+
+/* MCP servers of the writer (#270): one row per server, then "Add a server". */
+
+.mcp-slot {
+  max-width: 980px;
+  margin-top: 20px;
+}
+
+.mcp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mcp-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.mcp-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.mcp-name {
+  font-weight: 700;
+}
+
+.mcp-switch {
+  min-height: 0;
+  margin-left: auto;
+}
+
+.mcp-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mcp-row p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mcp-warning {
+  color: var(--turn);
+  font-size: 13px;
+}
+
+.mcp-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--turn-line);
+  border-radius: 6px;
+}
+
+.mcp-confirm p {
+  flex: 1 1 100%;
+}
+
+.mcp-result {
+  font-size: 13px;
+}
+
+.mcp-result[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.mcp-result[data-tone="bad"] {
+  color: var(--bad);
+}
+
+.mcp-result[data-tone="warn"] {
+  color: var(--turn);
+}
+
+.mcp-add {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.mcp-add-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

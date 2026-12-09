@@ -7,6 +7,7 @@ import { settings } from '../settings-store.js';
 import type { State } from '../store.js';
 import { projectName } from './breadcrumb.js';
 import { createScopeForm, type ScopeForm } from './settings-form.js';
+import { createMcpCard } from './settings-mcp.js';
 import { createWorkersPanel, type WorkersPanel } from './settings-workers.js';
 
 export interface SettingsView {
@@ -47,6 +48,8 @@ class SettingsPanel implements SettingsView {
   private readonly problems = new Region(el('div', { class: 'settings-problems' }));
   private readonly slots: Record<Scope, HTMLElement> = { global: el('div', { class: 'settings-slot' }), project: el('div', { class: 'settings-slot' }) };
   private readonly workerSlot = el('div', { class: 'worker-slot' });
+  private readonly mcp = createMcpCard();
+  private readonly mcpSlot = el('div', { class: 'mcp-slot' }, this.mcp.root);
   private workers: WorkersPanel | undefined;
   private scope: Scope;
   private drawnLabel: string | undefined;
@@ -56,7 +59,7 @@ class SettingsPanel implements SettingsView {
     const head = el('div', { class: 'view-head settings-head' }, el('h1', { class: 'view-title' }, 'Settings'), el('span', { class: 'settings-spacer' }), mode === 'global' ? null : this.switchBox);
     const back = mode === 'global' ? el('p', {}, el('a', { href: '/' }, 'Back to the project list')) : null;
     const kind = mode === 'global' ? 'page-section settings-page view' : 'view settings-view';
-    this.root = el(mode === 'global' ? 'section' : 'div', { class: kind }, head, this.intro, this.notice, this.problems.root, this.workerSlot, this.slots.global, this.slots.project, back);
+    this.root = el(mode === 'global' ? 'section' : 'div', { class: kind }, head, this.intro, this.notice, this.problems.root, this.workerSlot, this.slots.global, this.mcpSlot, this.slots.project, back);
   }
 
   update(state: State): void {
@@ -71,6 +74,9 @@ class SettingsPanel implements SettingsView {
     this.syncGlobal();
     this.syncProject();
     this.syncWorkers();
+    if (state.authed === true) {
+      this.mcp.load();
+    }
     this.show();
     this.drawNotices();
   }
@@ -176,6 +182,7 @@ class SettingsPanel implements SettingsView {
 
   private show(): void {
     this.slots.global.hidden = this.scope !== 'global';
+    this.mcpSlot.hidden = this.scope !== 'global';
     this.slots.project.hidden = this.mode !== 'project' || this.scope !== 'project';
     this.workerSlot.hidden = this.mode !== 'project' || this.scope !== 'project';
     this.intro.replaceChildren(INTRO[this.scope]);

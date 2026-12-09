@@ -590,7 +590,7 @@ Add a `controller` object to the daemon config and restart (or save it through [
 | `piBin` | `pi` | The Pi executable: a name found on the daemon's `PATH`, or an absolute path. |
 | `skillPath` | `~/.agents/tinysdd/skills/tinysdd` | The `tinysdd` skill folder that `tinysdd setup` installs. A folder without `SKILL.md` is refused with `CONTROLLER_SKILL_MISSING`. |
 | `envPassthrough` | `[]` | Names of daemon environment variables handed to the agent process. |
-| `mcpServers` | `[]` | Names of MCP servers from Pi's own `mcp.json` that the controller model may use: the controlling agent, the document writer and the interviewer. Empty means `--no-mcp`. See [Web search for the writer](#web-search-for-the-writer). |
+| `mcpServers` | `[]` | Names of MCP servers from Pi's own `mcp.json` that the controller model may use: the controlling agent, the document writer and the interviewer. Empty means `--no-mcp`. See [Web search for the writer](#web-search-for-the-writer); the Settings page edits it in the card MCP SERVERS. |
 | `idleMinutes` | 15 | An agent process with no activity is stopped after this long and started again, with the same session, on the next message. |
 | `maxProcesses` | 4 | Most agent processes at once. A message that would start one more is refused with `CONVERSATION_LIMIT`; delete a conversation or wait for one to go idle. |
 
@@ -1010,38 +1010,63 @@ changed.
 ### Web search for the writer
 
 By default the writer and the interviewer read only the project folder. To let
-them look things up, name one or more MCP servers in `controller.mcpServers`
-(Settings page, card DAEMON, or the daemon config). The servers themselves are
-Pi's: they live in `mcp.json` in Pi's config folder (`~/.pi/agent`, or the
-folder in `PI_CODING_AGENT_DIR`), so any MCP server works, not only a search.
+them look things up, give them MCP servers. Everything is done on the global
+Settings page, in the card **MCP SERVERS** (nothing to type in a shell):
 
-An example with [SearXNG](https://docs.searxng.org/) through the `mcp-searxng`
-package:
+- **Add a server.** "Web search with SearXNG" asks only for the address of your
+  [SearXNG](https://docs.searxng.org/). It creates the server `searxng`
+  (`npx -y mcp-searxng@2.11.0`, variable `SEARXNG_URL`, description "Web search and
+  page reading") and switches it on for the writer. "A command" takes a name, a
+  command line, variables as `NAME=value` lines and a description. "A URL" takes a
+  name, a URL, headers as `NAME=value` lines and a description. A server added here
+  always gets `"exposure": "direct"`.
+- **One row per server**: its name, what it runs (the command, or the URL without
+  credentials or query), the names of its variables and headers (never their
+  values), a switch "The writer may use it", **Check** and **Remove**. Remove asks
+  for confirmation inside the page and also takes the server off the writer's list.
+- **Check** runs `pi mcp list --json` with the environment of the controller's Pi
+  processes (see Environment above) and a 90 second limit, and shows per server
+  whether it connects, its tool names, or Pi's error text (values of `env` and
+  `headers` are blanked out of it). It checks every enabled server of Pi's config,
+  including project ones in Pi's own `.pi/mcp.json` only if Pi trusts them.
+- A server whose exposure is not `direct` is listed with that fact and a button
+  "Switch to direct". Pi's default (`codemode`) reaches the tools only through Pi's
+  `codemode` tool, which the daemon does not allow.
+- A name in the writer's list with no server in `mcp.json` is listed as missing;
+  Remove drops it.
 
-```sh
-pi mcp add searxng --exposure direct --description "Web search and page reading" \
-  --env SEARXNG_URL=https://searxng.example.internal -- npx -y mcp-searxng@2.11.0
-pi mcp list
-```
+The daemon reads and writes Pi's `mcp.json` itself: `$PI_CODING_AGENT_DIR/mcp.json`,
+else `~/.config/pi/agent/mcp.json` (the folder it also reads `models.json` from; the
+check passes this folder to Pi as `PI_CODING_AGENT_DIR`). Other servers, unknown
+fields and other top-level keys stay as they are; the file is written atomically
+(temp file and rename), mode 0600, and created when missing. A file that is not
+valid JSON is never changed (comments are not supported there); fix it by hand.
+`pi mcp add` still works and the page then shows the server.
+
+The switch edits `controller.mcpServers` in the daemon config through the settings
+service, so it is saved and applies live (the next run uses it, a running process
+keeps its own):
 
 ```json
 { "controller": { "provider": "…", "model": "…", "mcpServers": ["searxng"] } }
 ```
 
-- Give the server the exposure `direct`. The default (`codemode`) reaches the
-  tools only through Pi's `codemode` tool, which the daemon does not allow.
 - A server gets the environment of its Pi process: `PATH`, `HOME`,
   `PI_CODING_AGENT_DIR` and the names in `controller.envPassthrough`. Put a URL
-  in `--env`; pass a key by naming its variable in `envPassthrough`.
+  in the variable; pass a key by naming its variable in `envPassthrough` (a header
+  value can say `Bearer ${TOKEN}`).
 - Only the tools of the named servers are allowed (`mcp__<server>__*` in Pi's
-  `--tools`). With an empty list Pi starts with `--no-mcp`, as before.
+  `--tools`). With an empty list Pi starts with `--no-mcp`.
 - The controlling agent, the document writer, the interviewer and the writer's
   answers in a comment thread get these tools. The reviewer and the reviewer
   for specs and plans never do: they judge the text as it is.
 - The writer is told to use the tools for facts about the outside world and to
   put the source URL next to each such fact, so you and the reviewer can check
   it.
-- The value is live: the next run uses it. A running process keeps its own.
+
+Routes (session and same-origin like the other mutating routes): `GET /api/mcp`,
+`POST /api/mcp/servers`, `POST /api/mcp/servers/:name/{remove,direct,allow}` and
+`POST /api/mcp/check`. They never return a value of `env` or `headers`.
 
 ### The Features board and the feature page
 

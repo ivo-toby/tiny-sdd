@@ -14,6 +14,9 @@ import { fileRoutes } from './file-routes.js';
 import { createHandler, initHandler, inspectHandler, optionsHandler, piModelsHandler, registerHandler } from './setup-routes.js';
 import type { SettingsService } from '../settings/service.js';
 import { settingsRoutes } from './settings-routes.js';
+import { mcpRoutes } from './mcp-routes.js';
+import { createMcpService } from '../mcp/service.js';
+import { piAgentDir } from '../projects/pi-models.js';
 import { workerRoutes } from './worker-routes.js';
 import type { ReviewEngine } from '../review/engine.js';
 import { reviewRoutes } from './review-routes.js';
@@ -77,7 +80,7 @@ export function createRoutes(services: ApiServices): Route[] {
     ...conversationRoutes(hub, services.conversations, services.heartbeatMs),
     ...reviewRoutes(hub, services.review, services.heartbeatMs),
     ...featureRoutes(hub, services.features, services.heartbeatMs),
-    ...(services.settings === undefined ? [] : settingsRoutes(hub, services.settings)),
+    ...(services.settings === undefined ? [] : [...settingsRoutes(hub, services.settings), ...mcpRoutes(createMcpService({ agentDir: services.piAgentDir ?? piAgentDir(process.env), settings: services.settings }))]),
     ...workerRoutes(hub, client, { path: services.binaryPath, version: services.binaryVersion ?? 'unknown' }),
   ];
 }

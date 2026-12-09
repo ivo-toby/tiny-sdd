@@ -108,6 +108,12 @@ export type ErrorCode =
   | 'SETTINGS_PROJECT_ROOTS_INVALID'
   | 'SETTINGS_HOST_INVALID'
   | 'SETTINGS_PORT_INVALID'
+  | 'MCP_INVALID'
+  | 'MCP_NOT_FOUND'
+  | 'MCP_EXISTS'
+  | 'MCP_FILE_INVALID'
+  | 'MCP_IO'
+  | 'MCP_CHECK_FAILED'
   | 'INTERNAL_ERROR';
 
 /** The CLI's own `{ ok: false, error }`, kept as printed. */
