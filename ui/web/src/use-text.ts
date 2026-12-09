@@ -7,14 +7,14 @@ function count(value: number): string {
   return value.toLocaleString('en-US');
 }
 
-/** The model's own estimate, in dollars; under a cent it says so instead of showing 0.00. */
+/** The model's own estimate, in dollars, as `about $0.41`; under a cent it says so instead of showing 0.00. */
 export function formatCost(costUsd: number): string {
-  return costUsd < CENT ? 'under $0.01' : `$${costUsd.toFixed(CENT_DIGITS)}`;
+  return costUsd < CENT ? 'under $0.01' : `about $${costUsd.toFixed(CENT_DIGITS)}`;
 }
 
 function numbers(figures: UseFigures, word: string): string {
   const cached = figures.cacheRead > 0 ? `, ${count(figures.cacheRead)} read from cache` : '';
-  const cost = figures.costUsd === null ? '' : `, about ${formatCost(figures.costUsd)}`;
+  const cost = figures.costUsd === null ? '' : `, ${formatCost(figures.costUsd)}`;
   return `${count(figures.input)} ${word}in, ${count(figures.output)} out${cached}${cost}`;
 }
 

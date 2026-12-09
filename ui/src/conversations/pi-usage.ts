@@ -16,6 +16,7 @@ export class PiUsageMeter {
   private cacheRead = 0;
   private cacheWrite = 0;
   private cost = 0;
+  private seen = new Set<string>();
 
   /** Starts the count of a new turn. */
   reset(): void {
@@ -24,6 +25,7 @@ export class PiUsageMeter {
     this.cacheRead = 0;
     this.cacheWrite = 0;
     this.cost = 0;
+    this.seen = new Set();
   }
 
   /** Reads one `message_end` record of the agent; anything else is ignored. */
@@ -32,6 +34,14 @@ export class PiUsageMeter {
     const usage = isRecord(message) && message['role'] === 'assistant' ? message['usage'] : undefined;
     if (!isRecord(usage)) {
       return;
+    }
+    // A message that carries an id is counted once, however often it is announced.
+    const id = isRecord(message) ? message['id'] : undefined;
+    if (typeof id === 'string') {
+      if (this.seen.has(id)) {
+        return;
+      }
+      this.seen.add(id);
     }
     this.input += count(usage['input']);
     this.output += count(usage['output']);

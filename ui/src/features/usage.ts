@@ -3,7 +3,7 @@ import type { TurnUsage } from '../conversations/harness.js';
 import { cliReason } from '../review/ports.js';
 import type { DocName } from '../tinysdd/change-types.js';
 import type { UsagePhase } from '../tinysdd/usage-client.js';
-import type { FeatureDeps } from './ports.js';
+import type { FeatureClient } from './ports.js';
 import type { StoredFeature } from './store.js';
 
 /** Who used the model: the interviewer, the writer of a document, its reviewer, or the writer answering a comment. */
@@ -108,7 +108,7 @@ export function totalOf(entries: readonly StoredUsage[]): UsageTotal {
 
 /** What the recording of usage needs of the engine. */
 export interface UsageHost {
-  readonly deps: FeatureDeps;
+  readonly deps: { readonly client: Pick<FeatureClient, 'usageRecord'>; readonly announce: (line: string) => void };
   get(key: string): StoredFeature | undefined;
   update(key: string, change: (feature: StoredFeature) => StoredFeature): StoredFeature | undefined;
 }

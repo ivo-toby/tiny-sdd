@@ -189,6 +189,12 @@ async function scripted(text) {
   for (const item of answer.write ?? []) { mkdirSync(dirname(target(item.path)), { recursive: true }); writeFileSync(target(item.path), item.text); }
   if (answer.sleep) await sleep(answer.sleep);
   if (answer.hang) {
+    if (answer.usage) {
+      const partial = { role: 'assistant', content: [{ type: 'text', text: 'Reading the files first.' }], stopReason: 'toolUse', usage: usageOf(answer.usage), timestamp: Date.now() };
+      messages.push(partial);
+      persist();
+      out({ type: 'message_end', message: partial });
+    }
     while (!aborting) await sleep(50);
     const stopped = { role: 'assistant', content: [{ type: 'text', text: '' }], stopReason: 'aborted', timestamp: Date.now() };
     messages.push(stopped);
