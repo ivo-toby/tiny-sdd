@@ -5,6 +5,7 @@ import { isSafeName } from '../conversations/index-store.js';
 import { writeFileAtomic } from '../projects/registry.js';
 import { describeError, errnoCode, fail, isRecord, ok, type Result } from '../result.js';
 import { featuresFolder, type Reason } from './store.js';
+import type { StoredUsage } from './usage.js';
 
 /**
  * Where an interview is. `turn`: a model turn is wanted or runs. `question`: a question waits for the operator. `failed`: the step named in
@@ -54,6 +55,8 @@ export interface StoredInterview {
   /** The id chosen for the feature, stored before `change new` runs so a restart finds the same one. */
   readonly featureId: string | null;
   readonly model: string | null;
+  /** What the interviewer's turns used; moved to the feature's record once it exists (#273). */
+  readonly usage?: readonly StoredUsage[];
   readonly createdAt: string;
   readonly updatedAt: string;
 }

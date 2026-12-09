@@ -7,7 +7,7 @@ import { modelName, resolveFeatureSettings, sameModel, settingsView, writerAgent
 function deps(config: Partial<FeatureDeps['config']> & { controller?: FeatureDeps['config']['controller'] } = {}, extra: Partial<FeatureDeps> = {}): FeatureDeps {
   return {
     dataDir: '/data',
-    client: { changeList: () => Promise.reject(new Error('unused')), changeStatus: () => Promise.reject(new Error('unused')), changeNew: () => Promise.reject(new Error('unused')), changeApprove: () => Promise.reject(new Error('unused')), changeSkip: () => Promise.reject(new Error('unused')), changeRegister: () => Promise.reject(new Error('unused')) },
+    client: { changeList: () => Promise.reject(new Error('unused')), changeStatus: () => Promise.reject(new Error('unused')), changeNew: () => Promise.reject(new Error('unused')), changeApprove: () => Promise.reject(new Error('unused')), changeSkip: () => Promise.reject(new Error('unused')), changeRegister: () => Promise.reject(new Error('unused')), usageRecord: () => Promise.reject(new Error('unused')) },
     support: { check: () => Promise.reject(new Error('unused')), last: () => null },
     projects: { list: () => [], get: () => undefined },
     factory: () => {

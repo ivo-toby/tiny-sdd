@@ -26,6 +26,7 @@ import {
 } from './action-args.js';
 import { parseDone, parseStart, parseVerify } from './parse-action.js';
 import { changeCommands, type ChangeCommands } from './change-client.js';
+import { usageCommands, type UsageCommands } from './usage-client.js';
 import { workerCommands, type WorkerCommands } from './worker-client.js';
 import type { FeatureReport, Launch, NextData, PhaseStatus, RunEventsPage, StatusData, UsageReport, VerifyResult, WorkerInfo } from './types.js';
 
@@ -73,7 +74,7 @@ export interface TinysddClientOptions {
   readonly verifyTimeoutMs?: number;
 }
 
-export interface TinysddClient extends ChangeCommands, WorkerCommands {
+export interface TinysddClient extends ChangeCommands, UsageCommands, WorkerCommands {
   /** Runs `tinysdd --json --project PATH ...args` and returns the envelope's `data`. */
   run(projectPath: string, args: readonly string[]): Promise<Result<unknown>>;
   status(projectPath: string, feature?: string): Promise<Result<StatusData>>;
@@ -230,6 +231,7 @@ export function createTinysddClient(options: TinysddClientOptions): TinysddClien
     init: (projectPath, worker) => typed(projectPath, ['init', ...initArgs(worker)], parseInit),
     models: (projectPath) => typed(projectPath, ['models'], parseModels),
     ...changeCommands(typed),
+    ...usageCommands(typed),
     ...workerCommands(typed),
     async workerEvents(projectPath, runId, request) {
       if (!isRunId(runId)) {

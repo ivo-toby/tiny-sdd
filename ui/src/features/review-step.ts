@@ -10,6 +10,7 @@ import { renderDocReport, writeDocReport } from './report.js';
 import { modelName, resolveFeatureSettings } from './settings.js';
 import { endLoop, iso, loopOf, MAX_ATTEMPTS, runKey, type Ctx } from './step-kit.js';
 import { featureSessionFile, type StoredDocLoop } from './store.js';
+import { recordTurn, usageId } from './usage.js';
 
 export async function reviewingStep(ctx: Ctx): Promise<boolean> {
   const loop = loopOf(ctx);
@@ -76,6 +77,8 @@ async function runReviewer(ctx: Ctx, loop: StoredDocLoop): Promise<boolean> {
   project.announce('features');
   const answer = await run.run();
   host.setRun(runKey(ctx.key, ctx.doc), undefined);
+  const outcome = run.wasStopped ? 'stopped' : answer.ok ? 'done' : 'failed';
+  await recordTurn(host, { key: ctx.key, projectPath: project.ref.path, featureId: ctx.featureId }, { id: usageId(ctx.doc, 'reviewer', round.n), step: 'reviewer', doc: ctx.doc, round: round.n, model: modelName(reviewer.value), at: iso(host), outcome, usage: run.usage });
   return run.wasStopped ? false : judge(ctx, answer);
 }
 

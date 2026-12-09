@@ -11,6 +11,8 @@ import { interviewSessionFile, removeSessions, type StoredEnd, type StoredInterv
 import { startRun } from './run-ops.js';
 import { modelName, resolveFeatureSettings, writerAgent, type WriterAgent } from './settings.js';
 import type { Reason } from './store.js';
+import { featureKey } from './step-kit.js';
+import { flushLedger, usageEntry, usageId, withUsage } from './usage.js';
 
 /** Read and search only: the interviewer looks at the project to ask better questions and writes nothing. */
 export const INTERVIEW_TOOLS = 'read,grep,find,ls';
@@ -118,7 +120,46 @@ async function turnStep(core: Core, project: LoopProject, interview: StoredInter
     removeSessions(core.deps.dataDir, project.ref.id, id);
   }
   core.setInterviewRun(project.ref.id, id, undefined);
+  keepUsage(core, project, { started, model: modelName(settings.value.agent), stopped: working.wasStopped, ok: answer.ok, usage: working.usage });
   return settleTurn(core, project, { started, stopped: working.wasStopped, answer });
+}
+
+interface TurnUse {
+  readonly started: StoredInterview;
+  readonly model: string;
+  readonly stopped: boolean;
+  readonly ok: boolean;
+  readonly usage: ReviewRun['usage'];
+}
+
+/** What the turn used goes on the interview until the feature exists; the ledger needs a feature to name. */
+function keepUsage(core: Core, project: LoopProject, turn: TurnUse): void {
+  const { started } = turn;
+  const entry = usageEntry({
+    id: usageId('interview', started.id),
+    step: 'interviewer',
+    doc: 'brief',
+    round: null,
+    model: turn.model,
+    at: core.deps.now().toISOString(),
+    outcome: turn.stopped ? 'stopped' : turn.ok ? 'done' : 'failed',
+    usage: turn.usage,
+  });
+  if (entry !== undefined) {
+    change(core, project.ref.id, started.id, (current) => ({ ...current, usage: [...(current.usage ?? []), entry] }));
+  }
+}
+
+/** Hands what the interview used to the feature's record and writes it to the ledger; a restart finds the same ids and adds nothing twice. */
+async function handOverUsage(core: Core, project: LoopProject, interviewId: string, featureId: string): Promise<void> {
+  const entries = core.interview(project.ref.id, interviewId)?.usage ?? [];
+  if (entries.length === 0) {
+    return;
+  }
+  const key = featureKey(project.ref.id, featureId);
+  core.update(key, (feature) => withUsage(feature, entries));
+  change(core, project.ref.id, interviewId, (current) => ({ ...current, usage: [] }));
+  await flushLedger(core, key, project.ref.path, featureId);
 }
 
 interface Settled {
@@ -199,6 +240,7 @@ async function finishStep(core: Core, project: LoopProject, interview: StoredInt
     failFinish(core, project, id, reasonOf(feature.error));
     return false;
   }
+  await handOverUsage(core, project, id, feature.value);
   const target = { projectId: project.ref.id, featureId: feature.value, doc: 'brief' as const };
   if (core.record(target.projectId, target.featureId).docs.brief === undefined) {
     const started = await startRun(core, target, { instruction: buildBriefInstruction(interview, end) });

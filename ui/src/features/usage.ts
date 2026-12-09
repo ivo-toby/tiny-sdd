@@ -1,0 +1,189 @@
+import { randomBytes } from 'node:crypto';
+import type { TurnUsage } from '../conversations/harness.js';
+import { cliReason } from '../review/ports.js';
+import type { DocName } from '../tinysdd/change-types.js';
+import type { UsagePhase } from '../tinysdd/usage-client.js';
+import type { FeatureDeps } from './ports.js';
+import type { StoredFeature } from './store.js';
+
+/** Who used the model: the interviewer, the writer of a document, its reviewer, or the writer answering a comment. */
+export type UsageStep = 'interviewer' | 'writer' | 'reviewer' | 'comment';
+
+/** Where the use is in the project's ledger (`tinysdd usage record`). `recording` is a write that a restart cut off: it may or may not have landed. */
+export type LedgerState = 'pending' | 'recording' | 'recorded' | 'failed' | 'skipped';
+
+export interface StoredTokens {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+  readonly reasoning: number | null;
+}
+
+/** What one model turn used. `tokens` is null when the model reported nothing: unknown, never zero. */
+export interface StoredUsage {
+  /** Names the turn; a turn is stored and ledgered once per id. */
+  readonly id: string;
+  readonly at: string;
+  readonly step: UsageStep;
+  readonly doc: DocName;
+  /** The round of the document loop, or null for an interview turn or a comment answer. */
+  readonly round: number | null;
+  readonly phase: UsagePhase;
+  readonly model: string;
+  readonly outcome: 'done' | 'failed' | 'stopped';
+  readonly tokens: StoredTokens | null;
+  /** The model's own estimate in US dollars; the ledger has no field for it. */
+  readonly costUsd: number | null;
+  readonly ledger: LedgerState;
+  readonly ledgerNote: string | null;
+}
+
+const ID_BYTES = 4;
+
+/** A turn's id: what it was, and a random part, because a turn that is tried again (a retry, a restart) is another use of the model. */
+export function usageId(...parts: readonly (string | number)[]): string {
+  return [...parts.map(String), randomBytes(ID_BYTES).toString('hex')].join(':');
+}
+
+const DOC_PHASE: Readonly<Record<DocName, UsagePhase>> = { brief: 'specify', design: 'plan', slices: 'slice' };
+
+/** The ledger phase of a turn: a review is `review`; everything else takes the phase of its document (the interview belongs to the brief). */
+export function phaseOf(step: UsageStep, doc: DocName): UsagePhase {
+  return step === 'reviewer' ? 'review' : DOC_PHASE[doc];
+}
+
+export interface TurnFacts {
+  readonly id: string;
+  readonly step: UsageStep;
+  readonly doc: DocName;
+  readonly round: number | null;
+  readonly model: string;
+  readonly at: string;
+  readonly outcome: StoredUsage['outcome'];
+  readonly usage: TurnUsage | null;
+}
+
+/** The record of a finished turn, or undefined when there is nothing to say: a turn that failed before the model reported anything. */
+export function usageEntry(facts: TurnFacts): StoredUsage | undefined {
+  const { usage } = facts;
+  if (usage === null && facts.outcome !== 'done') {
+    return undefined;
+  }
+  const tokens = usage === null ? null : { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, reasoning: usage.reasoning };
+  return { id: facts.id, at: facts.at, step: facts.step, doc: facts.doc, round: facts.round, phase: phaseOf(facts.step, facts.doc), model: facts.model, outcome: facts.outcome, tokens, costUsd: usage?.costUsd ?? null, ledger: tokens === null ? 'skipped' : 'pending', ledgerNote: null };
+}
+
+/** The turn is added once: a second entry with the same id changes nothing. */
+export function withUsage(feature: StoredFeature, entries: readonly StoredUsage[]): StoredFeature {
+  const known = new Set((feature.usage ?? []).map((entry) => entry.id));
+  const added = entries.filter((entry) => !known.has(entry.id));
+  return added.length === 0 ? feature : { ...feature, usage: [...(feature.usage ?? []), ...added] };
+}
+
+export interface UsageTotal {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+  /** Cost of the turns whose model reported one; null when none did. */
+  readonly costUsd: number | null;
+  /** Turns that reported tokens, and turns that did not. */
+  readonly known: number;
+  readonly unknown: number;
+}
+
+export function totalOf(entries: readonly StoredUsage[]): UsageTotal {
+  let total: UsageTotal = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: null, known: 0, unknown: 0 };
+  for (const entry of entries) {
+    const { tokens } = entry;
+    if (tokens === null) {
+      total = { ...total, unknown: total.unknown + 1 };
+      continue;
+    }
+    total = { input: total.input + tokens.input, output: total.output + tokens.output, cacheRead: total.cacheRead + tokens.cacheRead, cacheWrite: total.cacheWrite + tokens.cacheWrite, costUsd: entry.costUsd === null ? total.costUsd : (total.costUsd ?? 0) + entry.costUsd, known: total.known + 1, unknown: total.unknown };
+  }
+  return total;
+}
+
+/** What the recording of usage needs of the engine. */
+export interface UsageHost {
+  readonly deps: FeatureDeps;
+  get(key: string): StoredFeature | undefined;
+  update(key: string, change: (feature: StoredFeature) => StoredFeature): StoredFeature | undefined;
+}
+
+function setLedger(host: UsageHost, key: string, id: string, ledger: LedgerState, ledgerNote: string | null): void {
+  host.update(key, (feature) => ({ ...feature, usage: (feature.usage ?? []).map((entry) => (entry.id === id ? { ...entry, ledger, ledgerNote } : entry)) }));
+}
+
+const inFlight = new Set<string>();
+
+async function writeOne(host: UsageHost, target: { readonly key: string; readonly projectPath: string; readonly featureId: string }, entry: StoredUsage): Promise<void> {
+  const { tokens } = entry;
+  if (tokens === null) {
+    return;
+  }
+  // Marked before the call: the ledger cannot tell a repeated write from a new one, so a restart that finds `recording` never writes it again.
+  setLedger(host, target.key, entry.id, 'recording', null);
+  const written = await host.deps.client.usageRecord(target.projectPath, {
+    feature: target.featureId,
+    phase: entry.phase,
+    model: entry.model,
+    input: Math.round(tokens.input),
+    output: Math.round(tokens.output),
+    cacheRead: Math.round(tokens.cacheRead),
+    cacheWrite: Math.round(tokens.cacheWrite),
+    total: Math.round(tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite),
+    ...(tokens.reasoning === null ? {} : { reasoning: Math.round(tokens.reasoning) }),
+  });
+  if (written.ok) {
+    setLedger(host, target.key, entry.id, 'recorded', null);
+  } else {
+    setLedger(host, target.key, entry.id, 'failed', cliReason(written.error).message);
+    host.deps.announce(`usage: the ledger did not take the use of ${entry.id}: ${written.error.message}`);
+  }
+}
+
+/**
+ * Writes every entry that waits to the project's ledger, one at a time, each once. A turn that cannot be written is marked and the
+ * caller goes on: a ledger that fails never fails a turn. A write that a restart cut off is marked `failed` without a second write.
+ */
+export async function flushLedger(host: UsageHost, key: string, projectPath: string, featureId: string): Promise<void> {
+  try {
+    for (const entry of host.get(key)?.usage ?? []) {
+      if (entry.ledger === 'recording' && !inFlight.has(`${key}\u0000${entry.id}`)) {
+        setLedger(host, key, entry.id, 'failed', 'The daemon stopped while this was written to the usage list, so it may be missing there.');
+      }
+    }
+    for (const { id } of (host.get(key)?.usage ?? []).filter((item) => item.ledger === 'pending')) {
+      // Looked at again here: another flush of the same feature may have taken this entry while an earlier one was written.
+      const flag = `${key}\u0000${id}`;
+      const entry = host.get(key)?.usage?.find((item) => item.id === id);
+      if (entry?.ledger !== 'pending' || inFlight.has(flag)) {
+        continue;
+      }
+      inFlight.add(flag);
+      try {
+        await writeOne(host, { key, projectPath, featureId }, entry);
+      } finally {
+        inFlight.delete(flag);
+      }
+    }
+  } catch (error) {
+    host.deps.announce(`usage: the ledger could not be written: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** Stores the finished turn in the feature's record and then in the ledger. Never rejects, never fails the turn. */
+export async function recordTurn(host: UsageHost, target: { readonly key: string; readonly projectPath: string; readonly featureId: string }, facts: TurnFacts): Promise<void> {
+  try {
+    const entry = usageEntry(facts);
+    if (entry !== undefined) {
+      host.update(target.key, (feature) => withUsage(feature, [entry]));
+    }
+    await flushLedger(host, target.key, target.projectPath, target.featureId);
+  } catch (error) {
+    host.deps.announce(`usage: a turn could not be recorded: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}

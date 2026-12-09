@@ -6,6 +6,7 @@ import { writeFileAtomic } from '../projects/registry.js';
 import { describeError, errnoCode, fail, isRecord, ok, type Result } from '../result.js';
 import { isSeverity, type Finding, type Severity, type SeverityCounts, type Verdict } from '../review/findings.js';
 import { isDocName, type DocName } from '../tinysdd/change-types.js';
+import type { StoredUsage } from './usage.js';
 
 /**
  * Where a document's loop is. Active (the daemon works on it): `writing` (the writer turn of the newest round), `reviewing` (the reviewer
@@ -168,6 +169,8 @@ export interface StoredFeature {
   readonly docs: Readonly<Partial<Record<DocName, StoredDocLoop>>>;
   readonly threads: readonly StoredThread[];
   readonly versions: Readonly<Partial<Record<DocName, readonly StoredVersion[]>>>;
+  /** What each model turn of the feature used (#273); older records have none. */
+  readonly usage?: readonly StoredUsage[];
   readonly updatedAt: string;
 }
 
