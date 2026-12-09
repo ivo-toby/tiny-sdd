@@ -280,9 +280,9 @@ describe('project settings routes', () => {
     const view = data(reply);
     assert.deepEqual(view['overrides'], { controller: null, reviewer: null, review: null, documentReviewer: null });
     assert.deepEqual(view['effective'], {
-      controller: { provider: 'anthropic', model: 'claude-a', thinking: null },
-      reviewer: { provider: null, model: null, thinking: null },
-      documentReviewer: { provider: null, model: null, thinking: null },
+      controller: { agent: 'pi', provider: 'anthropic', model: 'claude-a', thinking: null },
+      reviewer: { agent: 'pi', provider: null, model: null, thinking: null },
+      documentReviewer: { agent: 'pi', provider: null, model: null, thinking: null },
       review: { enabled: false, threshold: 'P2', maxRounds: 3, maxQuestions: 8, autoAccept: false, operator: null },
     });
     assert.equal(view['available'], true);
@@ -293,14 +293,14 @@ describe('project settings routes', () => {
   });
 
   it('writes overrides, merges them over the default and leaves other projects and unknown keys alone', async () => {
-    const reply = await put(r.h, '/api/projects/alpha/settings', { controller: { model: 'claude-z' }, review: { threshold: 'P1', enabled: true }, reviewer: { provider: 'openai', model: 'gpt-y' } });
+    const reply = await put(r.h, '/api/projects/alpha/settings', { controller: { model: 'claude-z' }, review: { threshold: 'P1', enabled: true }, reviewer: { agent: 'pi', provider: 'openai', model: 'gpt-y' } });
     assert.equal(reply.status, HTTP_OK, reply.text);
     const view = data(reply);
-    assert.deepEqual(view['overrides'], { controller: { model: 'claude-z' }, reviewer: { provider: 'openai', model: 'gpt-y' }, review: { threshold: 'P1', enabled: true }, documentReviewer: null });
+    assert.deepEqual(view['overrides'], { controller: { model: 'claude-z' }, reviewer: { agent: 'pi', provider: 'openai', model: 'gpt-y' }, review: { threshold: 'P1', enabled: true }, documentReviewer: null });
     assert.deepEqual(view['effective'], {
-      controller: { provider: 'anthropic', model: 'claude-z', thinking: null },
-      reviewer: { provider: 'openai', model: 'gpt-y', thinking: null },
-      documentReviewer: { provider: null, model: null, thinking: null },
+      controller: { agent: 'pi', provider: 'anthropic', model: 'claude-z', thinking: null },
+      reviewer: { agent: 'pi', provider: 'openai', model: 'gpt-y', thinking: null },
+      documentReviewer: { agent: 'pi', provider: null, model: null, thinking: null },
       review: { enabled: true, threshold: 'P1', maxRounds: 3, maxQuestions: 8, autoAccept: false, operator: null },
     });
     const saved = jsonFile(join(r.h.dataDir, 'projects.json'));

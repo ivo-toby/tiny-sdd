@@ -63,7 +63,7 @@ describe('reviewer settings', () => {
 
   it('merges the project override over the config and fills the defaults', () => {
     const reviewer = resolveReviewer({ provider: 'a', model: 'm1', envPassthrough: ['KEY'] }, { model: 'm2', thinking: 'high' });
-    assert.deepEqual(reviewer.ok && reviewer.value, { piBin: 'pi', provider: 'a', model: 'm2', thinking: 'high', envPassthrough: ['KEY'], timeoutMinutes: 30 });
+    assert.deepEqual(reviewer.ok && reviewer.value, { agent: 'pi', piBin: 'pi', provider: 'a', model: 'm2', thinking: 'high', envPassthrough: ['KEY'], timeoutMinutes: 30 });
   });
 
   it('refuses bad values: flag-like names, bad thinking level, bad env names, time limits', () => {
@@ -76,7 +76,7 @@ describe('reviewer settings', () => {
 
   it('lets a project override only provider, model and thinking', () => {
     assert.match(message(parseReviewerOverride({ piBin: '/bin/sh' })), /unknown key "reviewer.piBin"/u);
-    assert.deepEqual(value(parseReviewerOverride({ provider: 'p', model: 'm' })), { provider: 'p', model: 'm', thinking: undefined });
+    assert.deepEqual(value(parseReviewerOverride({ provider: 'p', model: 'm' })), { agent: undefined, provider: 'p', model: 'm', thinking: undefined });
   });
 });
 

@@ -177,7 +177,7 @@ describe('registry file handling', () => {
     const loaded = loadRegistry(dataDir);
     assert.ok(loaded.ok);
     assert.deepEqual(loaded.value.projects[0]?.review, { enabled: true, threshold: 'P1', maxRounds: undefined, maxQuestions: undefined, autoAccept: undefined, operator: undefined });
-    assert.deepEqual(loaded.value.projects[0].reviewer, { provider: undefined, model: 'm2', thinking: undefined });
+    assert.deepEqual(loaded.value.projects[0].reviewer, { agent: undefined, provider: undefined, model: 'm2', thinking: undefined });
     for (const extra of [',"review":{"enabled":"yes"}', ',"review":{"threshold":"P9"}', ',"review":[]', ',"reviewer":{"piBin":"/bin/sh"}', ',"reviewer":{"model":"-x"}', ',"review":{"bogus":1}']) {
       writeFileSync(registryPath(dataDir), entry(extra));
       assert.equal(codeOf(loadRegistry(dataDir)), 'REGISTRY_INVALID', extra);

@@ -8,7 +8,6 @@ import { REVIEWER_TOOLS } from '../review/reviewer.js';
 
 const rigs: ClaudeRig[] = [];
 const list = (names: readonly string[] | undefined): readonly string[] => names ?? [];
-const ASK = { signal: new AbortController().signal, toolUseID: 't', requestId: 'r' };
 const WRITER = 'read,grep,find,ls,write,edit';
 
 async function startedOptions(extra?: Parameters<ClaudeRig['options']>[1], tools?: string, env?: Record<string, string>): Promise<{ rig: ClaudeRig; options: NonNullable<ClaudeRig['fake']['calls'][number]>['options'] }> {
@@ -64,10 +63,6 @@ describe('what limits a Claude agent', () => {
       assert.equal(list(options.allowedTools).includes(name), false, name);
       assert.ok(list(options.disallowedTools).includes(name), name);
     }
-    const denied = await options.canUseTool?.('Write', {}, ASK);
-    assert.equal(denied?.behavior, 'deny');
-    const allowed = await options.canUseTool?.('Read', {}, ASK);
-    assert.equal(allowed?.behavior, 'allow');
   });
 
   it('lets a writer write and edit but not run commands', async () => {
@@ -101,8 +96,6 @@ describe('what limits a Claude agent', () => {
     assert.ok(list(options.allowedTools).includes('mcp__web-search'));
     assert.ok(list(options.allowedTools).includes('mcp__remote'));
     assert.equal(list(options.allowedTools).includes('mcp__off'), false);
-    const allowed = await options.canUseTool?.('mcp__web-search__query', {}, ASK);
-    assert.equal(allowed?.behavior, 'allow');
     const notes = rig.events.filter((event) => event.type === 'notice').map((event) => event.message).join('\n');
     assert.match(notes, /"off"/u);
     assert.match(notes, /"absent"/u);

@@ -53,7 +53,7 @@ describe('resolveController', () => {
   it('lets the project override win and has defaults for the rest', () => {
     const resolved = resolveController({ provider: 'p', model: 'm', thinking: 'low' }, { model: 'other', thinking: 'high' }, '/home/x');
     assert.ok(resolved.ok);
-    assert.deepEqual(resolved.value, { piBin: 'pi', provider: 'p', model: 'other', thinking: 'high', skillPath: '/home/x/.agents/tinysdd/skills/tinysdd', envPassthrough: [], mcpServers: [] });
+    assert.deepEqual(resolved.value, { agent: 'pi', piBin: 'pi', provider: 'p', model: 'other', thinking: 'high', skillPath: '/home/x/.agents/tinysdd/skills/tinysdd', envPassthrough: [], mcpServers: [] });
     assert.equal(defaultSkillPath('/h'), '/h/.agents/tinysdd/skills/tinysdd');
   });
 

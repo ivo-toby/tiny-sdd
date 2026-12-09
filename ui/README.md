@@ -605,6 +605,7 @@ Add a `controller` object to the daemon config and restart (or save it through [
 
 | Key | Default | Meaning |
 | --- | --- | --- |
+| `agent` | `"pi"` | `pi` or `claude`: which agent runs the role. See [Claude as the agent](#claude-as-the-agent). With `claude`, `provider` and `piBin` are not used. |
 | `provider`, `model` | none | Pi's `--provider` and `--model`. There is no default: without both (here or in a project override) the page refuses to start a conversation with `CONTROLLER_NOT_CONFIGURED`, naming the missing key. Set them on the Settings page (or through `PUT /api/settings`); a saved value applies to the next conversation, with no restart. |
 | `thinking` | Pi's own | `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. |
 | `piBin` | `pi` | The Pi executable: a name found on the daemon's `PATH`, or an absolute path. |
@@ -614,7 +615,7 @@ Add a `controller` object to the daemon config and restart (or save it through [
 | `idleMinutes` | 15 | An agent process with no activity is stopped after this long and started again, with the same session, on the next message. |
 | `maxProcesses` | 4 | Most agent processes at once. A message that would start one more is refused with `CONVERSATION_LIMIT`; delete a conversation or wait for one to go idle. |
 
-A project can override `provider`, `model` and `thinking`. Edit its entry in
+A project can override `agent`, `provider`, `model` and `thinking`. Edit its entry in
 `projects.json` in the data directory (the daemon follows the file):
 
 ```json
@@ -633,6 +634,52 @@ has it:
 export ANTHROPIC_API_KEY=...   # not stored in the config file
 tiny-sdd-ui start
 ```
+
+### Claude as the agent
+
+Each of the roles that run an agent (the controller, which also writes briefs, designs and plans and runs the interview;
+`reviewer`; `documentReviewer`) has a field `agent`: `"pi"` (the default, so an existing config keeps working) or `"claude"`.
+It is set globally and can be overridden per project, on the Settings page (a choice **Pi** or **Claude** at the top of each
+role) or in the config:
+
+```json
+{
+  "controller": { "agent": "claude", "model": "opus", "envPassthrough": [] },
+  "documentReviewer": { "provider": "anthropic", "model": "claude-opus-4-5" }
+}
+```
+
+A mixed setup works: here Claude writes and a Pi model reviews. With `claude`, `provider` is not used (the page hides it) and
+`model` is a Claude model id or alias (`opus`, `sonnet`, `claude-opus-4-5`); `thinking` is mapped to the SDK (`off` turns it
+off, `minimal` is `low`, the rest are the effort levels). The rule that writer and reviewer must differ compares agent,
+provider and model, so `claude`/`opus` on both sides is refused with `FEATURE_SAME_MODEL`, and the same model name on Pi and
+on Claude is two different setups. It runs the Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`, pinned in
+`package.json`) on the host, one session per conversation; the SDK session id is kept next to the session file as
+`<session file>.claude.json`, so a later start resumes the same conversation.
+
+**Sign-in.** The daemon stores no credential and shows none. The agent uses the Claude Code login of the account that runs the
+daemon (run `claude` on that machine and sign in with `/login`; the login is found through `HOME`), or an API key: put
+`ANTHROPIC_API_KEY` in the daemon's environment and name it in `envPassthrough` of the role (the page's **Advanced**), because
+only named variables reach the agent. A failed sign-in shows as an error in the conversation or the review that says so.
+**Terms:** a subscription sign-in is for the operator's own use on their own machine. A hosted, multi-user setup must use API
+keys.
+
+**Limits, the same as with Pi.** Only the tools of the role: Pi's `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls` map to
+`Read`, `Bash`, `Edit`, `Write`, `Grep` and `Glob` (`ls` is `Glob` too; Claude Code has no separate listing tool). The SDK is
+given the tool list as its base set, as `allowedTools`, and every other built-in tool (`Agent`, `WebFetch`, `WebSearch`,
+`NotebookEdit` and the rest) as `disallowedTools`; the permission mode is `dontAsk`, so a call that would need a permission is
+denied instead of waiting for a prompt that nobody can answer. A
+reviewer (`read,grep,find,ls`) can neither write nor run a command. The working directory is the project; the role's prompt file
+is appended to the system prompt; the controller gets the `tinysdd` skill (offered through a small temporary plugin that links
+to the skill folder); the MCP servers named in `controller.mcpServers` are read from Pi's `mcp.json` and handed to the SDK
+(command or URL servers; a disabled or missing one is skipped with a note in the conversation). Their `env` and `headers`
+values go to the SDK only, never to a log, an event or a page. The user's and the project's Claude settings, `CLAUDE.md` and hooks
+are not loaded (`settingSources: []`, `strictMcpConfig`).
+
+**Differences from Pi.** A message sent while a turn runs (a steer) is held by the daemon's harness and sent as the next turn
+when the running one ends, not injected into it. The conversation shows tool names the Pi way (`bash`, `read`, ...). The usage
+of each turn (tokens, cost) is read from the SDK's result message and kept on the harness (`lastUsage()`); nothing records it
+yet. There is no sign-in check on the Settings page yet: a sign-in problem shows on the first message.
 
 ### What is stored
 
@@ -796,6 +843,7 @@ P3 and P4 muted). Amber is used only where you must act.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
+| `reviewer.agent` | `"pi"` | `pi` or `claude`, as for `controller` (see [Claude as the agent](#claude-as-the-agent)). With `claude` the reviewer needs `model` only. |
 | `reviewer.provider`, `reviewer.model` | none | Pi's `--provider` and `--model`. There is **no default model**: without both, a review is refused with `REVIEWER_NOT_CONFIGURED`, naming the missing key. Independent of `controller`. |
 | `reviewer.thinking`, `reviewer.piBin`, `reviewer.envPassthrough` | as for `controller` | Same meaning as there. The reviewer process gets only `PATH`, `HOME`, `PI_CODING_AGENT_DIR` and the variables named. |
 | `reviewer.timeoutMinutes` | 30 | One review that takes longer is stopped and fails (1 to 240). Not in the original request; a hanging reviewer must not hold the loop for ever. |
@@ -805,7 +853,7 @@ P3 and P4 muted). Amber is used only where you must act.
 | `review.autoAccept` | `false` | See below. |
 | `review.operator` | none | Who the loop acts for. Recorded as `--by` in the form `tiny-sdd-ui review loop, delegated by <operator>`. **Without it the loop does not start** (`REVIEW_OPERATOR_MISSING`), and the task panel says which key to set. |
 
-`reviewer` and `review` apply to the next review without a restart when saved through [`PUT /api/settings`](#settings-routes). A project can override `reviewer.provider`, `reviewer.model`, `reviewer.thinking`
+`reviewer` and `review` apply to the next review without a restart when saved through [`PUT /api/settings`](#settings-routes). A project can override `reviewer.agent`, `reviewer.provider`, `reviewer.model`, `reviewer.thinking`
 and every `review` key in its entry of `projects.json` (or through `PUT /api/projects/:id/settings`); the override wins over the
 daemon config for that project only:
 
@@ -917,6 +965,7 @@ never reads `.tinysdd` itself: every stage change, approval, skip and registrati
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `controller.*` | as for conversations | The **writer** is the controller model (`provider`, `model`, `thinking`, `piBin`, `skillPath`, `envPassthrough`, `mcpServers`). It needs the `tinysdd` skill, like a conversation. |
+| `documentReviewer.agent` | `"pi"` | `pi` or `claude`, as for `reviewer`. |
 | `documentReviewer.provider`, `documentReviewer.model` | none | The **reviewer for specs and plans**. There is **no fallback** to `reviewer`: without both, a run is refused with `DOCUMENT_REVIEWER_NOT_CONFIGURED`, naming the key. |
 | `documentReviewer.thinking`, `.piBin`, `.envPassthrough`, `.timeoutMinutes` | as for `reviewer` | Same meaning as there (`timeoutMinutes` 1 to 240, default 30). The process gets only `PATH`, `HOME`, `PI_CODING_AGENT_DIR` and the variables named; without `documentReviewer.envPassthrough` it gets the variables of `controller.envPassthrough`. |
 | `review.maxQuestions` | 8 | The most questions an interview asks (1 to 30), global and per project, applied live: the next answer reads the new value. At the maximum the interview ends by itself and says so. See [The interview](#the-interview). |
@@ -924,8 +973,8 @@ never reads `.tinysdd` itself: every stage change, approval, skip and registrati
 | writer time limit | 30 minutes | A constant (`WRITER_TIMEOUT_MINUTES` in `src/features/settings.ts`), not a setting. One writer turn that takes longer is stopped and the round fails. |
 
 `documentReviewer` is saved and applied live like `reviewer` (`PUT /api/settings`, `PUT /api/projects/:id/settings`, the group **Reviewer for
-specs and plans** of the settings view); a saved value applies to the next run. A project can override `documentReviewer.provider`, `.model` and
-`.thinking`. **The same model for both is refused** (`FEATURE_SAME_MODEL`): `provider/model` of the controller and of `documentReviewer` must differ,
+specs and plans** of the settings view); a saved value applies to the next run. A project can override `documentReviewer.agent`, `.provider`, `.model` and
+`.thinking`. **The same model for both is refused** (`FEATURE_SAME_MODEL`): agent, `provider` and `model` of the controller and of `documentReviewer` must differ,
 whatever the thinking level, and the refusal is shown in `settings.problem` of the list and the feature page before anything starts.
 
 ### Decisions
@@ -1229,7 +1278,7 @@ read or written.
 
 | Setting | Applies |
 | --- | --- |
-| `controller.provider`, `model`, `thinking`, `piBin`, `skillPath`, `envPassthrough`, `mcpServers` | live: the next conversation started uses it; a running agent process keeps its settings |
+| `controller.agent`, `provider`, `model`, `thinking`, `piBin`, `skillPath`, `envPassthrough`, `mcpServers` | live: the next conversation started uses it; a running agent process keeps its settings |
 | `reviewer.*`, `review.*` | live: the next pass of the loop and the next review use it; a review already running keeps its reviewer |
 | `documentReviewer.*` | live: the next run of the document loop uses it |
 | `controller.idleMinutes`, `controller.maxProcesses` | restart |
@@ -1238,7 +1287,7 @@ read or written.
 **`GET /api/projects/:id/settings`** answers `id`, `name`, `overrides`
 (`controller`, `reviewer`, `documentReviewer`, `review`; each `null` when the project follows the
 default), `effective` (the override merged over the live default: `controller`
-and `reviewer` as `provider`, `model`, `thinking`, with `null` for a missing
+and `reviewer` as `agent` (`pi` unless set), `provider`, `model`, `thinking`, with `null` for a missing
 one; `review` with every key resolved, `operator` `null` when unset),
 `available` and `workers` (`[{ name, provider, model }]` from the project's
 TinySDD config, read only; empty while the project is unavailable).

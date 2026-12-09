@@ -32,14 +32,13 @@ function thinkingOptions(level: string | undefined): Pick<Options, 'thinking' | 
 
 /**
  * Everything that limits the agent: only the tools of the plan run (`tools`, `allowedTools`), every other built-in tool is refused
- * (`disallowedTools`), and a call that would need a permission is denied (`dontAsk`, and `canUseTool` as a second wall) because
+ * (`disallowedTools`), and a call that would need a permission is denied (`dontAsk`) because
  * nobody is there to answer a prompt. Neither the user's nor the project's Claude settings, hooks or CLAUDE.md are read.
  */
 export function buildClaudeOptions(parts: OptionParts): Options {
   const { start, plan } = parts;
   const { settings } = start;
   const mcpServers = Object.fromEntries(Object.entries(parts.servers).map(([name, server]) => [claudeServerName(name), sdkServer(server)]));
-  const allowed = new Set(plan.allowed);
   return {
     cwd: start.cwd,
     model: settings.model,
@@ -51,7 +50,6 @@ export function buildClaudeOptions(parts: OptionParts): Options {
     allowedTools: [...plan.allowed],
     disallowedTools: [...plan.disallowed],
     permissionMode: 'dontAsk',
-    canUseTool: (toolName) => Promise.resolve(allowed.has(toolName) || [...allowed].some((name) => toolName.startsWith(`${name}__`)) ? { behavior: 'allow' } : { behavior: 'deny', message: `The tool ${toolName} is not available to this agent.` }),
     mcpServers,
     strictMcpConfig: true,
     includePartialMessages: true,
