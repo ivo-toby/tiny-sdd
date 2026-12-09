@@ -11,6 +11,7 @@ import { isActive, judgedRound, loopView, perDoc } from './model.js';
 import { resolveFeatureSettings, settingsView } from './settings.js';
 import { featureKey } from './step-kit.js';
 import { unsupported, type SupportState } from './support.js';
+import { documentUse } from './usage-views.js';
 import { actionsOf, belowFindings, openThreads, summarize, threadView, waitsOf } from './views.js';
 import { applicableNow } from './thread-ops.js';
 import { inProgress, interviewOfFeature } from './interview-ops.js';
@@ -74,7 +75,7 @@ export async function featureDetail(core: Core, projectId: string, featureId: st
   const documents = perDoc((doc) => {
       const document = status.documents[doc];
       const loop = feature?.docs[doc];
-      return { state: document.state, digest: document.digest, version: versionOf(feature, doc, document.digest), files: document.files.map((file) => ({ path: file.path, bytes: file.bytes })), loop: loop === undefined ? null : loopView(loop, liveOf(core, prepared.value, loop)), openThreads: openThreads(feature).filter((thread) => thread.doc === doc).length };
+      return { state: document.state, digest: document.digest, version: versionOf(feature, doc, document.digest), files: document.files.map((file) => ({ path: file.path, bytes: file.bytes })), loop: loop === undefined ? null : loopView(loop, liveOf(core, prepared.value, loop), feature?.usage), openThreads: openThreads(feature).filter((thread) => thread.doc === doc).length };
   });
   const decided = perDoc((doc) => ({ approval: status.documents[doc].approval === null ? null : { by: status.documents[doc].approval.by, at: status.documents[doc].approval.at }, skip: status.documents[doc].skip }));
   return ok({ support: supportView(support), summary: summarize({ entry, feature, settings, decisions, createdAt }), documents, registration: registrationOf(status), acceptance: status.acceptance, settings, decisions: decided, interview: interviewOfFeature(core, project, featureId) });
@@ -141,7 +142,7 @@ export async function documentView(core: Core, projectId: string, featureId: str
     skip: current.skip,
     approvable: current.approvable,
     files: await readDocFiles(project.ref.path, featureId, current.files),
-    loop: loop === undefined ? null : loopView(loop, liveOf(core, prepared.value, loop)),
+    loop: loop === undefined ? null : loopView(loop, liveOf(core, prepared.value, loop), feature?.usage),
     below: belowFindings(loop),
     threads: (feature?.threads ?? []).filter((thread) => thread.doc === doc.value).map((thread) => threadView(thread, applicable)),
     versions: feature?.versions[doc.value] ?? [],
@@ -151,6 +152,7 @@ export async function documentView(core: Core, projectId: string, featureId: str
     registration: status.registration,
     openDecisions: decisions,
     interview: interviewIn(core, project, doc.value, featureId),
+    usage: documentUse(feature?.usage, doc.value),
   });
 }
 

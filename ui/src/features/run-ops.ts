@@ -100,7 +100,7 @@ function putLoop(core: Core, prepared: Prepared, target: Target, loop: StoredDoc
 }
 
 function loopData(core: Core, prepared: Prepared, loop: StoredDocLoop): Result<FeatureLoopData> {
-  return ok({ loop: loopView(loop, liveOf(core, prepared, loop)) });
+  return ok({ loop: loopView(loop, liveOf(core, prepared, loop), core.get(prepared.key)?.usage) });
 }
 
 /** The first run of the writer and the reviewer on a document, or a fresh run after a failed or stopped one. */

@@ -8,6 +8,7 @@ import { featureButton, textField } from './feature-ui.js';
 import { createLiveRegistry } from './review-live.js';
 import { classPill } from './review-rounds.js';
 import { problemNode } from './problem.js';
+import { roundUseLine } from '../use-text.js';
 
 const CLOSED: readonly string[] = ['taken', 'rejected', 'resolved'];
 const QUOTE_CHARS = 90;
@@ -243,6 +244,11 @@ export function roundOutcome(round: Pick<DocumentRoundView, 'writer' | 'review' 
   return { tone: 'ok', text: remarks > 0 ? `nothing to fix, ${plural(remarks, 'remark')}` : 'nothing found' };
 }
 
+function useLineNode(round: DocumentRoundView): Node | null {
+  const line = roundUseLine(round.use);
+  return line === null ? null : el('p', { class: 'round-use muted' }, line);
+}
+
 function writerLines(round: DocumentRoundView): Node[] {
   const { writer } = round;
   const outside = writer.failure?.paths ?? null;
@@ -261,6 +267,7 @@ function roundBody(view: DocumentView, round: DocumentRoundView): Node[] {
   return present(
     el('p', { class: 'round-who muted' }, `Written by ${writer.model}, checked by ${review.reviewer}.${changed}`),
     ...writerLines(round),
+    useLineNode(round),
     validationLine(round),
     failureLine(review.failure),
     review.summary === null ? null : el('blockquote', { class: 'round-verdict' }, el('span', { class: 'finding-label' }, 'The reviewer says'), el('p', { class: 'review-summary' }, review.summary)),

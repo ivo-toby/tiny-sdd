@@ -1,3 +1,4 @@
+import { featureUseLine } from '../use-text.js';
 import type { ProjectSnapshotData } from '../../../src/api/contract.js';
 import type { FeatureDetail, FeaturesData, FeatureSummary } from '../../../src/api/feature-contract.js';
 import { changesPath } from '../diff/paths.js';
@@ -67,10 +68,12 @@ function statusSentence(summary: FeatureSummary, parts: FeatureParts, proposals:
 function headNodes(summary: FeatureSummary, parts: FeatureParts, proposals: number): Node[] {
   const step = currentStepOf(summary) ?? 'idea';
   const phase = phaseOf(step);
+  const useLine = featureUseLine(summary.usage);
   return [
     el('h1', { class: 'view-title' }, featureTitle(summary)),
     el('span', { class: `phase-badge phase-${phase} mono` }, PHASE_LABEL[phase]),
     el('span', { class: 'muted feature-status' }, statusSentence(summary, parts, proposals)),
+    ...(useLine === null ? [] : [el('p', { class: 'muted feature-use', 'data-slot': 'feature-use' }, useLine)]),
   ];
 }
 
@@ -246,7 +249,7 @@ function drawKnown(drawing: Drawing, known: Known): void {
   const parts = featureParts(view, route.feature);
   const proposals = waitingProposals(view, route.feature);
   const statuses: StepStatus[] = stepStatuses({ summary, detail, parts, legacy: found.legacy });
-  slots.head.set([summary.id, summary.title, summary.waits, summary.stage, summary.accepted, parts], () => headNodes(summary, parts, proposals));
+  slots.head.set([summary.id, summary.title, summary.waits, summary.stage, summary.accepted, summary.usage, parts], () => headNodes(summary, parts, proposals));
   slots.bar.set([route.projectId, route.feature, statuses.map((status) => [status.def.name, status.state, status.reached, status.line]), shown, current], () => [stepBarEl({ projectId: route.projectId, feature: route.feature, statuses, shown, current })]);
   drawStep(drawing, known, shown);
   hide(drawing.conversationsSlot.root, false);

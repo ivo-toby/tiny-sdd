@@ -25,6 +25,7 @@ function feature(overrides: Partial<FeatureSummary> = {}): FeatureSummary {
     findings: { aboveThreshold: 0, belowThreshold: 0, belowOpen: 0 },
     openQuestions: { threads: 0, decisions: 0, total: 0 },
     createdAt: null,
+    usage: null,
     ...overrides,
   };
 }

@@ -67,6 +67,37 @@ export interface FeatureWaits {
   readonly text: string;
 }
 
+/**
+ * What model turns used, as the models reported it. `known` counts the turns with numbers; `unknown` the turns whose model reported none:
+ * those are not in the sums, and the page says so instead of showing zero. `costUsd` is the models' own estimate and is null when no turn
+ * of the sum reported one.
+ */
+export interface UseFigures {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+  readonly costUsd: number | null;
+  readonly known: number;
+  readonly unknown: number;
+}
+
+/** The use of the two turns of one check round; null for a turn that was not run or left no record. */
+export interface RoundUseView {
+  readonly writer: UseFigures | null;
+  readonly reviewer: UseFigures | null;
+}
+
+/** What one document's step used (#273). `unlisted` counts the turns that are not in the project's usage list because the ledger write failed. */
+export interface DocumentUsageView {
+  readonly total: UseFigures | null;
+  /** The interviewer's turns that led to the brief; on the brief only. */
+  readonly interview: UseFigures | null;
+  /** The writer's answers to comments. */
+  readonly comments: UseFigures | null;
+  readonly unlisted: number;
+}
+
 export interface FindingCounts {
   /** In the newest reviewed round: findings of class P0 to the threshold (a validator refusal counts as one). */
   readonly aboveThreshold: number;
@@ -109,6 +140,8 @@ export interface FeatureSummary {
   readonly openQuestions: OpenQuestions;
   /** When the folder of the change was made (ISO); the board shows the newest feature of a lane first. Null when it cannot be read. */
   readonly createdAt: string | null;
+  /** Everything the feature's model turns used so far (interview, writers, reviewers, comment answers); null before the first. */
+  readonly usage: UseFigures | null;
 }
 
 /** `GET /api/projects/:id/features`. */
@@ -179,6 +212,7 @@ export interface DocumentRoundView {
   readonly findings: readonly FeatureFinding[];
   /** Findings at or above the threshold, a validator refusal included. */
   readonly blocking: number;
+  readonly use: RoundUseView;
 }
 
 export interface DocumentLoopView {
@@ -305,6 +339,7 @@ export interface DocumentView {
   readonly openDecisions: number;
   /** The interview that made this feature; set on the brief only, and only for a feature that came from an interview. */
   readonly interview: InterviewView | null;
+  readonly usage: DocumentUsageView;
 }
 
 /** `GET /api/projects/:id/features/:feature`. */

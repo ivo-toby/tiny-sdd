@@ -1,5 +1,7 @@
 import type { DocumentLoopView, DocumentRoundView, FeatureFinding, FeatureReason, FindingCounts, ReviewTurnView, WriterTurnView } from '../api/feature-contract.js';
 import { atOrAbove, type Finding, type Severity } from '../review/findings.js';
+import { roundUse } from './usage-views.js';
+import type { StoredUsage } from './usage.js';
 import { isActiveDocState, type Reason, type StoredDocLoop, type StoredReview, type StoredRound, type StoredWriterTurn } from './store.js';
 
 /** One value per document, built without a cast. */
@@ -147,7 +149,9 @@ function reviewView(review: StoredReview, live: boolean): ReviewTurnView {
   };
 }
 
-function roundView(round: StoredRound, threshold: Severity, live: Live | undefined): DocumentRoundView {
+function roundView(round: StoredRound, loop: StoredDocLoop, ctx: { readonly live: Live | undefined; readonly usage: readonly StoredUsage[] }): DocumentRoundView {
+  const { threshold } = loop;
+  const { live } = ctx;
   const mine = live?.round === round.n;
   return {
     n: round.n,
@@ -157,10 +161,11 @@ function roundView(round: StoredRound, threshold: Severity, live: Live | undefin
     review: reviewView(round.review, mine && live.phase === 'reviewer'),
     findings: judgedFindings(round).map((finding) => findingView(finding, round, threshold)),
     blocking: blockingOf(round, threshold).length,
+    use: roundUse(ctx.usage, loop.doc, round.n),
   };
 }
 
-export function loopView(loop: StoredDocLoop, live: Live | undefined): DocumentLoopView {
+export function loopView(loop: StoredDocLoop, live: Live | undefined, usage: readonly StoredUsage[] = []): DocumentLoopView {
   return {
     state: loop.state,
     threshold: loop.threshold,
@@ -169,7 +174,7 @@ export function loopView(loop: StoredDocLoop, live: Live | undefined): DocumentL
     instruction: loop.instruction,
     note: loop.note,
     reason: reasonView(loop.reason),
-    rounds: loop.rounds.map((round) => roundView(round, loop.threshold, live)),
+    rounds: loop.rounds.map((round) => roundView(round, loop, { live, usage })),
     queued: loop.queued,
     updatedAt: loop.updatedAt,
   };
