@@ -18,6 +18,7 @@ const HISTORY_TIMEOUT_MS = 30_000;
 const DEFAULT_GRACE_MS = 5000;
 /** The reviewer's answer is parsed whole, so it is read in full, up to this size. */
 const MAX_ANSWER_CHARS = 1_048_576;
+const MAX_ERROR_CHARS = 600;
 const ID_PREFIX_BYTES = 3;
 const MS_PER_SECOND = 1000;
 const DIALOG_METHODS = ['select', 'confirm', 'input', 'editor'];
@@ -110,7 +111,8 @@ class PiHarness implements ControllerHarness {
       return fail('CONTROLLER_COMMAND_FAILED', `The ${this.agent.name} has said nothing.`);
     }
     const stop = last['stopReason'];
-    return ok({ text: textOfContent(last['content']).slice(0, MAX_ANSWER_CHARS), stopReason: typeof stop === 'string' ? stop : null });
+    const said = last['errorMessage'];
+    return ok({ text: textOfContent(last['content']).slice(0, MAX_ANSWER_CHARS), stopReason: typeof stop === 'string' ? stop : null, errorMessage: typeof said === 'string' && said.trim() !== '' ? said.trim().slice(0, MAX_ERROR_CHARS) : null });
   }
 
   stop(): Promise<void> {

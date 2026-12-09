@@ -21,6 +21,20 @@ export function liveKey(projectId: string, taskId: string, round: number): strin
   return `${projectId}/${taskId}/${String(round)}`;
 }
 
+const NOW_CHARS = 90;
+
+/** What the model does at this moment, from its transcript: how many steps it took and the last one. */
+export function progressText(who: string, items: readonly ConversationItem[]): string {
+  const tools = items.filter((item) => item.kind === 'tool');
+  const last = tools.at(-1);
+  if (last === undefined) {
+    return `The ${who} is working.`;
+  }
+  const what = `${last.name} ${last.command ?? last.args}`.replaceAll(/\s+/gu, ' ').trim();
+  const shown = what.length > NOW_CHARS ? `${what.slice(0, NOW_CHARS)}…` : what;
+  return `The ${who} is working: ${String(tools.length)} ${tools.length === 1 ? 'step' : 'steps'} so far. Last: ${shown}`;
+}
+
 function dataOf(event: Event): string {
   return event instanceof MessageEvent && typeof event.data === 'string' ? event.data : '';
 }
@@ -48,6 +62,7 @@ function openLive(spec: LiveSpec): Live {
         seq = frame.seq;
         items = applyEvent(items, frame.event, frame.seq).items;
         log.sync(items);
+        status.replaceChildren(progressText(spec.who, items));
       }
     });
     next.addEventListener('resync', () => {

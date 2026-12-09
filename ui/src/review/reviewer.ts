@@ -53,6 +53,16 @@ export interface RunEnd {
  * One review: one Pi process with the read-only tools, one message, one answer. It keeps a transcript while it works, so a page
  * can watch it like a conversation.
  */
+/** Why a model call failed, in the provider's own words, with what a time-out means for the operator. */
+export function modelCallFailed(who: string, said: string | null | undefined): string {
+  if (said === null || said === undefined) {
+    return `The ${who} model call failed, and the provider gave no reason.`;
+  }
+  const kept = who === 'writer' ? ' What the writer read so far is kept, so starting again continues from there.' : '';
+  const slow = /time[- ]?out|timed out/iu.test(said) ? ` The model or the gateway in front of it took too long to answer; this is not a fault in the text.${kept}` : '';
+  return `The ${who} model call failed. The provider said: "${said}".${slow}`;
+}
+
 export class ReviewRun {
   readonly transcript = new Transcript();
   readonly listeners = new Set<ReviewListener>();
@@ -196,7 +206,7 @@ export class ReviewRun {
     }
     const { stopReason } = answer.value;
     if (stopReason === 'error') {
-      return fail('REVIEW_RUN_FAILED', `The ${this.who} model call failed. See the transcript for the provider message.`);
+      return fail('REVIEW_RUN_FAILED', modelCallFailed(this.who, answer.value.errorMessage));
     }
     return stopReason === null || stopReason === 'stop' ? ok(answer.value) : fail('REVIEW_OUTPUT_INVALID', `The ${this.who}'s answer ended with "${stopReason}", so it may be cut off.`);
   }

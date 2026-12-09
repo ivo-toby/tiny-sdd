@@ -1,5 +1,5 @@
 import type { Allowed, DocName, DocumentView as Document, FeatureLoopState } from '../../../src/api/feature-contract.js';
-import { anotherRound, approveDocument, redraw, registerTasks, startDocument, stopDocument } from '../features-controller.js';
+import { anotherRound, approveDocument, redraw, registerTasks, startDocument } from '../features-controller.js';
 import { shortDate } from '../feature-steps.js';
 import { documentKey, features, flagOf, isBehind, setDraft, setFlag } from '../features-store.js';
 import { el, present } from '../dom.js';
@@ -263,9 +263,8 @@ function asLine(): Node | null {
 
 function actionsRow(view: Document, projectId: string, round: { readonly buttons: readonly Node[] }, behind: boolean): Node {
   const decide = needsDecision(view);
-  const stop = view.actions.stop.ok ? featureButton({ label: 'Stop', busy: 'stop' }, () => void stopDocument()) : null;
   const first = unchecked(view) ? [...round.buttons, ...approveControls(view, behind, true)] : [...approveControls(view, behind), ...round.buttons];
-  const deciding = decide ? [...first, stop, skipControl(view)] : [stop];
+  const deciding = decide ? [...first, skipControl(view)] : [];
   return el('div', { class: 'doc-actions' }, ...deciding, registerControl(view, projectId), decide ? asLine() : null);
 }
 

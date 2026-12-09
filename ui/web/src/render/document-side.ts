@@ -204,6 +204,12 @@ function liveNodeOf(view: DocumentView, round: DocumentRoundView): HTMLElement |
   return rounds.node(`${documentKey(projectId, view.feature.id, view.doc)}/${String(round.n)}/${who}`, { who, url: (after) => roundStreamUrl(at, round.n, after) });
 }
 
+/** The model that works on the document now, with what it does step by step; null when none works. */
+export function liveNode(view: DocumentView): HTMLElement | null {
+  const round = view.loop?.rounds.at(-1);
+  return round === undefined ? null : liveNodeOf(view, round);
+}
+
 function validationLine(round: DocumentRoundView): Node | null {
   const { validation } = round;
   return validation === null || validation.ok ? null : el('p', { class: FILE_ERROR }, `The validator refused the document: ${validation.message ?? ''} `, mono(validation.code ?? '', 'muted'));
@@ -257,7 +263,6 @@ function roundBody(view: DocumentView, round: DocumentRoundView): Node[] {
     review.summary === null ? null : el('blockquote', { class: 'round-verdict' }, el('span', { class: 'finding-label' }, 'The reviewer says'), el('p', { class: 'review-summary' }, review.summary)),
     ...findingGroup('To fix', round.findings.filter(blocks)),
     ...findingGroup('Remarks, not sent back', round.findings.filter((finding) => !blocks(finding))),
-    liveNodeOf(view, round),
     review.reportPath === null ? null : el('p', { class: 'round-report muted' }, 'Full report: ', mono(review.reportPath)),
   );
 }

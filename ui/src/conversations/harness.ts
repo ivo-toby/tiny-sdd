@@ -55,6 +55,8 @@ export interface AgentAnswer {
   readonly text: string;
   /** Pi's stop reason of that message (`stop`, `length`, `error`, `aborted`), or null when it gave none. */
   readonly stopReason: string | null;
+  /** What the provider said when the call failed (`stopReason` is `error`); null otherwise or when it said nothing. */
+  readonly errorMessage?: string | null;
 }
 
 /** One agent process for one conversation. Another agent can be added by implementing this. */

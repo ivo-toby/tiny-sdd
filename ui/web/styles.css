@@ -5435,3 +5435,37 @@ a.fstep:hover {
     flex-basis: 100%;
   }
 }
+
+.doc-working-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.doc-working-watch {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.doc-working-watch > summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.doc-working-watch .review-live {
+  margin: 8px 0 0;
+}
+
+.doc-working-watch .review-live-state {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.doc-working-watch .review-live > :not(.review-live-state) {
+  max-height: 260px;
+  overflow-y: auto;
+}

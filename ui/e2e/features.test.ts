@@ -130,6 +130,8 @@ describe('the product stage in a browser', () => {
     const band = view.locator('.doc-working');
     await band.getByText('The writer is writing the brief.').waitFor();
     await band.locator('[data-since]', { hasText: /\d+ s/u }).waitFor();
+    await band.getByRole('button', { name: 'Stop' }).waitFor();
+    await band.getByText('What it is doing').waitFor();
     await page.screenshot({ path: join(SHOTS, 'document-working-desktop.png') });
     await view.locator('button:not([disabled])', { hasText: /^Approve/u }).waitFor({ timeout: 60_000 });
     assert.equal(await band.count(), 0);

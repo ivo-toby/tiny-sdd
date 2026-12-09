@@ -44,8 +44,20 @@ function tick(): void {
   }, TICK_MS);
 }
 
-/** A band that moves while a model works, with who works, on which round, and for how long. */
-export function workingNode(view: DocumentView): Node | null {
+const LIMIT: Readonly<Record<string, string>> = {
+  writing: 'The writer reads the project before it writes, so this can take ten minutes or more. It is stopped by itself after 30 minutes.',
+  reviewing: 'The reviewer reads the text and the project. This usually takes a few minutes.',
+};
+
+export interface WorkingParts {
+  /** The live view of the model at work, or null. */
+  readonly live: Node | null;
+  /** The Stop button, or null when stopping is not possible. */
+  readonly stop: Node | null;
+}
+
+/** A band that moves while a model works, with who works, for how long, what it does now, and a way to stop it. */
+export function workingNode(view: DocumentView, parts: WorkingParts): Node | null {
   const sentence = workingSentence(view);
   const round = view.loop?.rounds.at(-1);
   if (sentence === null || view.loop === null || round === undefined) {
@@ -58,7 +70,8 @@ export function workingNode(view: DocumentView): Node | null {
     'section',
     { class: 'card doc-working', role: 'status', 'aria-label': 'A model is working' },
     el('div', { class: 'doc-working-bar', 'aria-hidden': 'true' }),
-    el('p', { class: 'doc-working-line' }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), el('strong', {}, sentence), ' ', clock),
-    el('p', { class: 'muted doc-working-help' }, `Round ${String(round.n)}. A few minutes is normal. The page updates by itself; you can leave it and come back.`),
+    el('div', { class: 'doc-working-head' }, el('p', { class: 'doc-working-line' }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), el('strong', {}, sentence), ' ', clock), parts.stop),
+    el('p', { class: 'muted doc-working-help' }, `Round ${String(round.n)}. ${LIMIT[view.loop.state] ?? ''} The page updates by itself; you can leave it and come back.`),
+    parts.live === null ? null : el('details', { class: 'doc-working-watch', open: '' }, el('summary', {}, 'What it is doing'), parts.live),
   );
 }

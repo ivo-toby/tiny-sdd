@@ -1,5 +1,5 @@
 import type { DocumentFile, DocumentView as Document, FeatureLoopState } from '../../../src/api/feature-contract.js';
-import { addThread, showLatest, UNSUPPORTED } from '../features-controller.js';
+import { addThread, showLatest, stopDocument, UNSUPPORTED } from '../features-controller.js';
 import { shortDigest } from '../features-model.js';
 import { STEP_DEFS } from '../feature-steps.js';
 import { documentKey, features, flagOf, isBehind, setFlag } from '../features-store.js';
@@ -10,8 +10,9 @@ import { decisionNodes, startPanel } from './document-actions.js';
 import { createDocumentBody, type DocumentBody, type ThreadMark } from './document-body.js';
 import { fileBar, openFile } from './document-file-bar.js';
 import { stillOpenNodes } from './document-open.js';
-import { belowNode, roundsNode, threadsNode } from './document-side.js';
+import { belowNode, liveNode, roundsNode, threadsNode } from './document-side.js';
 import { workingNode } from './document-working.js';
+import { featureButton } from './feature-ui.js';
 import { problemNode } from './problem.js';
 
 export interface DocumentPage {
@@ -113,6 +114,11 @@ function factRow(name: string, value: string): Node[] {
   return [el('dt', {}, name), el('dd', { class: 'mono' }, value)];
 }
 
+/** Stop, on the band of a model at work: the decision block is not there while the first text is written. */
+function stopButton(view: Document): Node | null {
+  return view.actions.stop.ok ? featureButton({ label: 'Stop', busy: 'stop' }, () => void stopDocument()) : null;
+}
+
 function technicalNodes(view: Document, shown: Document, key: string): Node[] {
   const file = shown.files[0];
   const path = shown.files.length > 1 ? `changes/${view.feature.id}/` : (file?.path ?? `changes/${view.feature.id}/`);
@@ -181,7 +187,7 @@ function drawDocument(parts: Parts, target: Target, view: Document, shown: Docum
   const written = shown.files.length > 0;
   parts.layout.toggleAttribute('hidden', !written);
   parts.head.set(stamp, () => headNodes(view, shown));
-  parts.working.set(stamp, () => present(workingNode(view)));
+  parts.working.set(stamp, () => present(workingNode(view, { live: liveNode(view), stop: stopButton(view) })));
   parts.decision.set(stamp, () => decisionNodes(view, shown, target.projectId));
   parts.start.set(stamp, () => present(startPanel(view, key)));
   parts.still.set(stamp, () => stillOpenNodes(shown, key));
