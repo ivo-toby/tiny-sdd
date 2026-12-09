@@ -70,7 +70,7 @@ describe('the agent field', () => {
 function deps(config: Partial<FeatureDeps['config']>): FeatureDeps {
   return {
     dataDir: '/data',
-    client: { changeList: () => Promise.reject(new Error('unused')), changeStatus: () => Promise.reject(new Error('unused')), changeNew: () => Promise.reject(new Error('unused')), changeApprove: () => Promise.reject(new Error('unused')), changeSkip: () => Promise.reject(new Error('unused')), changeRegister: () => Promise.reject(new Error('unused')) },
+    client: { changeList: () => Promise.reject(new Error('unused')), changeStatus: () => Promise.reject(new Error('unused')), changeNew: () => Promise.reject(new Error('unused')), changeApprove: () => Promise.reject(new Error('unused')), changeSkip: () => Promise.reject(new Error('unused')), changeRegister: () => Promise.reject(new Error('unused')), usageRecord: () => Promise.reject(new Error('unused')) },
     support: { check: () => Promise.reject(new Error('unused')), last: () => null },
     projects: { list: () => [], get: () => undefined },
     factory: () => {
@@ -118,6 +118,7 @@ describe('the factory of every role', () => {
         abort: () => Promise.reject(new Error('unused')),
         history: () => Promise.reject(new Error('unused')),
         lastAnswer: () => Promise.reject(new Error('unused')),
+        turnUsage: () => Promise.reject(new Error('unused')),
         stop: () => Promise.resolve(),
       };
       return harness;

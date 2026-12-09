@@ -34,6 +34,18 @@ if (existsSync(sessionFile)) {
 }
 writeFileSync(sessionFile + '.invocation.json', JSON.stringify({ argv, envKeys: Object.keys(process.env).sort(), cwd: process.cwd(), resumed: messages.length > 0 }));
 
+/** Every model call the fake makes reports usage like Pi does, unless FAKE_PI_NO_USAGE is set; a scripted answer may set its own. */
+const usageOf = (override) => {
+  if (process.env.FAKE_PI_NO_USAGE) return undefined;
+  const u = override ?? {};
+  const input = u.input ?? 120;
+  const output = u.output ?? 30;
+  const cacheRead = u.cacheRead ?? 0;
+  const cacheWrite = u.cacheWrite ?? 0;
+  const total = u.cost === undefined ? 0.0021 : u.cost;
+  return { input, output, cacheRead, cacheWrite, totalTokens: input + output + cacheRead + cacheWrite, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total } };
+};
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const out = (record) => process.stdout.write(JSON.stringify(record) + '\n');
 const persist = () => {
@@ -51,7 +63,7 @@ function userMessage(text) {
   out({ type: 'message_end', message });
 }
 
-async function say(text, parts, blocks) {
+async function say(text, parts, blocks, usage) {
   const message = { role: 'assistant', content: [], stopReason: 'pending', timestamp: Date.now() };
   out({ type: 'message_start', message });
   let index = 0;
@@ -70,7 +82,7 @@ async function say(text, parts, blocks) {
   }
   out({ type: 'message_update', assistantMessageEvent: { type: 'text_end', contentIndex: index, content: text } });
   content.push({ type: 'text', text });
-  const final = { role: 'assistant', content, stopReason: 'stop', timestamp: Date.now() };
+  const final = { role: 'assistant', content, stopReason: 'stop', usage: usageOf(usage), timestamp: Date.now() };
   messages.push(final);
   persist();
   out({ type: 'message_end', message: final });
@@ -78,7 +90,7 @@ async function say(text, parts, blocks) {
 
 async function runTool(id, command, name = 'bash', args = { command }) {
   const call = { type: 'toolCall', id, name, arguments: args };
-  const message = { role: 'assistant', content: [{ type: 'thinking', thinking: 'Planning the call.' }, { type: 'text', text: 'Let me look.' }, call], stopReason: 'toolUse', timestamp: Date.now() };
+  const message = { role: 'assistant', content: [{ type: 'thinking', thinking: 'Planning the call.' }, { type: 'text', text: 'Let me look.' }, call], stopReason: 'toolUse', usage: usageOf(), timestamp: Date.now() };
   out({ type: 'message_start', message: { ...message, content: [] } });
   out({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Planning the call.' } });
   out({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 1, delta: 'Let me look.' } });
@@ -184,7 +196,7 @@ async function scripted(text) {
     out({ type: 'message_end', message: stopped });
     return true;
   }
-  await say(answer.text ?? '', [answer.text ?? '']);
+  await say(answer.text ?? '', [answer.text ?? ''], undefined, answer.usage);
   return true;
 }
 
@@ -207,8 +219,15 @@ async function script(text) {
     await say(line, [line]);
     return;
   }
+  if (text.includes('retry')) {
+    const failed = { role: 'assistant', content: [], stopReason: 'error', errorMessage: 'Overloaded, retrying', usage: usageOf({ input: 50, output: 0 }), timestamp: Date.now() };
+    messages.push(failed);
+    out({ type: 'message_end', message: failed });
+    await say('Second try worked.', ['Second try worked.']);
+    return;
+  }
   if (text.includes('error')) {
-    const final = { role: 'assistant', content: [], stopReason: 'error', errorMessage: 'Provider exploded', timestamp: Date.now() };
+    const final = { role: 'assistant', content: [], stopReason: 'error', errorMessage: 'Provider exploded', usage: usageOf({ input: 40, output: 0 }), timestamp: Date.now() };
     messages.push(final);
     persist();
     out({ type: 'message_start', message: { role: 'assistant', content: [], stopReason: 'pending' } });

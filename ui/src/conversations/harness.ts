@@ -63,6 +63,20 @@ export interface AgentAnswer {
   readonly errorMessage?: string | null;
 }
 
+/**
+ * What one turn used, as the model reported it. `reasoning` and `costUsd` are null when the model did not report them; a turn whose model
+ * reported no tokens at all has no `TurnUsage` (null), which is unknown and never zero.
+ */
+export interface TurnUsage {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+  readonly reasoning: number | null;
+  /** The model's own estimate in US dollars; not a bill. */
+  readonly costUsd: number | null;
+}
+
 /** One agent process for one conversation. Another agent can be added by implementing this. */
 export interface ControllerHarness {
   readonly alive: boolean;
@@ -81,6 +95,11 @@ export interface ControllerHarness {
   history(): Promise<Result<readonly ConversationItem[]>>;
   /** The full text of the agent's last message, for a caller that has to parse it (the reviewer). */
   lastAnswer(): Promise<Result<AgentAnswer>>;
+  /**
+   * What the last turn used (only that turn: an earlier turn of a resumed session is not counted again), or null when the model
+   * reported nothing. A failed or stopped turn reports what it used until then. Callable after the process ended.
+   */
+  turnUsage(): Promise<Result<TurnUsage | null>>;
   /** Orderly stop, then a kill after a grace period. Never rejects. */
   stop(): Promise<void>;
 }

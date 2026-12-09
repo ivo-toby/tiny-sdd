@@ -4,7 +4,7 @@ import type { ConversationEvent } from '../api/conversation-contract.js';
 import { cap, MAX_RESULT_CHARS } from './limits.js';
 
 /** What one turn used, read from the result message. Costs are the SDK's own estimate and are null when it gave none. */
-export interface TurnUsage {
+export interface ClaudeTurnUsage {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cacheReadTokens: number;
@@ -37,7 +37,7 @@ function nullable(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-export function usageOf(result: Record<string, unknown>): TurnUsage {
+export function usageOf(result: Record<string, unknown>): ClaudeTurnUsage {
   const usage = isRecord(result['usage']) ? result['usage'] : {};
   return {
     inputTokens: number(usage['input_tokens']),
@@ -63,7 +63,7 @@ function failureText(result: Record<string, unknown>, cause: string | undefined)
 
 export interface TurnOutcome {
   readonly answer: AgentAnswer;
-  readonly usage: TurnUsage;
+  readonly usage: ClaudeTurnUsage;
   readonly events: readonly ConversationEvent[];
 }
 

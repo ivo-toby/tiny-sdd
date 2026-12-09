@@ -5,10 +5,10 @@ import type { ConversationEvent, ConversationItem } from '../api/conversation-co
 import { ClaudeEventNormalizer } from './claude-events.js';
 import { itemsFromSession } from './claude-history.js';
 import { InputQueue } from './claude-input.js';
-import { turnOutcome, type TurnUsage } from './claude-outcome.js';
+import { turnOutcome, type ClaudeTurnUsage } from './claude-outcome.js';
 import { prepareClaude, type PreparedClaude } from './claude-prepare.js';
 import { readSessionId, writeSessionId } from './claude-state.js';
-import { CONTROLLER_NAMES, type AgentAnswer, type AgentNames, type ControllerHarness, type Disposition, type HarnessHandlers, type HarnessStartOptions } from './harness.js';
+import { CONTROLLER_NAMES, type AgentAnswer, type AgentNames, type ControllerHarness, type Disposition, type HarnessHandlers, type TurnUsage, type HarnessStartOptions } from './harness.js';
 
 const START_TIMEOUT_MS = 60_000;
 const ABORT_WAIT_MS = 15_000;
@@ -39,12 +39,20 @@ export interface ClaudeHarnessOptions {
 /** A `ControllerHarness` that also tells what its last turn used (#273 records it). */
 export interface ClaudeControllerHarness extends ControllerHarness {
   /** What the last finished turn used, or null before the first one ends. */
-  lastUsage(): TurnUsage | null;
+  lastUsage(): ClaudeTurnUsage | null;
 }
 
 async function loadInstalledSdk(): Promise<ClaudeSdk> {
   const sdk = await import('@anthropic-ai/claude-agent-sdk');
   return { query: sdk.query, getSessionMessages: sdk.getSessionMessages };
+}
+
+/** The SDK counts cache reads and writes apart from input; zero everywhere means it reported nothing. */
+function turnUsageOf(usage: ClaudeTurnUsage | null): TurnUsage | null {
+  if (usage === null || usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheCreationTokens === 0) {
+    return null;
+  }
+  return { input: usage.inputTokens, output: usage.outputTokens, cacheRead: usage.cacheReadTokens, cacheWrite: usage.cacheCreationTokens, reasoning: null, costUsd: usage.totalCostUsd !== null && usage.totalCostUsd > 0 ? usage.totalCostUsd : null };
 }
 
 class ClaudeHarness implements ClaudeControllerHarness {
@@ -61,7 +69,7 @@ class ClaudeHarness implements ClaudeControllerHarness {
   private stderrTail = '';
   private held: string[] = [];
   private answer: AgentAnswer | undefined;
-  private usage: TurnUsage | null = null;
+  private usage: ClaudeTurnUsage | null = null;
   private failure: string | undefined;
   private onSettled: (() => void) | undefined;
   private readonly events: ClaudeEventNormalizer;
@@ -84,7 +92,7 @@ class ClaudeHarness implements ClaudeControllerHarness {
     return this.working;
   }
 
-  lastUsage(): TurnUsage | null {
+  lastUsage(): ClaudeTurnUsage | null {
     return this.usage;
   }
 
@@ -210,6 +218,10 @@ class ClaudeHarness implements ClaudeControllerHarness {
     return Promise.resolve(this.answer === undefined ? fail('CONTROLLER_COMMAND_FAILED', `The ${this.agent.name} has said nothing.`) : ok(this.answer));
   }
 
+  turnUsage(): Promise<Result<TurnUsage | null>> {
+    return Promise.resolve(ok(turnUsageOf(this.usage)));
+  }
+
   async stop(): Promise<void> {
     this.stopping = true;
     this.input.end();
@@ -261,7 +273,8 @@ class ClaudeHarness implements ClaudeControllerHarness {
     this.working = false;
     this.aborting = false;
     this.answer = outcome.answer;
-    this.usage = outcome.usage;
+    // A turn that ended without the SDK's own result (it was cut off) has no numbers: unknown, not zero.
+    this.usage = isRecord(result['usage']) ? outcome.usage : null;
     for (const event of outcome.events) {
       this.emit(event);
     }

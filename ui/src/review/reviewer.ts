@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { ConversationEvent, ConversationFrame } from '../api/conversation-contract.js';
-import type { AgentAnswer, AgentNames, ControllerHarness, ExitInfo, HarnessFactory } from '../conversations/harness.js';
+import type { AgentAnswer, AgentNames, ControllerHarness, ExitInfo, HarnessFactory, TurnUsage } from '../conversations/harness.js';
 import { Transcript } from '../conversations/transcript.js';
 import { controllerEnv } from '../conversations/settings.js';
 import { describeError, fail, ok, type Result } from '../result.js';
@@ -76,6 +76,7 @@ export class ReviewRun {
   readonly listeners = new Set<ReviewListener>();
   private harness: ControllerHarness | undefined;
   private stopped = false;
+  private used: TurnUsage | null = null;
   private timer: NodeJS.Timeout | undefined;
   private settle: ((aborted: boolean) => void) | undefined;
   private exit: ((info: ExitInfo) => void) | undefined;
@@ -93,6 +94,11 @@ export class ReviewRun {
     return this.stopped;
   }
 
+  /** What the turn used, as the model reported it; null while unknown (no report, or the run never reached the model). Read it after `run` ended. */
+  get usage(): TurnUsage | null {
+    return this.used;
+  }
+
   /** A method, so a check after an `await` is not taken for one that cannot change. */
   private stopRequested(): boolean {
     return this.stopped;
@@ -106,8 +112,19 @@ export class ReviewRun {
       return fail('REVIEW_RUN_FAILED', `The ${this.who === 'reviewer' ? 'review' : this.who} could not run: ${describeError(error)}`);
     } finally {
       clearTimeout(this.timer);
+      await this.readUsage();
       await this.harness?.stop();
       this.close();
+    }
+  }
+
+  /** Asked before the process is stopped, so a failed or stopped turn still reports what it used until then. Never fails the run. */
+  private async readUsage(): Promise<void> {
+    try {
+      const read = await this.harness?.turnUsage();
+      this.used = read?.ok === true ? read.value : null;
+    } catch {
+      this.used = null;
     }
   }
 

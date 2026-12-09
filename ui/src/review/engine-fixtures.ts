@@ -239,6 +239,7 @@ export function scriptedFactory(script: Script, tally: Starts): HarnessFactory {
         tally.end();
         return Promise.resolve(ok(answer));
       },
+      turnUsage: () => Promise.resolve(ok(null)),
       stop: () => Promise.resolve(),
     };
     return harness;
