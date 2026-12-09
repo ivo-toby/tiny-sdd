@@ -2883,10 +2883,10 @@ a.run-row:hover {
   font-size: 13px;
 }
 
-.settings-form input[type="text"],
-.settings-form input[type="number"],
-.settings-form select,
-.settings-form textarea {
+:is(.settings-form, .settings-body) input[type="text"],
+:is(.settings-form, .settings-body) input[type="number"],
+:is(.settings-form, .settings-body) select,
+:is(.settings-form, .settings-body) textarea {
   width: 100%;
   min-height: 40px;
   padding: 0 12px;
@@ -2897,21 +2897,21 @@ a.run-row:hover {
   font: 13px/1.4 var(--font-mono);
 }
 
-.settings-form textarea {
+:is(.settings-form, .settings-body) textarea {
   padding: 8px 12px;
   resize: vertical;
 }
 
-.settings-form input::placeholder {
+:is(.settings-form, .settings-body) input::placeholder {
   color: var(--muted);
   opacity: 1;
 }
 
-.settings-form [aria-invalid="true"] {
+:is(.settings-form, .settings-body) [aria-invalid="true"] {
   border-color: var(--bad);
 }
 
-.settings-form .field-error {
+:is(.settings-form, .settings-body) .field-error {
   min-height: 0;
 }
 
