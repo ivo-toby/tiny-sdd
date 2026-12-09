@@ -4,6 +4,7 @@ import { shortDate } from '../feature-steps.js';
 import { documentKey, features, flagOf, isBehind, setDraft, setFlag } from '../features-store.js';
 import { el, present } from '../dom.js';
 import { plural } from '../format.js';
+import { reasonLine, refusalLines, type Named } from './document-reasons.js';
 import { askTitle, retryOpen, roundLabel, seriousOpen, smallOpen } from './document-open-points.js';
 import { featurePath, viewPath } from '../routes.js';
 import { featureButton, skipForm, textField } from './feature-ui.js';
@@ -14,9 +15,6 @@ export function refusalOf(allowed: Allowed): string | null {
   return allowed.ok ? null : allowed.message;
 }
 
-export function reasonLine(prefix: string, allowed: Allowed): Node | null {
-  return allowed.ok ? null : el('p', { class: 'feature-refusal doc-off' }, el('strong', {}, `${prefix} is off. `), allowed.message, ' ', el('span', { class: 'mono muted' }, allowed.code));
-}
 
 function endedLine(view: Document): Node | null {
   const reason = view.loop?.reason ?? null;
@@ -126,7 +124,11 @@ function registerControl(view: Document, projectId: string): Node | null {
     return null;
   }
   const register = featureButton({ label: 'Create the parts', busy: `register:${view.feature.id}`, turn: view.state === 'approved', refusal: refusalOf(view.actions.register) }, () => void registerTasks(view.feature.id));
-  return view.registration.complete ? el('a', { class: 'button primary', href: featurePath(projectId, view.feature.id, 'build') }, 'Go to the parts being built') : register;
+  if (view.registration.complete) {
+    return el('a', { class: 'button primary', href: featurePath(projectId, view.feature.id, 'build') }, 'Go to the parts being built');
+  }
+  // Before the approval the button could only be off; it appears when it is the next step.
+  return view.state === 'approved' ? register : null;
 }
 
 const WHEN_APPROVED: Readonly<Record<DocName, readonly string[]>> = {
@@ -295,11 +297,11 @@ function settingsLink(view: Document, projectId: string): Node | null {
   return about && needsDecision(view) ? el('p', { class: 'doc-off-link' }, el('a', { class: 'button', href: viewPath(projectId, 'settings') }, 'Open Settings to choose the models')) : null;
 }
 
+/** Why a button is off, only when the operator has to do something about it, and each reason once. */
 function reasons(view: Document, behind: boolean): Node[] {
-  const decide = needsDecision(view);
-  const approve = behind ? el('p', { class: 'feature-refusal muted' }, 'Approve is off: the document changed; read the new version first.') : reasonLine('Approve', view.actions.approve);
-  const check = unchecked(view) ? reasonLine('Starting', view.actions.start) : reasonLine('Another check', view.actions.round);
-  return present(decide ? approve : null, decide ? check : null, view.doc === 'slices' ? reasonLine('Creating the parts', view.actions.register) : null);
+  const approve = behind ? el('p', { class: 'feature-refusal doc-off' }, el('strong', {}, 'Approve is off. '), 'The document changed; read the new version first.') : null;
+  const check: Named = unchecked(view) ? { prefix: 'Starting', allowed: view.actions.start } : { prefix: 'Another check', allowed: view.actions.round };
+  return present(approve, ...refusalLines([...(behind ? [] : [{ prefix: 'Approve', allowed: view.actions.approve }]), check]));
 }
 
 function controlsOf(view: Document, key: string): { readonly buttons: readonly Node[]; readonly note: HTMLElement } {
@@ -315,9 +317,14 @@ function headOf(view: Document, decide: boolean): Node {
   return el('div', { class: 'card-head' }, el('span', { class: 'badge mono' }, decide ? badge : 'DECIDED'), el('h2', { class: 'turn-title' }, titleOf(view, decide)));
 }
 
+function nothingToDecide(view: Document): boolean {
+  return view.files.length === 0 || (needsDecision(view) && working(view));
+}
+
 /** What the operator decides about the document, on top of it: where it stands, what approving does, and the buttons. */
 export function decisionNodes(view: Document, shown: Document, projectId: string): Node[] {
-  if (view.files.length === 0) {
+  // Without a text there is nothing to decide. While a model works the band above says so; the decision comes back when it is done.
+  if (nothingToDecide(view)) {
     return [];
   }
   const behind = isBehind({ ...features.open, view, shown });
