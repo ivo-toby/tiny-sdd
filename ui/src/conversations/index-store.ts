@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, unlinkSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import type { ConversationStep } from '../api/conversation-contract.js';
 import { writeFileAtomic } from '../projects/registry.js';
@@ -110,5 +110,7 @@ export function removeSessionFile(dataDir: string, projectId: string, sessionFil
       return fail('CONVERSATION_IO', `Cannot delete the session file ${target}: ${describeError(error)}`);
     }
   }
+  // The prompt of a conversation that was started from a feature page lies beside its session.
+  rmSync(`${target}.prompt.md`, { force: true });
   return ok(undefined);
 }

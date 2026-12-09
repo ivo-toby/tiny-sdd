@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import type { ConversationAbortData, ConversationData, ConversationSendData, ConversationStep, ConversationSummary } from '../api/conversation-contract.js';
 import { describeError, fail, ok, type Result } from '../result.js';
 import type { HarnessFactory, HarnessStartOptions } from './harness.js';
+import { writeStepPrompt } from './step-context.js';
 import { CONVERSATION_ID, isSafeName, loadIndex, removeSessionFile, saveIndex, sessionFileFor, type StoredConversation } from './index-store.js';
 import { cap, MAX_MESSAGE_CHARS, MAX_TITLE_CHARS } from './limits.js';
 import { LiveConversation, type Listener } from './live-conversation.js';
@@ -286,7 +287,11 @@ class Manager implements ConversationManager {
     } catch (error) {
       return fail('CONVERSATION_IO', `Cannot create the session folder for ${entry.sessionFile}: ${describeError(error)}`);
     }
-    return ok({ cwd: project.path, sessionFile: entry.sessionFile, settings: settings.value, promptFile: this.options.promptFile, env: controllerEnv(this.env, settings.value.envPassthrough) });
+    const prompt = entry.feature === undefined || entry.step === undefined ? ok(this.options.promptFile) : writeStepPrompt(this.options.promptFile, `${entry.sessionFile}.prompt.md`, entry.feature, entry.step);
+    if (!prompt.ok) {
+      return prompt;
+    }
+    return ok({ cwd: project.path, sessionFile: entry.sessionFile, settings: settings.value, promptFile: prompt.value, env: controllerEnv(this.env, settings.value.envPassthrough) });
   }
 
   /** Stamps the activity time and applies a change to the index entry; a failure is not fatal here. */

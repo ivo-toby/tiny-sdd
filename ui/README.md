@@ -563,7 +563,9 @@ run's events or run the shown command in a terminal.
 **Conversations in this step** (a button on every feature page, with the number of them) and **Conversations without a feature** (on the page
 "Without a feature") list the conversations of that step, and **New conversation** opens a chat with a controlling agent. The conversation is
 stored with the feature and the step it was started from (an optional link in the daemon's own index; a conversation from before has none and
-belongs to "Without a feature"), and its Back link returns to that step. The agent itself is
+belongs to "Without a feature"), and its Back link returns to that step. A conversation started from a step tells the agent which
+feature and step the operator is in, where the feature's files are, and to read them before its first answer; this is added to the
+agent's prompt each time its process starts. The agent itself is
 the same everywhere: [Pi](https://github.com/earendil-works/pi) in RPC mode, one process per
 open conversation, started in the project folder with the `tinysdd` skill and
 nothing else (`--no-extensions --no-mcp --no-prompt-templates --no-skills
