@@ -4608,6 +4608,13 @@ a.button.primary {
   min-width: 0;
 }
 
+/* What the feature's models used so far: its own line, so a phone never cuts it. */
+.feature-use {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 13px;
+}
+
 /* The board: PRODUCT and BUILD next to each other, each lane a column of small cards. */
 
 .board-blocks {
@@ -5348,6 +5355,12 @@ a.fstep:hover {
 
 .round-who {
   margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.round-use,
+.step-use {
+  margin: 0 0 8px;
   font-size: 13px;
 }
 

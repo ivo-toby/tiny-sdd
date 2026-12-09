@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { TinysddClient } from './client.js';
 import type { Failure } from '../result.js';
 import { readLaunches } from './launches.js';
+import { ledgerFeatures } from './ledger-features.js';
 import { createTitleReader, type TitleReader } from './titles.js';
 import type { FeatureAcceptance, FeatureReport, Launch, NextAction, Task, UsageTotals, WorkerInfo } from './types.js';
 import type { ProjectWatcher, WatchEvent } from './watcher.js';
@@ -23,7 +24,7 @@ export interface ProjectSnapshot {
   readonly launches: readonly Launch[];
   /** The workers of the project config by name; the last good read is kept when `config show` fails. */
   readonly workers: Readonly<Record<string, WorkerInfo>>;
-  /** Usage totals per feature that has tasks. */
+  /** Usage totals per feature that has tasks or ledger entries. */
   readonly usage: Readonly<Record<string, UsageTotals>>;
   /** Acceptance state per feature that has tasks, from the same reports as `usage`. */
   readonly features: Readonly<Record<string, FeatureAcceptance>>;
@@ -230,6 +231,10 @@ class ProjectStateImpl implements ProjectState {
       if (task.feature !== null) {
         features.add(task.feature);
       }
+    }
+    // The ledger names the features of the product steps too (#273), which have no task before their parts are made.
+    for (const name of await ledgerFeatures(this.projectPath)) {
+      features.add(name);
     }
     const usage: Record<string, UsageTotals> = {};
     const acceptance: Record<string, FeatureAcceptance> = {};

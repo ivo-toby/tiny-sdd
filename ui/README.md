@@ -358,7 +358,10 @@ by keyboard and fits a phone.
   - **Usage** (`/p/ID/usage`): per feature, what the strong model and the
     workers used; a number TinySDD did not get from every source shows as
     unknown, not as zero. The count in the navigation is the total, with a `+`
-    when some numbers are unknown.
+    when some numbers are unknown. The strong-model row includes the model use
+    of the product steps (interview, writer, reviewer, comment answers) once the
+    daemon recorded it (see "The use of the product steps"), also for a feature
+    that has no part yet.
   - **Settings** (`/p/ID/settings`): the daemon defaults and this project's
     overrides, with a switch between **all projects** and the project. Every
     group has a title and one line on what it is for. The global page has four
@@ -678,8 +681,8 @@ are not loaded (`settingSources: []`, `strictMcpConfig`).
 
 **Differences from Pi.** A message sent while a turn runs (a steer) is held by the daemon's harness and sent as the next turn
 when the running one ends, not injected into it. The conversation shows tool names the Pi way (`bash`, `read`, ...). The usage
-of each turn (tokens, cost) is read from the SDK's result message and kept on the harness (`lastUsage()`); nothing records it
-yet. There is no sign-in check on the Settings page yet: a sign-in problem shows on the first message.
+of each turn (tokens, cost) is read from the SDK's result message (`lastUsage()`, and `turnUsage()` for every harness); the
+product steps record it (see "The use of the product steps"). There is no sign-in check on the Settings page yet: a sign-in problem shows on the first message.
 
 ### What is stored
 
@@ -1233,6 +1236,53 @@ an empty answer, a file that is not a brief of the project, an interview that is
 (`CONTROLLER_NOT_CONFIGURED`, `DOCUMENT_REVIEWER_NOT_CONFIGURED`, `FEATURE_SAME_MODEL`, `TINYSDD_CHANGE_UNSUPPORTED`) are shown above the "What do you want next?" form
 before anything is typed (`settings.problem`) and again by the routes.
 
+### The use of the product steps
+
+Every model turn of a feature's product steps leaves a record of what it used: the interviewer's turns, the writer's turn and the
+reviewer's turn of each check round, and the writer's answer to a comment. (Conversations that belong to no feature, and the review of
+a built task, are not in this.) The same issue asks for the page to show it, so the daemon does two things after a turn ends.
+
+**What is recorded, and when.** Right after the turn ends, whether it ended well, failed or was stopped, the daemon asks the harness what the
+turn used (`ControllerHarness.turnUsage()`): input, output, cache read and cache write tokens, and a cost when the model reported one.
+Pi: the sum of the `usage` of the assistant messages the turn ended, so a model call that Pi retried counts each time it reported tokens,
+and the earlier turns of a resumed session never count again. Claude: the result message of the SDK. A failed or stopped turn reports what it
+used until then. The turn is stored in the feature's own record (`usage` in the stored feature, under the data directory) and then written
+to the project's ledger with `tinysdd usage record --feature <id>`, with `--total` (input, output and both cache counts) and no `--reasoning`
+(neither Pi nor Claude report it apart from the output). An interview has no feature before it ends: its turns stay on the interview and are
+recorded for the feature as soon as it is made. This is the first time the daemon runs `usage record`; it writes one ledger line per turn and
+nothing else.
+
+| Turn | Ledger phase |
+| --- | --- |
+| Interview, and the writer of the brief | `specify` |
+| Writer of the design | `plan` |
+| Writer of the slices | `slice` |
+| A review of any document | `review` |
+| An answer to a comment | the phase of its document (`specify`, `plan` or `slice`) |
+
+The phases `research`, `write-tests` and `rescue` are not used: a web search of the writer is part of its turn, and the feature tests the
+slices writer names are written in the same turn.
+
+**Once, and never at the cost of a turn.** A turn has an id; it is stored once and written once. The daemon marks a ledger write before it
+makes it, because the ledger cannot tell a repeated write from a new one: a restart finds a turn that waits (it is written then) or one whose
+write was cut off (it is marked as possibly missing and is not written again). A ledger write that fails, because the CLI is too old to have
+`usage record` or refuses the record, is noted on the turn and announced; the turn goes on. A turn the daemon was stopped in the middle of
+reports what it used up to the stop; the writer that starts again on the restart is another turn.
+
+**What the pages show.** In "History and technical details" of a document: the total of that step first, then one plain line per check
+round (`Writer: 84,120 tokens in, 6,310 out, about $0.41 · Reviewer: 12,400 in, 900 out`), the interview before the brief and the answers
+to comments. At the top of a feature page, one short line for the whole feature (`Model use so far: 214,300 in, 18,200 out, about $1.24`).
+The Usage page counts the ledger lines like any other of the strong model; its list of features also takes the names the ledger holds, so a
+feature that used models before it has a part is listed. API: `FeatureSummary.usage`, `DocumentView.usage` and `DocumentRoundView.use` in
+`src/api/feature-contract.d.ts`.
+
+**Limits.** A model that reports no usage shows as unknown ("the model reported no use"), never as zero, and nothing is written to the
+ledger for that turn. "In" counts the input tokens the model reports; cache reads are named apart. The cost is the model's own estimate (Pi's
+`cost.total`, the SDK's `total_cost_usd`), not a bill; a model that prices nothing shows no cost, and the core's `usage record` has no cost
+field, so the cost lives only in the daemon's record: the Usage page shows tokens only. A turn whose process the daemon never heard back from
+(it was killed, or the machine stopped) has no number. The interview, writer and reviewer of a build task (the review loop) are not recorded
+by this.
+
 ### Not verified
 
 Everything above ran against the fake Pi (scripted writer, reviewer and comment answers: `FAKE_PI_SCRIPT`) and the real `tinysdd` CLI of
@@ -1407,7 +1457,9 @@ front:
   page](#actions-from-the-page)) run `task approve`, `worker start`, `worker
   stop`, `task verify`, `task apply`, `task review` and `feature accept` of the CLI, each only
   on a request from a logged-in operator and never as a follow-up of another
-  action. Whoever holds the access key can therefore approve, start a worker
+  action. One more command is not a request: after each model turn of a product
+  step the daemon itself runs `usage record` (#273, one ledger line per turn; see
+  [The use of the product steps](#the-use-of-the-product-steps)). Whoever holds the access key can therefore approve, start a worker
   that makes model calls with the daemon's environment, and accept work in every
   registered project. The daemon never writes `.tinysdd/` itself; the CLI does,
   and it can refuse. The one file it writes in a project is a review report,

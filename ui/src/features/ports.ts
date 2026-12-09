@@ -6,7 +6,7 @@ import type { TinysddClient } from '../tinysdd/client.js';
 import type { SupportProbe } from './support.js';
 
 /** The commands the document loop may run, each the CLI's own; the CLI decides. */
-export type FeatureClient = Pick<TinysddClient, 'changeList' | 'changeStatus' | 'changeNew' | 'changeApprove' | 'changeSkip' | 'changeRegister'>;
+export type FeatureClient = Pick<TinysddClient, 'changeList' | 'changeStatus' | 'changeNew' | 'changeApprove' | 'changeSkip' | 'changeRegister' | 'usageRecord'>;
 
 /** The settings the loop reads at use time, so a saved value applies to the next run. */
 export interface FeatureConfig {

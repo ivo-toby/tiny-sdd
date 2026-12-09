@@ -30,6 +30,8 @@ export interface Answer {
   readonly copy?: readonly { readonly from: string; readonly to: string }[];
   readonly write?: readonly { readonly path: string; readonly text: string }[];
   readonly text?: string;
+  /** What the fake's model call reports; the default is 120 in, 30 out, $0.0021. `cost: 0` is a model that prices nothing. */
+  readonly usage?: { readonly input?: number; readonly output?: number; readonly cacheRead?: number; readonly cacheWrite?: number; readonly cost?: number };
   readonly hang?: boolean;
   readonly sleep?: number;
 }

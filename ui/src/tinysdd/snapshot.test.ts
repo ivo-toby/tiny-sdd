@@ -127,6 +127,16 @@ describe('project state', () => {
     assert.deepEqual(stub.calls().slice(before).map((call) => call.slice(3, 5)), [['usage', 'report']]);
   });
 
+  it('lists a feature that only the ledger names, a feature whose product steps used models before it has a task (#273)', async () => {
+    const { state, stub, project } = await setup();
+    assert.equal(state.snapshot().usage['solo'], undefined);
+    const before = stub.calls().length;
+    appendFileSync(join(project, '.tinysdd', 'runs', 'usage.jsonl'), `${JSON.stringify({ type: 'usage', phase: 'specify', model: 'm/x', feature: 'solo', input: 1, output: 1 })}\nnot json\n`);
+    await until(() => state.snapshot().usage['solo'] !== undefined, 'the usage of the ledger-only feature');
+    const asked = stub.calls().slice(before).filter((call) => call[3] === 'usage').map((call) => call.join(' '));
+    assert.ok(asked.some((call) => call.includes('--feature solo')), asked.join('\n'));
+  });
+
   it('reports a feature that got accepted as a change of the usage part', async () => {
     const { state, stub, project, changes } = await setup();
     stub.set({ replay: { 'usage report': 'handmade-usage-report-accepted.json' } });

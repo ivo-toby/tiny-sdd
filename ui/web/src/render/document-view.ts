@@ -1,3 +1,4 @@
+import { stepUseLines } from '../use-text.js';
 import type { DocumentFile, DocumentView as Document, FeatureLoopState } from '../../../src/api/feature-contract.js';
 import { addThread, showLatest, stopDocument, UNSUPPORTED } from '../features-controller.js';
 import { shortDigest } from '../features-model.js';
@@ -119,6 +120,11 @@ function stopButton(view: Document): Node | null {
   return view.actions.stop.ok ? featureButton({ label: 'Stop', busy: 'stop' }, () => void stopDocument()) : null;
 }
 
+/** What the whole step used, at the top of the technical details; nothing before the first model turn. */
+function stepUseNodes(view: Document): Node[] {
+  return stepUseLines(view.usage).map((line) => el('p', { class: 'step-use muted', 'data-slot': 'step-use' }, line));
+}
+
 function technicalNodes(view: Document, shown: Document, key: string): Node[] {
   const file = shown.files[0];
   const path = shown.files.length > 1 ? `changes/${view.feature.id}/` : (file?.path ?? `changes/${view.feature.id}/`);
@@ -129,6 +135,7 @@ function technicalNodes(view: Document, shown: Document, key: string): Node[] {
     'details',
     { class: 'feature-disclosure doc-technical', ...(flagOf(flag) ? { open: '' } : {}), 'data-slot': 'technical' },
     el('summary', {}, 'History and technical details', el('span', { class: 'muted mono' }, ` · ${String(rounds)} check ${rounds === 1 ? 'round' : 'rounds'}, file, version`)),
+    ...stepUseNodes(view),
     ...roundsNode(view),
     el('h3', { class: 'technical-title' }, 'File and version'),
     el(

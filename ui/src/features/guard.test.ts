@@ -36,6 +36,17 @@ describe('the outside-write guard', () => {
     }), []);
   });
 
+  it("does not take the daemon's own usage ledger for the writer's doing, whether the project ignores it or not", async () => {
+    const root = repo();
+    assert.deepEqual(await changes(root, () => {
+      mkdirSync(join(root, '.tinysdd', 'runs'), { recursive: true });
+      writeFileSync(join(root, '.tinysdd', 'runs', 'usage.jsonl'), '{}\n');
+    }), []);
+    assert.deepEqual(await changes(root, () => {
+      writeFileSync(join(root, '.tinysdd', 'runs', 'other.json'), '{}');
+    }), ['.tinysdd/runs/other.json']);
+  });
+
   it('names a modified tracked file, a new file, a deleted file and a file changed twice', async () => {
     const root = repo();
     writeFileSync(join(root, 'b.txt'), 'b');

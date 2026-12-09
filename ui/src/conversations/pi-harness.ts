@@ -2,11 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { describeError, errnoCode, fail, isRecord, ok, type Result } from '../result.js';
 import type { ConversationEvent, ConversationItem } from '../api/conversation-contract.js';
-import { CONTROLLER_NAMES, type AgentAnswer, type AgentNames, type ControllerHarness, type Disposition, type ExitInfo, type HarnessFactory, type HarnessHandlers, type HarnessStartOptions } from './harness.js';
+import { CONTROLLER_NAMES, type AgentAnswer, type AgentNames, type ControllerHarness, type Disposition, type ExitInfo, type HarnessFactory, type HarnessHandlers, type HarnessStartOptions, type TurnUsage } from './harness.js';
 import { LineSplitter } from './jsonl.js';
 import { piArguments } from './pi-args.js';
 import { PiEventNormalizer, textOfContent } from './pi-events.js';
 import { itemsFromMessages } from './pi-history.js';
+import { PiUsageMeter } from './pi-usage.js';
 
 const MAX_LINE_CHARS = 16_777_216;
 const STDERR_KEEP_CHARS = 2000;
@@ -43,6 +44,7 @@ class PiHarness implements ControllerHarness {
   private readonly splitter = new LineSplitter(MAX_LINE_CHARS);
   private readonly events = new PiEventNormalizer(randomBytes(ID_PREFIX_BYTES).toString('hex'));
   private closed: Promise<void> = Promise.resolve();
+  private readonly meter = new PiUsageMeter();
   private readonly agent: AgentNames;
 
   constructor(
@@ -71,6 +73,9 @@ class PiHarness implements ControllerHarness {
   }
 
   async send(text: string, mode: 'prompt' | 'steer'): Promise<Result<Disposition>> {
+    if (mode === 'prompt') {
+      this.meter.reset();
+    }
     const reply = await this.request(mode === 'steer' ? { type: 'prompt', message: text, streamingBehavior: 'steer' } : { type: 'prompt', message: text }, COMMAND_TIMEOUT_MS);
     if (!reply.ok) {
       return reply;
@@ -113,6 +118,10 @@ class PiHarness implements ControllerHarness {
     const stop = last['stopReason'];
     const said = last['errorMessage'];
     return ok({ text: textOfContent(last['content']).slice(0, MAX_ANSWER_CHARS), stopReason: typeof stop === 'string' ? stop : null, errorMessage: typeof said === 'string' && said.trim() !== '' ? said.trim().slice(0, MAX_ERROR_CHARS) : null });
+  }
+
+  turnUsage(): Promise<Result<TurnUsage | null>> {
+    return Promise.resolve(ok(this.meter.usage()));
   }
 
   stop(): Promise<void> {
@@ -216,6 +225,7 @@ class PiHarness implements ControllerHarness {
     } else if (record['type'] === 'extension_ui_request') {
       this.onDialog(record);
     } else {
+      this.meter.see(record);
       for (const event of this.events.push(record)) {
         this.emit(event);
       }

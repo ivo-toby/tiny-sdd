@@ -1,3 +1,4 @@
+import { usageOf } from './usage-views.js';
 import type { Allowed, DocName, FeatureLoopData, FeatureStopData } from '../api/feature-contract.js';
 import type { LoopProject } from '../review/ports.js';
 import { atOrAbove, type Finding } from '../review/findings.js';
@@ -100,7 +101,7 @@ function putLoop(core: Core, prepared: Prepared, target: Target, loop: StoredDoc
 }
 
 function loopData(core: Core, prepared: Prepared, loop: StoredDocLoop): Result<FeatureLoopData> {
-  return ok({ loop: loopView(loop, liveOf(core, prepared, loop)) });
+  return ok({ loop: loopView(loop, liveOf(core, prepared, loop), usageOf(core.get(prepared.key))) });
 }
 
 /** The first run of the writer and the reviewer on a document, or a fresh run after a failed or stopped one. */

@@ -2,6 +2,7 @@ import type { Allowed, DocName, FeatureFinding, FeatureSettingsView, FeatureSumm
 import type { ChangeDocument, ChangeListEntry, ChangeStatus } from '../tinysdd/change-types.js';
 import { DOC_NAMES } from '../tinysdd/change-types.js';
 import { findingCounts, findingView, isActive, judgedFindings, judgedRound, lastRound, perDoc, reasonView, usedRounds } from './model.js';
+import { featureUse, usageOf } from './usage-views.js';
 import type { StoredDocLoop, StoredFeature, StoredProposal, StoredThread } from './store.js';
 
 const NOT_POSSIBLE = 'FEATURE_NOT_POSSIBLE';
@@ -113,6 +114,7 @@ export function summarize(input: SummaryInput): FeatureSummary {
     findings: loop === undefined ? null : findingCounts(loop),
     openQuestions: openQuestions(feature, input.decisions),
     createdAt: input.createdAt,
+    usage: featureUse(usageOf(feature)),
   };
 }
 
