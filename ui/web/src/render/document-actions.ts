@@ -1,6 +1,5 @@
 import type { Allowed, DocName, DocumentView as Document, FeatureLoopState } from '../../../src/api/feature-contract.js';
 import { anotherRound, approveDocument, redraw, registerTasks, startDocument, stopDocument } from '../features-controller.js';
-import { shortDigest } from '../features-model.js';
 import { shortDate } from '../feature-steps.js';
 import { documentKey, features, flagOf, isBehind, setDraft, setFlag } from '../features-store.js';
 import { el, present } from '../dom.js';
@@ -316,7 +315,3 @@ export function decisionNodes(view: Document, shown: Document, projectId: string
   ];
 }
 
-/** What the technical details of a document hold apart from the rounds: where its text lives and what an approval binds. */
-export function bindNotes(shown: Document): Node[] {
-  return [el('p', { class: 'muted mono doc-bind' }, `approval binds sha ${shortDigest(shown.digest)}; any later change asks for approval again`)];
-}

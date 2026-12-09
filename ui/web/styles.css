@@ -5279,3 +5279,159 @@ a.fstep:hover {
     animation: none;
   }
 }
+
+.noticebar {
+  background: var(--turn-bg);
+  color: var(--turn);
+  border-bottom: 1px solid var(--turn-line);
+  font-size: 13px;
+}
+
+.noticebar-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+/* History and technical details of a document: the check rounds, then the file and its version. */
+
+.doc-technical[open] {
+  padding: 12px 16px 16px;
+}
+
+.technical-title {
+  margin: 18px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.round-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.round > summary {
+  gap: 8px 10px;
+}
+
+.round > summary::before {
+  content: "▸";
+  color: var(--muted);
+}
+
+.round[open] > summary::before {
+  content: "▾";
+}
+
+.round > summary::-webkit-details-marker {
+  display: none;
+}
+
+.round > summary {
+  list-style: none;
+}
+
+.round-when {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.round[open] {
+  border-color: var(--line-strong);
+}
+
+.round > :not(summary) {
+  max-width: 78ch;
+}
+
+.round-who {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.round-verdict {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--line-strong);
+  background: var(--bg);
+  border-radius: 0 6px 6px 0;
+}
+
+.round-verdict .review-summary {
+  margin: 2px 0 0;
+}
+
+.round-group {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.round .finding {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.finding-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 2px 10px;
+  margin-top: 6px;
+}
+
+.finding-row .finding-text {
+  margin: 0;
+}
+
+.finding-label {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding-top: 3px;
+}
+
+.round-report {
+  margin: 12px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.technical-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.technical-facts dt {
+  color: var(--muted);
+}
+
+.technical-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.technical-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+@media (max-width: 599px) {
+  .finding-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .round-when {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}

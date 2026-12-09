@@ -35,12 +35,24 @@ function notFound(): HTMLElement {
   return el('section', { class: 'page-section' }, el('h1', {}, 'Not found'), el('p', { class: 'muted' }, 'This address is not a page of tiny-sdd-ui. ', el('a', { href: '/' }, 'Go to the project list'), '.'));
 }
 
+function restartedNode(): Node {
+  const reload = el('button', { type: 'button', class: 'button small' }, 'Reload the page');
+  reload.addEventListener('click', () => {
+    window.location.reload();
+  });
+  return el('div', { class: 'noticebar', role: 'status' }, el('div', { class: 'errorbar-inner noticebar-inner' }, 'The daemon was started again since you opened this page, so this page may be an older version. ', reload));
+}
+
 function bannerNodes(state: State): Node[] {
+  const restarted = state.daemonRestarted ? [restartedNode()] : [];
   const error = state.snapshot?.lastError ?? null;
   if (error === null) {
-    return [];
+    return restarted;
   }
-  return [el('div', { class: 'errorbar' }, el('div', { class: 'errorbar-inner' }, `The ${error.part} of this project could not be refreshed at ${formatClock(error.at)}: ${error.failure.message} `, mono(error.failure.code)))];
+  return [
+    ...restarted,
+    el('div', { class: 'errorbar' }, el('div', { class: 'errorbar-inner' }, `The ${error.part} of this project could not be refreshed at ${formatClock(error.at)}: ${error.failure.message} `, mono(error.failure.code))),
+  ];
 }
 
 function viewNameOf(state: State): ViewName {

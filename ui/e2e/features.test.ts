@@ -118,7 +118,7 @@ describe('the product stage in a browser', () => {
     const rig = await newRig();
     const copy = [{ from: join(rig.fixture, 'changes', ID, 'proposal.md'), to: BRIEF_FILE }];
     rig.setScript([
-      { when: ['Write the brief of change'], answers: [{ sleep: 4000, copy, text: 'Wrote it.' }] },
+      { when: ['Write the brief of change'], answers: [{ sleep: 8000, copy, text: 'Wrote it.' }] },
       { when: ['Review the brief of change'], answers: [{ text: clean() }] },
     ]);
     rig.createChange(ID, 'Broker recut');
@@ -165,7 +165,6 @@ describe('the product stage in a browser', () => {
     const mark = view.locator('.doc-mark', { hasText: 'You: Plain words, please.' });
     await mark.getByText('The writer proposes a change: your turn.').waitFor();
     await mark.getByRole('button', { name: 'Show the proposal' }).click();
-    await view.locator('article.thread.thread-flash').waitFor();
     await thread.locator('.diff-del', { hasText: PHRASE }).waitFor();
     await thread.locator('.diff-add', { hasText: 'serial lifecycle' }).waitFor();
     assert.equal(readFileSync(join(rig.project, BRIEF_FILE), 'utf8').includes('serial lifecycle'), false);
@@ -188,6 +187,15 @@ describe('the product stage in a browser', () => {
     await view.locator('details.doc-technical details', { hasText: 'Round 2' }).waitFor({ timeout: 60_000 });
     await below.waitFor({ state: 'detached', timeout: 60_000 });
     await view.locator('button:not([disabled])', { hasText: /^Approve/u }).waitFor({ timeout: 60_000 });
+    // The rounds read as sentences, newest first, with the remarks of the first round under their own heading.
+    const technical = view.locator('details.doc-technical');
+    const rounds = technical.locator('details.round');
+    assert.match((await rounds.first().locator('summary').textContent()) ?? '', /Round 2.*nothing found/u);
+    assert.equal(await rounds.nth(1).evaluate((node) => node.hasAttribute('open')), false);
+    await rounds.nth(1).locator('summary').click();
+    await rounds.nth(1).getByText('Remarks, not sent back (1)').waitFor();
+    await technical.getByText('File and version').waitFor();
+    await technical.screenshot({ path: join(SHOTS, 'document-technical-desktop.png') });
     assertQuiet(problems);
   });
 

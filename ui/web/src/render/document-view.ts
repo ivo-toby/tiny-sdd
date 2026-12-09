@@ -6,7 +6,7 @@ import { documentKey, features, flagOf, isBehind, setFlag } from '../features-st
 import { el, present } from '../dom.js';
 import { Region } from '../region.js';
 import type { State } from '../store.js';
-import { bindNotes, decisionNodes, startPanel } from './document-actions.js';
+import { decisionNodes, startPanel } from './document-actions.js';
 import { createDocumentBody, type DocumentBody, type ThreadMark } from './document-body.js';
 import { fileBar, openFile } from './document-file-bar.js';
 import { stillOpenNodes } from './document-open.js';
@@ -109,8 +109,8 @@ function watchSelection(isActive: () => boolean, body: { readSelection(): void }
 }
 
 /** What sits behind "technical details": the file, the version and digest, the models and the review rounds with their classes. */
-function metaLine(text: string): Node {
-  return el('p', { class: 'doc-meta mono muted' }, text);
+function factRow(name: string, value: string): Node[] {
+  return [el('dt', {}, name), el('dd', { class: 'mono' }, value)];
 }
 
 function technicalNodes(view: Document, shown: Document, key: string): Node[] {
@@ -122,12 +122,19 @@ function technicalNodes(view: Document, shown: Document, key: string): Node[] {
   const details = el(
     'details',
     { class: 'feature-disclosure doc-technical', ...(flagOf(flag) ? { open: '' } : {}), 'data-slot': 'technical' },
-    el('summary', {}, 'History and technical details', el('span', { class: 'muted mono' }, ` · ${String(rounds)} check ${rounds === 1 ? 'round' : 'rounds'}, models, file, version`)),
-    metaLine(`${path} · v${String(shown.version)} · sha ${shortDigest(shown.digest)}`),
-    metaLine(`written by ${writer === null ? 'no writer set' : `${writer.provider}/${writer.model}`} · checked by ${reviewer === null ? 'no reviewer set' : `${reviewer.provider}/${reviewer.model}`}`),
-    shown.approval === null ? null : metaLine(`approved by ${shown.approval.by}, sha ${shortDigest(shown.approval.digest)}`),
-    ...bindNotes(shown),
+    el('summary', {}, 'History and technical details', el('span', { class: 'muted mono' }, ` · ${String(rounds)} check ${rounds === 1 ? 'round' : 'rounds'}, file, version`)),
     ...roundsNode(view),
+    el('h3', { class: 'technical-title' }, 'File and version'),
+    el(
+      'dl',
+      { class: 'technical-facts' },
+      ...factRow('File', path),
+      ...factRow('Version', `${String(shown.version)} (${shortDigest(shown.digest)})`),
+      ...factRow('Written by', writer === null ? 'no writer set' : `${writer.provider}/${writer.model}`),
+      ...factRow('Checked by', reviewer === null ? 'no reviewer set' : `${reviewer.provider}/${reviewer.model}`),
+      ...(shown.approval === null ? [] : factRow('Approved by', `${shown.approval.by}, version ${shortDigest(shown.approval.digest)}`)),
+    ),
+    el('p', { class: 'muted technical-note' }, 'An approval holds for one version: any later change asks for your approval again.'),
   );
   details.addEventListener('toggle', () => {
     setFlag(flag, details.open);

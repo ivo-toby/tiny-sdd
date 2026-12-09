@@ -2,8 +2,8 @@ import type { DocumentRoundView, DocumentView, FeatureFinding, ProposalView, Thr
 import { roundStreamUrl } from '../features-api.js';
 import { decideFinding, redraw, rejectProposal, replyThread, resolveThread, takeProposal } from '../features-controller.js';
 import { documentKey, features, flagOf, setDraft, setFlag } from '../features-store.js';
-import { commandBlock, el, mono, muted, present, type Child } from '../dom.js';
-import { formatTimestamp } from '../format.js';
+import { el, mono, present, type Child } from '../dom.js';
+import { formatTimestamp, plural } from '../format.js';
 import { featureButton, textField } from './feature-ui.js';
 import { createLiveRegistry } from './review-live.js';
 import { classPill } from './review-rounds.js';
@@ -23,9 +23,12 @@ function short(text: string): string {
 /** A disclosure whose open state is kept in the store, so a redraw does not close it. */
 function disclosure(key: string, fallback: boolean, summary: Child[], ...body: Child[]): HTMLDetailsElement {
   const open = flagOf(key, fallback);
-  const details = el('details', { class: 'feature-disclosure', ...(open ? { open: '' } : {}) }, el('summary', {}, ...summary), ...body);
-  details.addEventListener('toggle', () => {
-    setFlag(key, details.open);
+  const head = el('summary', {}, ...summary);
+  const details = el('details', { class: 'feature-disclosure', ...(open ? { open: '' } : {}) }, head, ...body);
+  // Only the operator's own click is remembered. A `toggle` also fires when an open element is put on the page, and remembering
+  // that kept every round open that had once been the newest.
+  head.addEventListener('click', () => {
+    setFlag(key, !details.open);
   });
   return details;
 }
@@ -149,10 +152,6 @@ function findingFact(name: string, text: string): HTMLParagraphElement {
   return el('p', { class: 'finding-text' }, el('span', { class: 'muted' }, `${name}: `), text);
 }
 
-function findingBody(finding: FeatureFinding): Node[] {
-  return [findingFact('Wrong', finding.wrong), findingFact('Expected', finding.expected), findingFact('Why', finding.why)];
-}
-
 function decisionNodes(finding: FeatureFinding): Node {
   if (finding.decision !== null) {
     return el('p', { class: 'muted' }, finding.decision === 'sent' ? 'It will be fixed in the next round.' : 'Left as it is.');
@@ -173,23 +172,18 @@ export function belowNode(view: DocumentView): Node[] {
 
 const rounds = createLiveRegistry();
 
-function turnPill(state: string): HTMLElement {
-  const running = state === 'running' || state === 'reviewing';
-  const tones: Readonly<Record<string, string>> = { failed: 'blocked', done: 'ok' };
-  return pillEl(running ? 'running' : (tones[state] ?? 'muted'), state);
-}
-
-function countsOf(round: DocumentRoundView): Node | null {
-  const counts = round.review.counts;
-  if (counts === null) {
-    return null;
-  }
-  const shown = (['P0', 'P1', 'P2', 'P3', 'P4'] as const).filter((name) => counts[name] > 0);
-  return el('span', { class: 'review-counts' }, ...(shown.length === 0 ? [muted('no findings')] : shown.map((name) => classPill(name, counts[name]))));
-}
+const CLASSES = ['P0', 'P1', 'P2', 'P3', 'P4'] as const;
 
 function findingLine(finding: FeatureFinding): HTMLLIElement {
-  return el('li', { class: 'finding' }, el('div', { class: 'finding-head' }, classPill(finding.class), el('strong', { class: 'finding-title' }, finding.title), finding.source === 'validator' ? el('span', { class: 'muted' }, '(validator)') : null), ...findingBody(finding));
+  const row = (name: string, text: string): HTMLElement => el('div', { class: 'finding-row' }, el('span', { class: 'finding-label' }, name), el('p', { class: 'finding-text' }, text));
+  return el(
+    'li',
+    { class: 'finding' },
+    el('div', { class: 'finding-head' }, classPill(finding.class), el('strong', { class: 'finding-title' }, finding.title), finding.source === 'validator' ? el('span', { class: 'muted' }, '(validator)') : null),
+    row('Wrong', finding.wrong),
+    row('Expected', finding.expected),
+    row('Why', finding.why),
+  );
 }
 
 /** Who of a round can be watched now: the key of its stream, or null. */
@@ -215,39 +209,69 @@ function validationLine(round: DocumentRoundView): Node | null {
   return validation === null || validation.ok ? null : el('p', { class: FILE_ERROR }, `The validator refused the document: ${validation.message ?? ''} `, mono(validation.code ?? '', 'muted'));
 }
 
+/** How a round ended, in a few words, with the tone of its pill. */
+export function roundOutcome(round: Pick<DocumentRoundView, 'writer' | 'review' | 'findings' | 'blocking'>): { readonly tone: string; readonly text: string } {
+  const ended: Readonly<Record<string, { readonly tone: string; readonly text: string } | undefined>> = {
+    'running/': { tone: 'running', text: 'the writer is writing' },
+    'failed/': { tone: 'blocked', text: 'the writing did not finish' },
+    '/running': { tone: 'running', text: 'the reviewer is checking' },
+    '/reviewing': { tone: 'running', text: 'the reviewer is checking' },
+    '/failed': { tone: 'blocked', text: 'the check did not run' },
+    '/skipped': { tone: 'blocked', text: 'refused before the check' },
+    '/stopped': { tone: 'muted', text: 'stopped' },
+  };
+  const special = ended[`${round.writer.state}/`] ?? ended[`/${round.review.state}`];
+  if (special !== undefined) {
+    return special;
+  }
+  if (round.review.state !== 'done') {
+    return { tone: 'muted', text: 'not checked yet' };
+  }
+  const remarks = round.findings.length - round.blocking;
+  if (round.blocking > 0) {
+    return { tone: 'turn', text: `${String(round.blocking)} to fix${remarks > 0 ? `, ${plural(remarks, 'remark')}` : ''}` };
+  }
+  return { tone: 'ok', text: remarks > 0 ? `nothing to fix, ${plural(remarks, 'remark')}` : 'nothing found' };
+}
+
 function writerLines(round: DocumentRoundView): Node[] {
   const { writer } = round;
   const outside = writer.failure?.paths ?? null;
-  return present(
-    el('p', { class: 'round-turn mono' }, `writer ${writer.model} `, turnPill(writer.state), writer.changed.length === 0 ? null : ` changed ${writer.changed.join(', ')}`),
-    failureLine(writer.failure),
-    outside === null ? null : el('p', { class: FILE_ERROR }, `Outside the change: ${outside.join(', ')}`),
-  );
+  return present(failureLine(writer.failure), outside === null ? null : el('p', { class: FILE_ERROR }, `Outside the change: ${outside.join(', ')}`));
+}
+
+function findingGroup(title: string, findings: readonly FeatureFinding[]): Node[] {
+  return findings.length === 0 ? [] : [el('h4', { class: 'round-group' }, `${title} (${String(findings.length)})`), el('ul', { class: 'finding-list' }, ...findings.map(findingLine))];
 }
 
 function roundBody(view: DocumentView, round: DocumentRoundView): Node[] {
-  const { review } = round;
-  const report = review.reportPath === null ? null : el('div', { class: 'round-report' }, el('p', { class: 'muted help' }, 'The report is a file of the project:'), commandBlock(review.reportPath, 'the path of this round’s review report'));
+  const { review, writer } = round;
+  const threshold = CLASSES.indexOf(view.loop?.threshold ?? 'P2');
+  const blocks = (finding: FeatureFinding): boolean => finding.source === 'validator' || CLASSES.indexOf(finding.class) <= threshold;
+  const changed = writer.changed.length === 0 ? '' : ` It changed ${writer.changed.join(', ')}.`;
   return present(
+    el('p', { class: 'round-who muted' }, `Written by ${writer.model}, checked by ${review.reviewer}.${changed}`),
     ...writerLines(round),
     validationLine(round),
-    el('p', { class: 'round-turn mono' }, `reviewer ${review.reviewer} `, turnPill(review.state)),
-    review.summary === null ? null : el('p', { class: 'review-summary' }, review.summary),
     failureLine(review.failure),
-    round.findings.length === 0 ? null : el('ul', { class: 'finding-list' }, ...round.findings.map(findingLine)),
+    review.summary === null ? null : el('blockquote', { class: 'round-verdict' }, el('span', { class: 'finding-label' }, 'The reviewer says'), el('p', { class: 'review-summary' }, review.summary)),
+    ...findingGroup('To fix', round.findings.filter(blocks)),
+    ...findingGroup('Remarks, not sent back', round.findings.filter((finding) => !blocks(finding))),
     liveNodeOf(view, round),
-    report,
+    review.reportPath === null ? null : el('p', { class: 'round-report muted' }, 'Full report: ', mono(review.reportPath)),
   );
 }
 
 function roundEl(view: DocumentView, round: DocumentRoundView, newest: boolean): HTMLDetailsElement {
   const key = documentKey(features.open.projectId ?? '', view.feature.id, view.doc);
   const live = liveKeyOf(round) !== null;
-  const state = round.writer.state === 'running' ? 'running' : round.review.state;
-  return disclosure(`round:${key}:${String(round.n)}`, newest || live, [el('strong', {}, `Round ${String(round.n)}`), ' ', turnPill(state), ' ', countsOf(round), ' ', muted(formatTimestamp(round.startedAt))], ...roundBody(view, round));
+  const outcome = roundOutcome(round);
+  const details = disclosure(`round:${key}:${String(round.n)}`, newest || live, [el('strong', {}, `Round ${String(round.n)}`), pillEl(outcome.tone, outcome.text), el('span', { class: 'round-when muted' }, formatTimestamp(round.startedAt))], ...roundBody(view, round));
+  details.classList.add('round');
+  return details;
 }
 
-/** The review rounds, newest open; a round that runs shows its writer or reviewer live. */
+/** The check rounds, newest first and open; a round that runs shows its writer or reviewer live. */
 export function roundsNode(view: DocumentView): Node[] {
   const list = view.loop === null ? [] : view.loop.rounds;
   const key = documentKey(features.open.projectId ?? '', view.feature.id, view.doc);
@@ -255,7 +279,7 @@ export function roundsNode(view: DocumentView): Node[] {
     const who = liveKeyOf(round);
     return who === null ? [] : [`${key}/${String(round.n)}/${who}`];
   }));
-  const nodes = list.map((round, index) => roundEl(view, round, index === list.length - 1));
+  const nodes = list.map((round, index) => roundEl(view, round, index === list.length - 1)).reverse();
   rounds.keep(wanted);
-  return nodes.length === 0 ? [] : [el('h2', { class: 'section-label mono' }, 'REVIEW ROUNDS'), ...nodes];
+  return nodes.length === 0 ? [] : [el('h3', { class: 'technical-title' }, 'Check rounds, newest first'), el('div', { class: 'round-list' }, ...nodes)];
 }

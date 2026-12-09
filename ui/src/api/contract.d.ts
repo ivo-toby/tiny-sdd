@@ -215,6 +215,8 @@ export type Envelope<T> =
 
 export interface SessionData {
   readonly authenticated: boolean;
+  /** When this daemon process started. A page that sees another value than it first saw was loaded from an earlier daemon. */
+  readonly startedAt?: string;
 }
 
 export interface ProjectSummary {

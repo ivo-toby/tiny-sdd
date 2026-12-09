@@ -40,7 +40,10 @@ describe('access to the API', () => {
     assert.match(setCookie, /^tsui_session=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/$/);
     const cookie = setCookie.split(';')[0] ?? '';
     assert.equal((await send(h, { path: '/api/projects', headers: { cookie } })).status, 200);
-    assert.deepEqual(json(await send(h, { path: '/api/session', headers: { cookie } })), { ok: true, data: { authenticated: true } });
+    const session = JSON.stringify(json(await send(h, { path: '/api/session', headers: { cookie } })));
+    assert.match(session, /"authenticated":true/u);
+    // The page compares this with what it first saw, to notice a daemon that was started again.
+    assert.match(session, /"startedAt":"\d{4}-\d{2}-\d{2}T/u);
   });
 
   it('answers a wrong key with 401 and no cookie; the session endpoint reports anonymous callers', async () => {
@@ -48,7 +51,7 @@ describe('access to the API', () => {
     assert.equal(reply.status, 401);
     assert.equal(errorCode(reply), 'INVALID_KEY');
     assert.equal(reply.headers['set-cookie'], undefined);
-    assert.deepEqual(json(await send(h, { path: '/api/session' })), { ok: true, data: { authenticated: false } });
+    assert.match(JSON.stringify(json(await send(h, { path: '/api/session' }))), /"authenticated":false/u);
   });
 
   it('logout ends the session and clears the cookie', async () => {

@@ -130,6 +130,21 @@ async function loadReview(projectId: string, taskId: string): Promise<void> {
 
 export const refreshProject = coalesced(loadProject);
 
+/** Each time the stream comes up: a daemon that started after this page was loaded may serve newer pages. */
+async function noteDaemonStart(): Promise<void> {
+  const reply = await api.getSession();
+  const startedAt = reply.ok ? reply.data.startedAt : undefined;
+  if (startedAt === undefined) {
+    return;
+  }
+  if (state.daemonStart === null) {
+    state.daemonStart = startedAt;
+  } else if (state.daemonStart !== startedAt && !state.daemonRestarted) {
+    state.daemonRestarted = true;
+    notify();
+  }
+}
+
 function followProject(projectId: string): void {
   if (streamProject === projectId) {
     return;
@@ -145,6 +160,9 @@ function followProject(projectId: string): void {
     onState(next) {
       state.connection = next;
       notify();
+      if (next === 'live') {
+        void noteDaemonStart();
+      }
     },
     onClosed() {
       void api.getSession().then((reply) => {

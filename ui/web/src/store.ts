@@ -63,6 +63,10 @@ export interface State {
   reviewFor: string | null;
   reviewError: Failure | null;
   connection: Connection;
+  /** When the daemon this page was loaded from started, once known. */
+  daemonStart: string | null;
+  /** True when the daemon was started again since: its pages may be newer than this one. */
+  daemonRestarted: boolean;
   run: RunState;
 }
 
@@ -81,6 +85,8 @@ export const state: State = {
   reviewFor: null,
   reviewError: null,
   connection: 'idle',
+  daemonStart: null,
+  daemonRestarted: false,
   run: emptyRun(null),
 };
 

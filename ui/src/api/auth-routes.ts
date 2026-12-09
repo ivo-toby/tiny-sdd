@@ -27,6 +27,8 @@ export function logoutHandler(auth: AuthService): Handler {
   };
 }
 
+const STARTED_AT = new Date().toISOString();
+
 export function sessionHandler(auth: AuthService): Handler {
   return ({ request, response }) => {
     const outcome = auth.authenticate(request);
@@ -34,6 +36,6 @@ export function sessionHandler(auth: AuthService): Handler {
       sendError(response, 'RATE_LIMITED', 'Too many failed attempts. Try again later.', retryAfterHeader(outcome.retryAfterSeconds));
       return;
     }
-    sendData(response, { authenticated: outcome.kind === 'authenticated' });
+    sendData(response, { authenticated: outcome.kind === 'authenticated', startedAt: STARTED_AT });
   };
 }
