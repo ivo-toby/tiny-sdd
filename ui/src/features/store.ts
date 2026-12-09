@@ -45,6 +45,8 @@ export interface StoredWriterTurn {
   /** What git saw changed outside the change's folder before the first attempt of this turn, as path to hash; a later attempt compares against it. */
   readonly guard: Readonly<Record<string, string>> | null;
   readonly failure: Reason | null;
+  /** Feature test files outside the change's folder that this turn wrote and the guard accepted (slices only). */
+  readonly tests?: readonly string[];
 }
 
 export interface StoredValidation {

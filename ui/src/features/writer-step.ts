@@ -2,6 +2,7 @@ import { ReviewRun, type ReviewRunOptions } from '../review/reviewer.js';
 import { fail, ok, type Result } from '../result.js';
 import type { ChangeDocument, ChangeStatus } from '../tinysdd/change-types.js';
 import type { FeatureDeps } from './ports.js';
+import { sortTestWrites, type TestWrites, writtenTests } from './feature-tests.js';
 import { fingerprintOutside, outsideChanges, type Fingerprint } from './guard.js';
 import { allowedFolders, changedFiles, contextFiles, ensureStubs, fingerprintRecord, outsideFailure, reasonOf, recordFingerprint, statusOf, validationOf, WRITER_TOOLS, writerFindings } from './loop-support.js';
 import { lastRound, withReview, withRound, withWriter } from './model.js';
@@ -138,17 +139,29 @@ async function outsideOf(ctx: Ctx, baseline: Fingerprint): Promise<Result<string
   return after.ok ? ok(outsideChanges(baseline, after.value)) : after;
 }
 
+/** Only the plan of parts has files outside its folder: the feature tests it names. Every other document may write nothing there. */
+async function testWrites(ctx: Ctx, outside: readonly string[], baseline: Fingerprint): Promise<TestWrites> {
+  if (ctx.doc !== 'slices' || outside.length === 0) {
+    return { accepted: [], refused: outside };
+  }
+  return sortTestWrites({ projectPath: ctx.project.ref.path, featureId: ctx.featureId, outside, baseline, earlier: writtenTests(loopOf(ctx)) });
+}
+
 async function settleWriter(ctx: Ctx, settled: Settled): Promise<boolean> {
   const outside = await outsideOf(ctx, settled.baseline);
   if (!outside.ok) {
     endLoop(ctx, 'failed', reasonOf(outside.error));
     return false;
   }
-  if (outside.value.length > 0) {
+  const writes = await testWrites(ctx, outside.value, settled.baseline);
+  if (writes.refused.length > 0) {
     if (!settled.stopped) {
-      endLoop(ctx, 'failed', outsideFailure(ctx.featureId, outside.value));
+      endLoop(ctx, 'failed', outsideFailure(ctx.featureId, writes.refused));
     }
     return false;
+  }
+  if (writes.accepted.length > 0) {
+    ctx.host.transition(ctx.key, ctx.doc, ['writing'], (current) => withWriter(current, { tests: writes.accepted }));
   }
   if (settled.stopped || loopOf(ctx)?.state !== 'writing') {
     return false;

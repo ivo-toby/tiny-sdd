@@ -11,7 +11,7 @@ export function documentFiles(featureId: string, doc: DocName): readonly string[
     case 'design':
       return [`${base}/design.md`, `${base}/feature-checks.json`];
     case 'slices':
-      return [`${base}/change.json`, `${base}/slices/<slice id>/ (brief.md, context.json, checks.json, slice.json for each slice)`];
+      return [`${base}/change.json`, `${base}/slices/<slice id>/ (brief.md, context.json, checks.json, slice.json for each slice)`, 'every feature test file you name in "featureTests" of change.json, at its path in the project (new files only; the validator refuses a plan whose feature tests do not exist)'];
   }
 }
 
@@ -73,7 +73,7 @@ export function buildWriterMessage(input: WriterMessageInput): string {
   return [
     `${verb} the ${input.doc} of change "${input.featureId}"${input.title === null ? '' : ` (${input.title})`}.`,
     `Round ${String(input.round)} of at most ${String(input.maxRounds)} for this run. Every finding of the check comes back to you to fix; only those of class P0 to ${input.threshold} make another round necessary.`,
-    `Write only inside changes/${input.featureId}/. The files of this document:`,
+    input.doc === 'slices' ? `Write only inside changes/${input.featureId}/, and the feature test files named below. The files of this document:` : `Write only inside changes/${input.featureId}/. The files of this document:`,
     ...files.map((file) => `- ${file}`),
     '',
     ...contextLines(input),

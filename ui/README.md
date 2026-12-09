@@ -940,6 +940,10 @@ whatever the thinking level, and the refusal is shown in `settings.problem` of t
    difference stops the stage with `FEATURE_OUTSIDE_WRITE` and the list of paths (`reason.paths`); nothing is reverted, the reviewer does not run,
    nothing is approved, and the operator decides. A project that is not a git repository cannot be checked, so no writer is started
    (`FEATURE_GUARD_UNAVAILABLE`). Limits: files ignored by `.gitignore` are not seen, and a change you make yourself during a turn is listed too.
+   One exception, for the plan of parts only: the feature tests. The validator refuses a plan whose `featureTests` do not exist, so the writer of
+   the slices writes them, in the project's test folder. A path outside `changes/<id>/` is accepted only when `change.json` names it under
+   `featureTests`, git does not track it, and it is new in this turn or was written by an earlier turn of this document. A committed file, or an
+   uncommitted file of yours, still stops the stage even when the plan names it.
 3. **Operator feedback is a proposal.** You select text in a file of the document and comment (`file`, `quote`, `text`). A writer process with the read-only
    tools `read,grep,find,ls` answers with an explanation and optionally one replacement (`file`, `old`, `new`) in a final `tinysddProposal` json block;
    it edits nothing. The daemon checks that `old` occurs **exactly once** in a file of that document (`FEATURE_QUOTE_NOT_FOUND`,
