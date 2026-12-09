@@ -177,7 +177,10 @@ export function runStreamHandler(hub: ProjectHub, streams: RunStreams, heartbeat
       return;
     }
     const heartbeat = setInterval(() => {
-      response.write(': heartbeat\n\n');
+      // The response may have ended while the connection is still open; a write then would take the daemon down.
+      if (!response.writableEnded) {
+        response.write(': heartbeat\n\n');
+      }
     }, heartbeatMs);
     response.once('close', () => {
       clearInterval(heartbeat);

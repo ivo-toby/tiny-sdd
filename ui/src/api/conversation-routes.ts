@@ -118,7 +118,10 @@ function streamHandler(hub: ProjectHub, manager: ConversationManager, heartbeatM
     const { replay } = following.value;
     response.write(replay.kind === 'resync' ? frameText({ kind: 'resync' }) : replay.frames.map((frame) => frameText({ kind: 'frame', frame })).join(''));
     heartbeat = setInterval(() => {
-      response.write(': heartbeat\n\n');
+      // The response may have ended while the connection is still open; a write then would take the daemon down.
+      if (!response.writableEnded) {
+        response.write(': heartbeat\n\n');
+      }
     }, heartbeatMs);
     response.once('close', () => {
       clearInterval(heartbeat);

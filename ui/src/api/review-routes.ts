@@ -75,6 +75,9 @@ export function follow(response: ServerResponse, live: Followable, after: number
   const replay = live.run.transcript.replay(after);
   response.write(replay.kind === 'resync' ? 'event: resync\ndata: {}\n\n' : replay.frames.map((frame) => frameText({ kind: 'frame', frame })).join(''));
   const listener = (message: ReviewStream): void => {
+    if (response.writableEnded) {
+      return;
+    }
     response.write(frameText(message));
     if (message.kind === 'closed') {
       response.end();
@@ -82,7 +85,10 @@ export function follow(response: ServerResponse, live: Followable, after: number
   };
   live.run.listeners.add(listener);
   const heartbeat = setInterval(() => {
-    response.write(': heartbeat\n\n');
+    // The response may have ended while the connection is still open; a write then would take the daemon down.
+    if (!response.writableEnded) {
+      response.write(': heartbeat\n\n');
+    }
   }, heartbeatMs);
   response.once('close', () => {
     clearInterval(heartbeat);
