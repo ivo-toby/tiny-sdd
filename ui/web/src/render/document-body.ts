@@ -11,8 +11,53 @@ export interface BodyModel {
   readonly file: DocumentFile;
   /** True shows the file as written, one line per row; false renders Markdown. */
   readonly source: boolean;
-  /** Quotes of the comment threads, whose blocks are marked. */
-  readonly quotes: readonly string[];
+  /** The comment threads that are not ended: their blocks are marked, and each shows where it stands right under its passage. */
+  readonly marks: readonly ThreadMark[];
+}
+
+/** One comment thread as the text shows it: the operator's words and where the writer is with them. */
+export interface ThreadMark {
+  readonly id: string;
+  readonly quote: string;
+  readonly text: string;
+  readonly state: 'open' | 'answering' | 'proposed' | 'noted' | 'failed';
+}
+
+const MARK_TEXT: Readonly<Record<ThreadMark['state'], { readonly tone: string; readonly text: string }>> = {
+  open: { tone: 'running', text: 'Sent. The writer is answering…' },
+  answering: { tone: 'running', text: 'Sent. The writer is answering…' },
+  proposed: { tone: 'turn', text: 'The writer proposes a change: your turn.' },
+  noted: { tone: 'ok', text: 'The writer answered.' },
+  failed: { tone: 'blocked', text: 'The answer did not come.' },
+};
+const FLASH_MS = 1600;
+
+/** Brings the thread's card into view and lights it up for a moment. */
+function showThread(id: string): void {
+  const card = document.querySelector<HTMLElement>(`[data-thread="${CSS.escape(id)}"]`);
+  if (card === null) {
+    return;
+  }
+  card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  card.classList.add('thread-flash');
+  window.setTimeout(() => {
+    card.classList.remove('thread-flash');
+  }, FLASH_MS);
+}
+
+function markEl(mark: ThreadMark): HTMLElement {
+  const { tone, text } = MARK_TEXT[mark.state];
+  const open = el('button', { type: 'button', class: 'button small' }, mark.state === 'proposed' ? 'Show the proposal' : 'Show');
+  open.addEventListener('click', () => {
+    showThread(mark.id);
+  });
+  return el(
+    'div',
+    { class: `doc-mark doc-mark-${tone}`, 'data-mark': mark.id, role: 'status' },
+    tone === 'running' ? el('span', { class: 'pulse', 'aria-hidden': 'true' }) : null,
+    el('span', { class: 'doc-mark-text' }, el('span', { class: 'doc-mark-state' }, text), ' ', el('span', { class: 'muted' }, `You: ${preview(mark.text)}`)),
+    open,
+  );
 }
 
 export interface BodyHandlers {
@@ -45,6 +90,8 @@ function pendingOf(file: string, index: number, choice: QuoteChoice): Pending {
 
 interface Built {
   readonly nodes: readonly HTMLElement[];
+  /** The blocks with, after each, the marks of the threads that end in it. */
+  readonly all: readonly HTMLElement[];
   readonly infos: ReadonlyMap<Element, Segment>;
 }
 
@@ -64,26 +111,28 @@ function buildBlocks(model: BodyModel, onBlock: (index: number, choice: QuoteCho
     const content = rendered ? renderMarkdown(segment.text) : el('span', { class: 'doc-line-text' }, segment.text);
     const body = el('div', { class: `doc-block-body${rendered ? '' : ' doc-source mono'}` }, content);
     infos.set(body, segment);
-    const marked = model.quotes.some((quote) => overlaps(file.text, segment, quote));
+    const marked = model.marks.some((mark) => overlaps(file.text, segment, mark.quote));
     const control = segment.text.trim() === '' ? null : commentButton(preview(segment.text), () => {
       onBlock(index, blockQuote(file.text, segment));
     });
     return el('div', { class: `doc-block${marked ? ' has-thread' : ''}${rendered ? '' : ' doc-line'}`, 'data-index': String(index) }, rendered ? null : el('span', { class: 'doc-lineno mono', 'aria-hidden': 'true' }, String(index + 1)), body, control);
   });
-  return { nodes, infos };
+  const lastOf = (mark: ThreadMark): number => segments.findLastIndex((segment) => overlaps(file.text, segment, mark.quote));
+  const all = nodes.flatMap((node, index) => [node, ...model.marks.filter((mark) => lastOf(mark) === index).map(markEl)]);
+  return { nodes, all, infos };
 }
 
 /** The document text as blocks, with the comment controls: a selection of any text, or a comment control on a block. */
 export function createDocumentBody(handlers: BodyHandlers): DocumentBody {
   const blocks = el('div', { class: 'doc-blocks' });
   const root = el('div', { class: 'doc-body' }, blocks);
-  let built: Built = { nodes: [], infos: new Map() };
+  let built: Built = { nodes: [], all: [], infos: new Map() };
   let model: BodyModel | undefined;
   let shownKey = '';
   const note = new CommentNote({ container: blocks, anchor: (index) => built.nodes[Math.min(index, built.nodes.length - 1)], keyOf: () => model?.key ?? '', onComment: handlers.onComment });
   const show = (next: BodyModel): void => {
     model = next;
-    const key = JSON.stringify([next.key, next.file.path, next.file.sha256, next.source, next.quotes]);
+    const key = JSON.stringify([next.key, next.file.path, next.file.sha256, next.source, next.marks]);
     if (key === shownKey) {
       return;
     }
@@ -92,7 +141,7 @@ export function createDocumentBody(handlers: BodyHandlers): DocumentBody {
       note.show(pendingOf(next.file.path, index, choice), true);
     });
     blocks.classList.toggle('doc-source-view', !isRendered(next.file, next.source));
-    blocks.replaceChildren(...built.nodes);
+    blocks.replaceChildren(...built.all);
     if (note.file !== null && note.file !== next.file.path) {
       note.dismiss();
     } else {

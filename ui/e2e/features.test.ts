@@ -114,6 +114,28 @@ describe('the product stage in a browser', () => {
     return { page, problems };
   };
 
+  it('shows plainly that a model works: who, on which round and for how long', async () => {
+    const rig = await newRig();
+    const copy = [{ from: join(rig.fixture, 'changes', ID, 'proposal.md'), to: BRIEF_FILE }];
+    rig.setScript([
+      { when: ['Write the brief of change'], answers: [{ sleep: 4000, copy, text: 'Wrote it.' }] },
+      { when: ['Review the brief of change'], answers: [{ text: clean() }] },
+    ]);
+    rig.createChange(ID, 'Broker recut');
+    const { page, problems } = await rig.open(await chromiumOnce(), {});
+    await boardCard(page).click();
+    const view = visibleDocument(page);
+    await view.getByLabel('A note about what it does').fill('A broker between two systems.');
+    await view.getByRole('button', { name: 'Write what it does' }).click();
+    const band = view.locator('.doc-working');
+    await band.getByText('The writer is writing the brief.').waitFor();
+    await band.locator('[data-since]', { hasText: /\d+ s/u }).waitFor();
+    await page.screenshot({ path: join(SHOTS, 'document-working-desktop.png') });
+    await view.locator('button:not([disabled])', { hasText: /^Approve/u }).waitFor({ timeout: 60_000 });
+    assert.equal(await band.count(), 0);
+    assertQuiet(problems);
+  });
+
   it('comments on a selected phrase, shows the proposal as old and new text, and applies it only when taken', async () => {
     const rig = await newRig();
     rig.setScript(briefSteps(rig, [clean()], [{ when: ['The operator selected a passage'], answers: [{ text: proposal({ explanation: 'Say it plainly.', file: BRIEF_FILE, old: PHRASE, new: 'serial lifecycle' }) }] }]));
@@ -139,6 +161,11 @@ describe('the product stage in a browser', () => {
     await view.getByRole('button', { name: 'Send to the writer' }).click();
     const thread = view.locator('article.thread', { hasText: 'Plain words, please.' });
     await thread.getByRole('button', { name: 'Use this text' }).waitFor();
+    // The comment stays visible under its passage, with where the writer is and a way to its proposal.
+    const mark = view.locator('.doc-mark', { hasText: 'You: Plain words, please.' });
+    await mark.getByText('The writer proposes a change: your turn.').waitFor();
+    await mark.getByRole('button', { name: 'Show the proposal' }).click();
+    await view.locator('article.thread.thread-flash').waitFor();
     await thread.locator('.diff-del', { hasText: PHRASE }).waitFor();
     await thread.locator('.diff-add', { hasText: 'serial lifecycle' }).waitFor();
     assert.equal(readFileSync(join(rig.project, BRIEF_FILE), 'utf8').includes('serial lifecycle'), false);

@@ -5172,3 +5172,110 @@ a.fstep:hover {
   flex-direction: column;
   gap: 16px;
 }
+
+/* A model works on the document: a band that moves, so it is plain that something happens. */
+
+.doc-working {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 12px;
+  padding: 14px 16px 12px;
+  border-color: var(--accent);
+}
+
+.doc-working-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, transparent 0%, var(--accent) 50%, transparent 100%) no-repeat;
+  background-size: 40% 100%;
+  animation: sweep 1.6s linear infinite;
+}
+
+.doc-working-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--accent);
+}
+
+.doc-working-line strong {
+  color: var(--ink);
+}
+
+.doc-working-clock {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.doc-working-help {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-working-bar {
+    animation: none;
+    background-size: 100% 100%;
+  }
+}
+
+/* A comment thread, shown under the passage it is about. */
+
+.doc-mark {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 13px;
+  animation: rise 0.25s ease-out;
+}
+
+.doc-mark-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.doc-mark-state {
+  font-weight: 600;
+}
+
+.doc-mark-running {
+  color: var(--accent);
+}
+
+.doc-mark-turn {
+  border-left-color: var(--turn, var(--accent));
+}
+
+.doc-mark-turn .doc-mark-state {
+  color: var(--turn, var(--accent));
+}
+
+.doc-mark-blocked {
+  border-left-color: var(--bad);
+}
+
+.doc-mark-blocked .doc-mark-state {
+  color: var(--bad);
+}
+
+.thread-flash {
+  box-shadow: 0 0 0 3px var(--ring);
+  transition: box-shadow 0.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-mark {
+    animation: none;
+  }
+}

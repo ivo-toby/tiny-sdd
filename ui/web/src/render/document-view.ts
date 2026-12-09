@@ -7,10 +7,11 @@ import { el, present } from '../dom.js';
 import { Region } from '../region.js';
 import type { State } from '../store.js';
 import { bindNotes, decisionNodes, startPanel } from './document-actions.js';
-import { createDocumentBody, type DocumentBody } from './document-body.js';
+import { createDocumentBody, type DocumentBody, type ThreadMark } from './document-body.js';
 import { fileBar, openFile } from './document-file-bar.js';
 import { stillOpenNodes } from './document-open.js';
 import { belowNode, roundsNode, threadsNode } from './document-side.js';
+import { workingNode } from './document-working.js';
 import { problemNode } from './problem.js';
 
 export interface DocumentPage {
@@ -20,7 +21,6 @@ export interface DocumentPage {
 
 const SELECTION_SETTLE_MS = 250;
 const MUTED = 'pill-muted';
-const ENDED: readonly string[] = ['taken', 'rejected', 'resolved'];
 
 /** Only what the decision block does not already say: a draft or a missing text has no chip. */
 const STATE_WORD: Readonly<Record<Document['state'], string | null>> = { missing: null, draft: null, approved: 'approved', stale: 'changed since you approved it', skipped: 'skipped' };
@@ -85,8 +85,14 @@ function createSides(): { readonly aside: HTMLElement; readonly sides: Sides } {
   return { aside, sides };
 }
 
-function openQuotes(view: Document, file: DocumentFile): string[] {
-  return view.threads.filter((thread) => thread.file === file.path && !ENDED.includes(thread.state)).map((thread) => thread.quote);
+function openMarks(view: Document, file: DocumentFile): ThreadMark[] {
+  return view.threads.flatMap((thread) => {
+    const { state } = thread;
+    if (thread.file !== file.path || state === 'taken' || state === 'rejected' || state === 'resolved') {
+      return [];
+    }
+    return [{ id: thread.id, quote: thread.quote, state, text: thread.messages.find((message) => message.role === 'operator')?.text ?? '' }];
+  });
 }
 
 /** Reads the selection once it has settled: a drag or a Shift+arrow fires `selectionchange` many times. */
@@ -132,6 +138,7 @@ function technicalNodes(view: Document, shown: Document, key: string): Node[] {
 interface Parts {
   readonly head: Region;
   readonly notices: Region;
+  readonly working: Region;
   readonly decision: Region;
   readonly start: Region;
   readonly still: Region;
@@ -152,6 +159,7 @@ interface Target {
 function drawLoading(parts: Parts, target: Target, key: string): void {
   parts.layout.toggleAttribute('hidden', true);
   parts.head.set(['loading', key, features.open.error], () => present(el('h2', { class: 'doc-heading' }, stepLabel(target.doc)), features.open.error === null ? el('p', { class: 'muted' }, 'Loading the document…') : null));
+  parts.working.set(null, () => []);
   parts.decision.set(null, () => []);
   parts.start.set(null, () => []);
   parts.still.set(null, () => []);
@@ -166,13 +174,14 @@ function drawDocument(parts: Parts, target: Target, view: Document, shown: Docum
   const written = shown.files.length > 0;
   parts.layout.toggleAttribute('hidden', !written);
   parts.head.set(stamp, () => headNodes(view, shown));
+  parts.working.set(stamp, () => present(workingNode(view)));
   parts.decision.set(stamp, () => decisionNodes(view, shown, target.projectId));
   parts.start.set(stamp, () => present(startPanel(view, key)));
   parts.still.set(stamp, () => stillOpenNodes(shown, key));
   parts.empty.toggleAttribute('hidden', file !== undefined);
   parts.bar.set([...stamp, file?.path, source], () => fileBar(shown, key, file, source));
   if (file !== undefined) {
-    parts.body.show({ key, file, source, quotes: openQuotes(view, file) });
+    parts.body.show({ key, file, source, marks: openMarks(view, file) });
   }
   parts.sides.threads.set(stamp, () => threadsNode(view));
   parts.sides.below.set(stamp, () => belowNode(view));
@@ -201,6 +210,7 @@ export function createDocumentView(): DocumentPage {
   const parts = {
     head: new Region(el('header', { class: 'doc-head' })),
     notices: new Region(el('div', { class: 'feature-notices' })),
+    working: new Region(el('div', { class: 'doc-working-slot' })),
     decision: new Region(el('div', { class: 'doc-decision-slot' })),
     start: new Region(el('div', { class: 'doc-start-slot' })),
     still: new Region(el('div', { class: 'doc-still-slot' })),
@@ -211,7 +221,7 @@ export function createDocumentView(): DocumentPage {
     empty,
     body,
   };
-  const root = el('section', { class: 'view-document', hidden: '' }, parts.head.root, parts.notices.root, parts.decision.root, parts.start.root, parts.still.root, layout, parts.technical.root);
+  const root = el('section', { class: 'view-document', hidden: '' }, parts.head.root, parts.notices.root, parts.working.root, parts.decision.root, parts.start.root, parts.still.root, layout, parts.technical.root);
   let active = false;
   watchSelection(() => active, body);
   root.addEventListener('keydown', (event) => {
