@@ -22,7 +22,8 @@ export interface PreparedClaude {
 export function prepareClaude(start: HarnessStartOptions, resume: string | undefined, stderr: (text: string) => void): Result<PreparedClaude> {
   const { settings } = start;
   const names = settings.mcpServers ?? [];
-  const plan = planTools(start.tools ?? CONTROLLER_TOOLS, names, settings.skillPath !== undefined);
+  const found = names.length === 0 ? { servers: {}, unusable: [] } : claudeServers(mcpFilePath(piAgentDir(start.env)), names);
+  const plan = planTools(start.tools ?? CONTROLLER_TOOLS, Object.keys(found.servers), settings.skillPath !== undefined);
   if (!plan.ok) {
     return plan;
   }
@@ -32,7 +33,6 @@ export function prepareClaude(start: HarnessStartOptions, resume: string | undef
   } catch (error) {
     return fail('CONTROLLER_START_FAILED', `The prompt file ${start.promptFile} cannot be read: ${describeError(error)}`);
   }
-  const found = names.length === 0 ? { servers: {}, unusable: [] } : claudeServers(mcpFilePath(piAgentDir(start.env)), names);
   let plugin: SkillPlugin | undefined;
   try {
     plugin = settings.skillPath === undefined ? undefined : makeSkillPlugin(settings.skillPath);

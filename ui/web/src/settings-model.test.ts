@@ -92,11 +92,33 @@ describe('buildPatch', () => {
   });
 });
 
+describe('the agent of a role', () => {
+  it('shows pi in force when none is saved, so switching back and forth is no change', () => {
+    const saved = globalDraft(global());
+    assert.equal(saved['controller.agent'], 'pi');
+    assert.equal(saved['reviewer.agent'], 'pi');
+    assert.equal(isDirty('global', saved, { ...saved, 'controller.agent': 'pi' }), false);
+    assert.deepEqual(buildPatch('global', saved, { ...saved, 'reviewer.agent': 'claude', 'reviewer.model': 'opus' }).body, { reviewer: { agent: 'claude', model: 'opus' } });
+    assert.equal(globalDraft(global({ controller: { agent: 'claude', model: 'opus' } }))['controller.agent'], 'claude');
+  });
+
+  it('is empty in a project that does not override it, and follows the agent of the daemon', () => {
+    const none = { controller: null, reviewer: null, documentReviewer: null, review: null };
+    assert.equal(projectDraft(project(none))['controller.agent'], '');
+    assert.equal(defaultFor('controller.agent', global()), 'pi');
+    assert.equal(defaultFor('controller.agent', global({ controller: { agent: 'claude' } })), 'claude');
+    const before = projectDraft(project({ ...none, controller: { agent: 'claude' } }));
+    assert.deepEqual(buildPatch('project', before, { ...before, 'controller.agent': '' }).body, { controller: { agent: null } });
+    assert.equal(labelOf('controller.agent'), 'Controller agent');
+  });
+});
+
 describe('errorTarget', () => {
   it('finds the field the message quotes', () => {
     assert.deepEqual(errorTarget('SETTINGS_REVIEW_INVALID', '"review.maxRounds" must be a whole number from 1 to 10'), { field: 'review.maxRounds', section: 'review' });
     assert.deepEqual(errorTarget('SETTINGS_CONTROLLER_INVALID', '"controller.thinking" must be one of off, low'), { field: 'controller.thinking', section: 'controller' });
     assert.deepEqual(errorTarget('SETTINGS_REVIEWER_INVALID', '"reviewer.model" must be a non-empty string'), { field: 'reviewer.model', section: 'reviewer' });
+    assert.deepEqual(errorTarget('SETTINGS_CONTROLLER_INVALID', '"controller.agent" must be one of pi, claude'), { field: 'controller.agent', section: 'controller' });
   });
 
   it('maps the daemon codes to their field and falls back to the section', () => {
