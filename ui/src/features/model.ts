@@ -78,6 +78,11 @@ export function blockingOf(round: StoredRound, threshold: Severity): Finding[] {
 }
 
 /** The newest round that was judged. */
+/** Findings below the threshold that the operator did not set aside: they ask for no round, but the writer fixes them in the next one. */
+export function smallOpenOf(round: StoredRound, threshold: Severity): Finding[] {
+  return judgedFindings(round).filter((finding) => !atOrAbove(finding.severity, threshold) && round.decisions[finding.id] !== 'left');
+}
+
 export function judgedRound(loop: StoredDocLoop): StoredRound | undefined {
   return [...loop.rounds].reverse().find(isCompleted);
 }

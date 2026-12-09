@@ -156,9 +156,8 @@ function decisionNodes(finding: FeatureFinding): Node {
   if (finding.decision !== null) {
     return el('p', { class: 'muted' }, finding.decision === 'sent' ? 'It will be fixed in the next round.' : 'Left as it is.');
   }
-  const send = featureButton({ label: 'Have it fixed', busy: `finding:${finding.id}` }, () => void decideFinding(finding.id, 'send'));
-  const leave = featureButton({ label: 'Leave it', busy: `finding:${finding.id}`, ghost: true }, () => void decideFinding(finding.id, 'leave'));
-  return el('div', { class: BUTTONS }, send, leave);
+  const leave = featureButton({ label: 'Leave this one as it is', busy: `finding:${finding.id}`, ghost: true }, () => void decideFinding(finding.id, 'leave'));
+  return el('div', { class: BUTTONS }, leave);
 }
 
 function belowEl(finding: FeatureFinding): HTMLElement {
@@ -167,7 +166,11 @@ function belowEl(finding: FeatureFinding): HTMLElement {
 
 /** Findings of the newest review that are below the threshold, each to send to the writer or to leave. */
 export function belowNode(view: DocumentView): Node[] {
-  return view.below.length === 0 ? [] : [el('h2', { class: 'section-label mono' }, 'SMALL REMARKS FROM THE CHECK'), ...view.below.map(belowEl)];
+  if (view.below.length === 0) {
+    return [];
+  }
+  const help = 'The reviewer found these small points. They need no answer from you: the next round fixes them, unless you leave one as it is. They never start a round by themselves.';
+  return [el('h2', { class: 'section-label mono' }, 'SMALL REMARKS FROM THE CHECK'), el('p', { class: 'muted aside-help' }, help), ...view.below.map(belowEl)];
 }
 
 const rounds = createLiveRegistry();

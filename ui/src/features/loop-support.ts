@@ -4,10 +4,10 @@ import { ok } from '../result.js';
 import type { ChangeDocument, ChangeStatus } from '../tinysdd/change-types.js';
 import { designStubs, writeIfMissing } from './docs.js';
 import type { Fingerprint } from './guard.js';
-import { blockingOf, judgedRound, lastRound, validatorFinding } from './model.js';
+import { blockingOf, judgedRound, lastRound, smallOpenOf, validatorFinding } from './model.js';
 import type { FindingLine } from './prompts.js';
 import type { Ctx } from './step-kit.js';
-import type { QueuedFinding, StoredDocLoop, StoredValidation } from './store.js';
+import type { QueuedFinding, StoredDocLoop, StoredRound, StoredValidation } from './store.js';
 
 /** Read, search, write and edit; no shell, so the writer cannot approve, register or accept anything. */
 export const WRITER_TOOLS = 'read,grep,find,ls,write,edit';
@@ -76,7 +76,13 @@ export function writerFindings(loop: StoredDocLoop): { readonly lines: FindingLi
       sent.push(queued);
     }
   }
-  return { lines, sent };
+  return { lines: [...lines, ...smallLines(loop, judged, lines)], sent };
+}
+
+/** The small remarks go along: they never ask for a round, but a round that runs fixes them too. */
+function smallLines(loop: StoredDocLoop, judged: StoredRound | undefined, have: readonly FindingLine[]): FindingLine[] {
+  const small = judged === undefined ? [] : smallOpenOf(judged, loop.threshold);
+  return small.filter((finding) => !have.some((line) => line.finding === finding)).map((finding) => ({ source: 'reviewer', finding }));
 }
 
 /** A skipped design has no files of its own; the slices still need two of them, so the daemon writes them when they are missing. */

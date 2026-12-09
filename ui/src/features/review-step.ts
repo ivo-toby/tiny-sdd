@@ -122,7 +122,7 @@ function endRound(ctx: Ctx, loop: StoredDocLoop, outcome: 'clean' | 'limit'): vo
     return;
   }
   const open = blockingOf(lastRound(loop), loop.threshold).length;
-  endLoop(ctx, 'limit', { code: 'ROUND_LIMIT', message: `After round ${String(usedRounds(loop))} of ${String(loop.maxRounds)}, ${String(open)} finding(s) of class P0 to ${loop.threshold} are still open. The document waits for you: read the findings, send one to the writer, ask for another round, or approve it as it is.` });
+  endLoop(ctx, 'limit', { code: 'ROUND_LIMIT', message: `After round ${String(usedRounds(loop))} of ${String(loop.maxRounds)}, ${String(open)} finding(s) of class P0 to ${loop.threshold} are still open. The document waits for you: have them fixed in one more round, or approve it as it is.` });
 }
 
 function nextRound(ctx: Ctx): boolean {

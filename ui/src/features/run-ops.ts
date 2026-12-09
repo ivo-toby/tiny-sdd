@@ -4,7 +4,7 @@ import { atOrAbove, type Finding } from '../review/findings.js';
 import { fail, ok, type Err, type ErrorCode, type Failure, type Result } from '../result.js';
 import type { Core, Prepared } from './core.js';
 import { noProject } from './core.js';
-import { isActive, judgedFindings, judgedRound, lastRound, loopView, newRound, usedRounds } from './model.js';
+import { isActive, judgedFindings, judgedRound, lastRound, loopView, newRound, smallOpenOf, usedRounds } from './model.js';
 import { modelName, resolveFeatureSettings } from './settings.js';
 import { endLoop, featureKey, type Ctx } from './step-kit.js';
 import type { StoredDocLoop, StoredRound } from './store.js';
@@ -133,9 +133,10 @@ export async function startRun(core: Core, target: Target, request: RunRequest):
   return loopData(core, prepared, loop);
 }
 
+/** Everything of the last check the writer would get: the serious findings and the small remarks not set aside. */
 function blockingCount(loop: StoredDocLoop): number {
   const round = judgedRound(loop);
-  return round === undefined ? 0 : judgedFindings(round).filter((finding) => atOrAbove(finding.severity, loop.threshold)).length;
+  return round === undefined ? 0 : judgedFindings(round).filter((finding) => atOrAbove(finding.severity, loop.threshold)).length + smallOpenOf(round, loop.threshold).length;
 }
 
 /** One more round on a run that ended: the writer revises with what is open, the reviewer looks again. */

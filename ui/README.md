@@ -991,7 +991,7 @@ change `404 FEATURE_NOT_FOUND`. Types named here are in `src/api/feature-contrac
 | `POST .../documents/:doc/approve` | `{ "by", "digest" }` | `FeatureActionData` | `change approve` for the digest you were shown; the CLI refuses a digest that no longer matches. Refused with `FEATURE_BUSY` while a run works on the document. |
 | `POST /api/projects/:id/features/:feature/skip-design` | `{ "by", "reason" }` | `FeatureActionData` | `change skip` (design only), then the two stub files. |
 | `POST /api/projects/:id/features/:feature/register` | `{}` | `FeatureActionData` with `registered`, `alreadyRegistered`, `warnings` | `change register`; it approves no task. |
-| `POST .../documents/:doc/findings/:findingId` | `{ "decision": "send" \| "leave", "reopen"? }` | `{ "loop" }` | For one finding below the threshold in the newest reviewed round. *Send* queues it for the writer; when no run works, it starts another round at once. *Leave* records it. A finding at or above the threshold goes to the writer anyway; a sent finding cannot be left. |
+| `POST .../documents/:doc/findings/:findingId` | `{ "decision": "send" \| "leave", "reopen"? }` | `{ "loop" }` | For one finding below the threshold in the newest reviewed round. *Send* queues it for the writer; when no run works, it starts another round at once. *Leave* records it. A finding at or above the threshold goes to the writer anyway; a sent finding cannot be left. A finding below the threshold that was not left also goes to the writer in the next round that runs, but never starts one by itself. At the round limit the page asks for one more round, which fixes what the last check left open. |
 | `POST .../documents/:doc/threads` | `{ "file", "quote", "text" }` | `ThreadView` | A comment on a selection; the writer is asked in the background. |
 | `POST .../threads/:thread/replies` | `{ "text" }` | `ThreadView` | Answers the writer; it is asked again. |
 | `POST .../threads/:thread/proposals/:proposal/take` | `{}` | `ThreadView` | Applies the proposal, once. |
@@ -1113,7 +1113,7 @@ the current step. A feature without written texts (a legacy one) has only the bu
    block** on top (where it stands, as ticks: written, checked by a second model, what is still open; what happens when you approve; the buttons
    "Approve: ..." and "Have it checked once more" on one row, stop, skip the design, "Create the parts"), a **still open** block with an answer
    field for each open question, the text with its remarks beside it (comments, proposals shown as old and new text with "Use this text", the small
-   remarks of the check with "Have it fixed" and "Leave it"), and the review rounds, the file, version and digest and the models behind one
+   remarks of the check: they need no answer and are fixed in the next round, unless you choose "Leave this one as it is"), and the review rounds, the file, version and digest and the models behind one
    disclosure "History and technical details".
 5. **Building**: the board of this feature's parts and their cards (what waits for your go or OK), the button **Changes so far +N −M** to the diff
    view limited to the feature (the feature diff; the numbers come from it, nothing is invented), and the conversations button.

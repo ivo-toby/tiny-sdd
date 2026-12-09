@@ -60,19 +60,26 @@ export function startPanel(view: Document, key: string): HTMLElement | null {
 
 const APPROVE_LABEL: Readonly<Record<DocName, string>> = { brief: 'Approve: this is what I want', design: 'Approve: build it this way', slices: 'Approve: cut it into these parts' };
 
-function approveControls(view: Document, behind: boolean, unchecked = false): Node[] {
+function approveControls(view: Document, behind: boolean, unchecked = false, withOpen = false): Node[] {
   const refusal = behind ? 'The document changed; read the new version first.' : refusalOf(view.actions.approve);
   const name = features.operator === '' ? textField('operator', 'input', { 'aria-label': 'Your name, recorded with the approval', placeholder: 'Your name' }) : null;
-  const approve = featureButton({ label: unchecked ? 'Approve without a check' : APPROVE_LABEL[view.doc], busy: 'approve', ...(unchecked ? { ghost: true } : { turn: true }), refusal }, () => {
+  const label = withOpen ? 'Approve it as it is' : APPROVE_LABEL[view.doc];
+  const approve = featureButton({ label: unchecked ? 'Approve without a check' : label, busy: 'approve', ...(unchecked || withOpen ? { ghost: true } : { turn: true }), refusal }, () => {
     void approveDocument(name?.value ?? '');
   });
   return present(approve, name);
 }
 
+/** What one more round does, said on its button: it fixes what the last check left open and checks again. */
+function roundLabel(view: Document): string {
+  const open = seriousOpen(view) + smallOpen(view);
+  return open === 0 ? 'Have it checked once more' : `Fix the ${plural(open, 'open point')} and check again`;
+}
+
 /** The button sits in the row of the other buttons; the note field hangs below the row, so every button shares one baseline. */
 function roundControls(view: Document, noteKey: string): { readonly button: HTMLButtonElement; readonly note: HTMLElement } {
   const note = textField(noteKey, 'textarea', { 'aria-label': 'A note for the writer in the next round', placeholder: 'A note for the writer (optional)', rows: '2' });
-  const button = featureButton({ label: 'Have it checked once more', busy: 'round', ghost: true, refusal: refusalOf(view.actions.round) }, () => {
+  const button = featureButton({ label: roundLabel(view), busy: 'round', ...(seriousOpen(view) > 0 ? { turn: true } : { ghost: true }), refusal: refusalOf(view.actions.round) }, () => {
     void anotherRound(note.value).then((started) => {
       if (started) {
         setDraft(noteKey, '');
@@ -152,7 +159,7 @@ const WRITING = 'It is being written or checked right now.';
 
 const LOOP_STAND: Readonly<Record<FeatureLoopState, (checks: number, small: string) => Stand>> = {
   clean: (checks, small) => ({ mark: '✓', text: `Checked ${plural(checks, 'time')}; nothing serious is left${small}.` }),
-  limit: (checks) => ({ mark: '!', text: `Checked ${plural(checks, 'time')}, the most you allowed; some remarks are still open.` }),
+  limit: (checks) => ({ mark: '!', text: `Checked ${plural(checks, 'time')}, the most that run without asking you.` }),
   failed: () => ({ mark: '!', text: 'The last run failed.' }),
   stopped: () => ({ mark: '!', text: 'The last run was stopped.' }),
   writing: () => ({ mark: '?', text: WRITING }),
@@ -178,8 +185,28 @@ function checkedStand(view: Document): Stand {
   if (loop === null || checks === 0) {
     return { mark: '?', text: working(view) ? WRITING : 'Nobody has checked it yet.' };
   }
-  const small = view.below.length === 0 ? '' : `, ${plural(view.below.length, 'small remark')}`;
+  const small = smallOpen(view) === 0 ? '' : `, ${plural(smallOpen(view), 'small remark')}`;
   return LOOP_STAND[loop.state](checks, small);
+}
+
+/** Small remarks of the last check that the operator did not set aside. */
+function smallOpen(view: Document): number {
+  return view.below.filter((finding) => finding.decision !== 'left').length;
+}
+
+/** Serious findings of the last check that nobody fixed yet. */
+function seriousOpen(view: Document): number {
+  return view.loop?.state === 'limit' ? (view.loop.rounds.at(-1)?.blocking ?? 0) : 0;
+}
+
+/** What the last check left open, as its own line: serious findings stop the approval being the obvious step. */
+function leftOpenStand(view: Document): Stand | null {
+  const serious = seriousOpen(view);
+  if (serious === 0) {
+    return null;
+  }
+  const small = smallOpen(view) === 0 ? '' : ` and ${plural(smallOpen(view), 'small remark')}`;
+  return { mark: '!', text: `The last check found ${plural(serious, 'serious point')}${small}. They are not fixed yet.` };
 }
 
 function openStand(view: Document): Stand | null {
@@ -191,7 +218,7 @@ function openStand(view: Document): Stand | null {
 /** Where the document stands, in ticks: written, checked, anything still open or changed after the check. */
 export function standsOf(view: Document): Stand[] {
   const changed: Stand | null = view.changedSinceReview ? { mark: '!', text: 'The text changed after the last check.' } : null;
-  return [writtenStand(view), checkedStand(view), openStand(view), changed].filter((stand): stand is Stand => stand !== null);
+  return [writtenStand(view), checkedStand(view), leftOpenStand(view), openStand(view), changed].filter((stand): stand is Stand => stand !== null);
 }
 
 const MARK_WORD: Readonly<Record<string, string>> = { '✓': 'done', '!': 'warning' };
@@ -244,6 +271,9 @@ function titleOf(view: Document, decide: boolean): string {
   if (view.loop?.state === 'stopped') {
     return 'The last run was stopped: have it checked';
   }
+  if (seriousOpen(view) > 0) {
+    return `The last check found ${plural(seriousOpen(view), 'serious point')}. Have ${seriousOpen(view) === 1 ? 'it' : 'them'} fixed in one more round?`;
+  }
   return view.loop === null ? 'Nobody has checked this text yet' : READ_TITLE[view.doc];
 }
 
@@ -263,7 +293,9 @@ function asLine(): Node | null {
 
 function actionsRow(view: Document, projectId: string, round: { readonly buttons: readonly Node[] }, behind: boolean): Node {
   const decide = needsDecision(view);
-  const first = unchecked(view) ? [...round.buttons, ...approveControls(view, behind, true)] : [...approveControls(view, behind), ...round.buttons];
+  // With serious points open the round is the step that is asked, and approving is the exception.
+  const roundFirst = unchecked(view) || seriousOpen(view) > 0;
+  const first = roundFirst ? [...round.buttons, ...approveControls(view, behind, unchecked(view), seriousOpen(view) > 0)] : [...approveControls(view, behind), ...round.buttons];
   const deciding = decide ? [...first, skipControl(view)] : [];
   return el('div', { class: 'doc-actions' }, ...deciding, registerControl(view, projectId), decide ? asLine() : null);
 }

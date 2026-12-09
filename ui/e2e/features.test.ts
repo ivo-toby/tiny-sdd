@@ -178,13 +178,16 @@ describe('the product stage in a browser', () => {
     assertQuiet(problems);
   });
 
-  it('sends a finding below the threshold to the writer, which starts another round', async () => {
+  it('explains a small remark and fixes it in one more round, which the operator starts with one button', async () => {
     const rig = await newRig();
     rig.setScript(briefSteps(rig, [findings(finding('F1', 'P4', 'Name the broker')), clean()]));
     const { page, problems } = await cleanBrief(rig);
     const view = visibleDocument(page);
     const below = view.locator('.finding-card', { hasText: 'Name the broker' });
-    await below.getByRole('button', { name: 'Have it fixed' }).click();
+    // The remark asks for no answer: the page says so, offers only to leave it, and names what one more round does on its button.
+    await view.getByText('They need no answer from you').waitFor();
+    await below.getByRole('button', { name: 'Leave this one as it is' }).waitFor();
+    await view.getByRole('button', { name: 'Fix the 1 open point and check again' }).click();
     await view.locator('details.doc-technical > summary').click();
     await view.locator('details.doc-technical details', { hasText: 'Round 2' }).waitFor({ timeout: 60_000 });
     await below.waitFor({ state: 'detached', timeout: 60_000 });

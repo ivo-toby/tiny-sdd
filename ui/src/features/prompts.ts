@@ -72,7 +72,7 @@ export function buildWriterMessage(input: WriterMessageInput): string {
   const verb = input.mode === 'write' ? 'Write' : 'Revise';
   return [
     `${verb} the ${input.doc} of change "${input.featureId}"${input.title === null ? '' : ` (${input.title})`}.`,
-    `Round ${String(input.round)} of at most ${String(input.maxRounds)} for this run. Findings of class ${input.threshold} or better (P0 to ${input.threshold}) come back to you; the others are only reported.`,
+    `Round ${String(input.round)} of at most ${String(input.maxRounds)} for this run. Every finding of the check comes back to you to fix; only those of class P0 to ${input.threshold} make another round necessary.`,
     `Write only inside changes/${input.featureId}/. The files of this document:`,
     ...files.map((file) => `- ${file}`),
     '',
@@ -165,7 +165,7 @@ export function buildDocReviewMessage(input: ReviewMessageInput): string {
   return [
     `Review the ${input.doc} of change "${input.featureId}"${input.title === null ? '' : ` (${input.title})`}.`,
     `Round: ${String(input.round)} of at most ${String(input.maxRounds)}.`,
-    `Findings of class ${input.threshold} or better (P0 to ${input.threshold}) go back to the writer for another round; the others are only reported to the operator.`,
+    `Findings of class ${input.threshold} or better (P0 to ${input.threshold}) make another round necessary; the smaller ones are fixed along with them when a round runs, and never ask for one by themselves.`,
     '',
     'Files of the document (read every one in full):',
     ...input.files.map((file) => `- ${file}`),
