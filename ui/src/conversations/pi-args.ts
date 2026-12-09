@@ -26,7 +26,8 @@ export function piArguments(options: HarnessStartOptions): string[] {
     settings.model,
     ...(settings.thinking === undefined ? [] : ['--thinking', settings.thinking]),
     '--no-extensions',
-    ...(servers.length === 0 ? ['--no-mcp'] : []),
+    // `--no-extensions` also turns off Pi's built-in MCP support; naming it with `-e` keeps only that one.
+    ...(servers.length === 0 ? ['--no-mcp'] : ['--extension', 'builtin:mcp']),
     '--no-prompt-templates',
     '--no-skills',
     ...(settings.skillPath === undefined ? [] : ['--skill', settings.skillPath]),

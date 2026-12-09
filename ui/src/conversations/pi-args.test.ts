@@ -35,6 +35,8 @@ describe('Pi arguments', () => {
   it('turns MCP on only for the servers named, and allows only their tools', () => {
     const args = piArguments({ ...BASE, tools: 'read,grep', settings: { ...BASE.settings, mcpServers: ['searxng', 'my-docs'] } });
     assert.ok(!args.includes('--no-mcp'));
+    // Without this, `--no-extensions` would leave the named servers without any tool.
+    assert.equal(args[args.indexOf('--extension') + 1], 'builtin:mcp');
     assert.equal(args[args.indexOf('--tools') + 1], 'read,grep,mcp__searxng__*,mcp__my_docs__*');
     assert.ok(piArguments({ ...BASE, settings: { ...BASE.settings, mcpServers: [] } }).includes('--no-mcp'));
   });
