@@ -5,7 +5,11 @@
 /** `live`: the next conversation or review uses a saved value. `restart`: the running daemon keeps its old value until it restarts. */
 export type SettingApply = 'live' | 'restart';
 
+/** Which agent runs a role: Pi (default) or the Claude Agent SDK. */
+export type AgentKind = 'pi' | 'claude';
+
 export interface ControllerSettings {
+  readonly agent?: AgentKind | undefined;
   readonly piBin?: string | undefined;
   readonly provider?: string | undefined;
   readonly model?: string | undefined;
@@ -20,6 +24,7 @@ export interface ControllerSettings {
 }
 
 export interface ReviewerSettings {
+  readonly agent?: AgentKind | undefined;
   readonly provider?: string | undefined;
   readonly model?: string | undefined;
   readonly thinking?: string | undefined;
@@ -41,6 +46,7 @@ export interface ReviewSettings {
 
 /** What a project may override of the controller and of the reviewer. */
 export interface ModelOverride {
+  readonly agent?: AgentKind | undefined;
   readonly provider?: string | undefined;
   readonly model?: string | undefined;
   readonly thinking?: string | undefined;
@@ -73,6 +79,7 @@ export interface SettingsData {
 }
 
 export interface EffectiveModel {
+  readonly agent: AgentKind;
   readonly provider: string | null;
   readonly model: string | null;
   readonly thinking: string | null;

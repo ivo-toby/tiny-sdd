@@ -1,9 +1,13 @@
 import { fail, isRecord, ok, type Result } from '../result.js';
 import { isSeverity, SEVERITIES, type Severity } from './findings.js';
+import type { AgentKind } from '../conversations/harness.js';
+import { CLAUDE_PROVIDER } from '../conversations/settings.js';
 import { hasControlCharacter, pick, pickOr } from './text.js';
 
 /** The `reviewer` key of the daemon config: the strong model that reviews. Provider and model must exist after merging with a project's override. */
 export interface ReviewerConfig {
+  /** `pi` (default) or `claude`. With `claude`, `provider` and `piBin` are not used and `model` is a Claude model id or alias. */
+  readonly agent?: AgentKind | undefined;
   readonly provider?: string | undefined;
   readonly model?: string | undefined;
   readonly thinking?: string | undefined;
@@ -16,6 +20,7 @@ export interface ReviewerConfig {
 
 /** What a project may override of the reviewer. */
 export interface ReviewerOverride {
+  readonly agent?: AgentKind | undefined;
   readonly provider?: string | undefined;
   readonly model?: string | undefined;
   readonly thinking?: string | undefined;
@@ -44,14 +49,15 @@ const MAX_VALUE = 200;
 const MAX_OPERATOR = 60;
 const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
-const REVIEWER_KEYS = ['provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'];
-const REVIEWER_OVERRIDE_KEYS = ['provider', 'model', 'thinking'];
+const REVIEWER_KEYS = ['agent', 'provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'];
+const REVIEWER_OVERRIDE_KEYS = ['agent', 'provider', 'model', 'thinking'];
 const REVIEW_KEYS = ['enabled', 'threshold', 'maxRounds', 'maxQuestions', 'autoAccept', 'operator'];
 
 type Field<T> = (value: unknown) => T | undefined;
 
 const word: Field<string> = (value) =>
   typeof value === 'string' && value.trim() !== '' && value.length <= MAX_VALUE && !value.startsWith('-') && !hasControlCharacter(value, false) ? value : undefined;
+const agent: Field<AgentKind> = (value) => (value === 'pi' || value === 'claude' ? value : undefined);
 const thinking: Field<string> = (value) => (typeof value === 'string' && THINKING_LEVELS.includes(value) ? value : undefined);
 const threshold: Field<Severity> = (value) => (isSeverity(value) ? value : undefined);
 const flag: Field<boolean> = (value) => (typeof value === 'boolean' ? value : undefined);
@@ -64,6 +70,7 @@ function whole(max: number): Field<number> {
 }
 
 const EXPECTED: Readonly<Record<string, string>> = {
+  agent: 'pi or claude',
   provider: 'a non-empty string that does not start with "-"',
   model: 'a non-empty string that does not start with "-"',
   thinking: `one of ${THINKING_LEVELS.join(', ')}`,
@@ -118,6 +125,7 @@ export function parseReviewerConfig(value: unknown, section = 'reviewer'): Revie
     return fields;
   }
   const config: ReviewerConfig = {
+    agent: fields.get('agent', agent),
     provider: fields.get('provider', word),
     model: fields.get('model', word),
     thinking: fields.get('thinking', thinking),
@@ -136,7 +144,7 @@ export function parseReviewerOverride(value: unknown, section = 'reviewer'): Rev
   if (fields instanceof Error) {
     return fields;
   }
-  const override: ReviewerOverride = { provider: fields.get('provider', word), model: fields.get('model', word), thinking: fields.get('thinking', thinking) };
+  const override: ReviewerOverride = { agent: fields.get('agent', agent), provider: fields.get('provider', word), model: fields.get('model', word), thinking: fields.get('thinking', thinking) };
   return fields.problem ?? override;
 }
 
@@ -184,6 +192,7 @@ export function resolveReview(config: ReviewConfig, override: ReviewConfig): Eff
 
 /** What one review starts its Pi process with. */
 export interface EffectiveReviewer {
+  readonly agent: AgentKind;
   readonly piBin: string;
   readonly provider: string;
   readonly model: string;
@@ -194,19 +203,22 @@ export interface EffectiveReviewer {
   readonly mcpServers?: readonly string[] | undefined;
 }
 
-/** The project's override wins over the daemon config; provider and model have no default. A missing key is named in the refusal. */
+/** The project's override wins over the daemon config; provider and model have no default (a Claude agent needs no provider). A missing key is named in the refusal. */
 export function resolveReviewer(config: ReviewerConfig, override: ReviewerOverride, section: 'reviewer' | 'documentReviewer' = 'reviewer'): Result<EffectiveReviewer> {
-  const provider = pick(override.provider, config.provider);
+  const kind = pickOr<AgentKind>('pi', override.agent, config.agent);
+  const provider = kind === 'claude' ? CLAUDE_PROVIDER : pick(override.provider, config.provider);
   const model = pick(override.model, config.model);
   if (provider === undefined || model === undefined) {
     const missing = [...(provider === undefined ? [`"${section}.provider"`] : []), ...(model === undefined ? [`"${section}.model"`] : [])].join(' and ');
     const who = section === 'reviewer' ? 'The reviewer' : 'The reviewer for specs and plans';
+    const example = kind === 'claude' ? `{"${section}": {"agent": "claude", "model": "opus"}}` : `{"${section}": {"provider": "anthropic", "model": "claude-opus-4-5"}}`;
     return fail(
       section === 'reviewer' ? 'REVIEWER_NOT_CONFIGURED' : 'DOCUMENT_REVIEWER_NOT_CONFIGURED',
-      `${who} has no ${missing}. Set ${missing} in the daemon config (for example {"${section}": {"provider": "anthropic", "model": "claude-opus-4-5"}}), or give this project a "${section}" override in projects.json, or set it on the Settings page. A saved value applies to the next review; no restart is needed. There is no default model.`,
+      `${who} has no ${missing}. Set ${missing} in the daemon config (for example ${example}), or give this project a "${section}" override in projects.json, or set it on the Settings page. A saved value applies to the next review; no restart is needed. There is no default model.`,
     );
   }
   return ok({
+    agent: kind,
     piBin: pickOr('pi', config.piBin),
     provider,
     model,

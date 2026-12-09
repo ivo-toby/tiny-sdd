@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { createPiHarnessFactory } from '../conversations/pi-harness.js';
+import { createAgentHarnessFactory } from '../conversations/harness-factory.js';
 import type { HarnessFactory } from '../conversations/harness.js';
 import type { ProjectHub } from '../projects/hub.js';
 import { hubProjects } from '../review/wiring.js';
@@ -43,7 +43,7 @@ export function createFeatureService(wiring: FeatureWiring): FeatureEngine {
     client: wiring.client ?? client,
     support: createSupportProbe({ client, binary: wiring.binary, ...(wiring.retryMs === undefined ? {} : { retryMs: wiring.retryMs }) }),
     projects: hubProjects(wiring.hub),
-    factory: wiring.factory ?? createPiHarnessFactory(),
+    factory: wiring.factory ?? createAgentHarnessFactory(),
     writerPromptFile: wiring.writerPromptFile,
     reviewerPromptFile: wiring.reviewerPromptFile,
     interviewPromptFile: interviewPrompt(wiring),

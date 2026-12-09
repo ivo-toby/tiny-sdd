@@ -20,12 +20,15 @@ export interface FieldDef {
 
 function model(section: 'controller' | 'reviewer' | 'documentReviewer', label: string): FieldDef[] {
   return [
+    { id: `${section}.agent`, section, key: 'agent', kind: 'enum', label: `${label} agent`, project: true },
     { id: `${section}.provider`, section, key: 'provider', kind: 'text', label: `${label} provider`, project: true },
     { id: `${section}.model`, section, key: 'model', kind: 'text', label: `${label} model`, project: true },
     { id: `${section}.thinking`, section, key: 'thinking', kind: 'enum', label: `${label} thinking`, project: true },
   ];
 }
 
+export const AGENTS = ['pi', 'claude'] as const;
+export const DEFAULT_AGENT = 'pi';
 export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const THRESHOLDS = ['P0', 'P1', 'P2', 'P3', 'P4'] as const;
 
@@ -100,6 +103,9 @@ export function globalDraft(data: SettingsData): Draft {
   draft['controller.envPassthrough'] = namesText(data.controller.envPassthrough);
   draft['reviewer.envPassthrough'] = namesText(data.reviewer.envPassthrough);
   draft['documentReviewer.envPassthrough'] = namesText(data.documentReviewer.envPassthrough);
+  for (const section of ['controller', 'reviewer', 'documentReviewer'] as const) {
+    draft[`${section}.agent`] = data[section].agent ?? DEFAULT_AGENT;
+  }
   draft['review.enabled'] = textOf(data.review.enabled ?? data.defaults.review.enabled);
   draft['review.autoAccept'] = textOf(data.review.autoAccept ?? data.defaults.review.autoAccept);
   draft['review.threshold'] = data.review.threshold ?? data.defaults.review.threshold;
@@ -275,6 +281,9 @@ export function defaultFor(id: string, global: SettingsData): string | null {
     return null;
   }
   const saved: Readonly<Record<string, unknown>> = { ...global[field.section] };
+  if (field.key === 'agent') {
+    return stringOrNull(saved['agent']) ?? DEFAULT_AGENT;
+  }
   if (field.section !== 'review') {
     return stringOrNull(saved[field.key]);
   }

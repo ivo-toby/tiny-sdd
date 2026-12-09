@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs';
 import type { ConversationEvent, ConversationFrame, ConversationSendData } from '../api/conversation-contract.js';
 import { fail, ok, type Result } from '../result.js';
+import { sessionExists } from './claude-state.js';
 import type { ControllerHarness, ExitInfo, HarnessFactory, HarnessStartOptions } from './harness.js';
 import { Transcript } from './transcript.js';
 
@@ -39,7 +39,7 @@ export class LiveConversation {
   private queued: string[] = [];
 
   constructor(private readonly deps: LiveDeps) {
-    this.seeded = !existsSync(deps.sessionFile);
+    this.seeded = !sessionExists(deps.sessionFile);
   }
 
   /** True while a process runs or is starting; it counts against the cap. */
