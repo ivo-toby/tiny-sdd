@@ -5522,3 +5522,17 @@ a.fstep:hover {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+.doc-files-technical {
+  margin-top: 2px;
+}
+
+.doc-files-technical > summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.doc-files-technical .doc-files {
+  margin-top: 6px;
+}
