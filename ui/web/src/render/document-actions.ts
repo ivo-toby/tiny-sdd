@@ -4,6 +4,7 @@ import { shortDate } from '../feature-steps.js';
 import { documentKey, features, flagOf, isBehind, setDraft, setFlag } from '../features-store.js';
 import { el, present } from '../dom.js';
 import { plural } from '../format.js';
+import { askTitle, retryOpen, roundLabel, seriousOpen, smallOpen } from './document-open-points.js';
 import { featurePath } from '../routes.js';
 import { featureButton, skipForm, textField } from './feature-ui.js';
 import { problemNode } from './problem.js';
@@ -14,7 +15,7 @@ export function refusalOf(allowed: Allowed): string | null {
 }
 
 export function reasonLine(prefix: string, allowed: Allowed): Node | null {
-  return allowed.ok ? null : el('p', { class: 'feature-refusal muted' }, `${prefix} is off: ${allowed.message} (${allowed.code})`);
+  return allowed.ok ? null : el('p', { class: 'feature-refusal doc-off' }, el('strong', {}, `${prefix} is off. `), allowed.message, ' ', el('span', { class: 'mono muted' }, allowed.code));
 }
 
 function endedLine(view: Document): Node | null {
@@ -70,12 +71,6 @@ function approveControls(view: Document, behind: boolean, unchecked = false, wit
   return present(approve, name);
 }
 
-/** What one more round does, said on its button: it fixes what the last check left open and checks again. */
-function roundLabel(view: Document): string {
-  const open = seriousOpen(view) + smallOpen(view);
-  return open === 0 ? 'Have it checked once more' : `Fix the ${plural(open, 'open point')} and check again`;
-}
-
 /** The button sits in the row of the other buttons; the note field hangs below the row, so every button shares one baseline. */
 function roundControls(view: Document, noteKey: string): { readonly button: HTMLButtonElement; readonly note: HTMLElement } {
   const note = textField(noteKey, 'textarea', { 'aria-label': 'A note for the writer in the next round', placeholder: 'A note for the writer (optional)', rows: '2' });
@@ -100,17 +95,19 @@ function unchecked(view: Document): boolean {
 function uncheckedControls(view: Document, draftKey: string): { readonly buttons: readonly Node[]; readonly note: HTMLElement } {
   const instruction = textField(draftKey, 'textarea', { 'aria-label': `A note about ${WHAT_OF[view.doc]}`, rows: '3', placeholder: 'Anything the writer should know when it writes the text again.' });
   const refusal = refusalOf(view.actions.start);
-  const review = featureButton({ label: 'Have it checked as it is', busy: 'review-only', turn: true, refusal }, () => {
+  // A run that ended with points of a check still open is tried again first: the writer fixes them, then the check runs.
+  const retry = retryOpen(view);
+  const review = featureButton({ label: 'Have it checked as it is', busy: 'review-only', ...(retry > 0 ? { ghost: true } : { turn: true }), refusal }, () => {
     void startDocument('', { reviewOnly: true });
   });
-  const again = featureButton({ label: 'Have it written again', busy: 'start', ghost: true, refusal }, () => {
+  const again = featureButton({ label: retry > 0 ? `Try again: fix the ${plural(retry, 'open point')} and check` : 'Have it written again', busy: 'start', ...(retry > 0 ? { turn: true } : { ghost: true }), refusal }, () => {
     void startDocument(instruction.value).then((started) => {
       if (started) {
         setDraft(draftKey, '');
       }
     });
   });
-  return { buttons: [review, again], note: el('details', { class: 'feature-disclosure doc-note-details' }, el('summary', {}, 'Add a note for the writer'), instruction) };
+  return { buttons: retry > 0 ? [again, review] : [review, again], note: el('details', { class: 'feature-disclosure doc-note-details' }, el('summary', {}, 'Add a note for the writer'), instruction) };
 }
 
 function skipControl(view: Document): Node | null {
@@ -189,16 +186,6 @@ function checkedStand(view: Document): Stand {
   return LOOP_STAND[loop.state](checks, small);
 }
 
-/** Small remarks of the last check that the operator did not set aside. */
-function smallOpen(view: Document): number {
-  return view.below.filter((finding) => finding.decision !== 'left').length;
-}
-
-/** Serious findings of the last check that nobody fixed yet. */
-function seriousOpen(view: Document): number {
-  return view.loop?.state === 'limit' ? (view.loop.rounds.at(-1)?.blocking ?? 0) : 0;
-}
-
 /** What the last check left open, as its own line: serious findings stop the approval being the obvious step. */
 function leftOpenStand(view: Document): Stand | null {
   const serious = seriousOpen(view);
@@ -265,14 +252,15 @@ function titleOf(view: Document, decide: boolean): string {
   if (working(view)) {
     return 'A model is working on this text';
   }
+  const ask = askTitle(view);
+  if (ask !== null) {
+    return ask;
+  }
   if (view.loop?.state === 'failed') {
     return 'The last run failed: have it checked again';
   }
   if (view.loop?.state === 'stopped') {
     return 'The last run was stopped: have it checked';
-  }
-  if (seriousOpen(view) > 0) {
-    return `The last check found ${plural(seriousOpen(view), 'serious point')}. Have ${seriousOpen(view) === 1 ? 'it' : 'them'} fixed in one more round?`;
   }
   return view.loop === null ? 'Nobody has checked this text yet' : READ_TITLE[view.doc];
 }
@@ -337,11 +325,12 @@ export function decisionNodes(view: Document, shown: Document, projectId: string
       headOf(view, decide),
       ...deciding,
       approvedLine(view),
+      // Why a button is off stands above the buttons: below them it was read as a footnote.
+      ...reasons(view, behind),
       actionsRow(view, projectId, round, behind),
       decide ? round.note : null,
       flagOf(`skip:${view.feature.id}:open`) && view.doc === 'design' ? skipForm(view.feature.id) : null,
       ...footNotes(view),
-      ...reasons(view, behind),
     ),
   ];
 }

@@ -5469,3 +5469,23 @@ a.fstep:hover {
   max-height: 260px;
   overflow-y: auto;
 }
+
+/* Why a button of the decision block is off: read before the buttons, so it is no footnote. */
+.doc-off {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--turn-line);
+  border-left: 3px solid var(--turn);
+  border-radius: 6px;
+  background: var(--turn-bg);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  max-width: 90ch;
+}
+
+.aside-help {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
