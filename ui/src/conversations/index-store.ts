@@ -3,6 +3,7 @@ import { join, resolve, sep } from 'node:path';
 import type { ConversationStep } from '../api/conversation-contract.js';
 import { writeFileAtomic } from '../projects/registry.js';
 import { describeError, errnoCode, fail, isRecord, ok, type Result } from '../result.js';
+import { claudeStateFile } from './claude-state.js';
 
 export interface StoredConversation {
   readonly id: string;
@@ -112,5 +113,7 @@ export function removeSessionFile(dataDir: string, projectId: string, sessionFil
   }
   // The prompt of a conversation that was started from a feature page lies beside its session.
   rmSync(`${target}.prompt.md`, { force: true });
+  // The Claude agent keeps its session id beside it.
+  rmSync(claudeStateFile(target), { force: true });
   return ok(undefined);
 }

@@ -1,5 +1,5 @@
 import { effectiveProjectRoots, type Config } from '../config.js';
-import type { EffectiveModel, ModelOverride, ProjectSettingsData, SettingApply, SettingsData } from '../api/settings-contract.js';
+import type { AgentKind, EffectiveModel, ModelOverride, ProjectSettingsData, SettingApply, SettingsData } from '../api/settings-contract.js';
 import { DEFAULT_IDLE_MINUTES, DEFAULT_MAX_PROCESSES, DEFAULT_PI_BIN, parseControllerOverride } from '../conversations/settings.js';
 import type { HubProject, ProjectHub } from '../projects/hub.js';
 import { writeProjectOverrides, type OverridePatch } from '../projects/overrides.js';
@@ -39,10 +39,10 @@ export interface SettingsServiceOptions {
 
 const RESTART_KEYS = ['host', 'port', 'projectRoots', 'controller.idleMinutes', 'controller.maxProcesses'];
 const LIVE_KEYS = [
-  ...['piBin', 'provider', 'model', 'thinking', 'skillPath', 'envPassthrough', 'mcpServers'].map((key) => `controller.${key}`),
-  ...['provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'].map((key) => `reviewer.${key}`),
+  ...['agent', 'piBin', 'provider', 'model', 'thinking', 'skillPath', 'envPassthrough', 'mcpServers'].map((key) => `controller.${key}`),
+  ...['agent', 'provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'].map((key) => `reviewer.${key}`),
   ...['enabled', 'threshold', 'maxRounds', 'maxQuestions', 'autoAccept', 'operator'].map((key) => `review.${key}`),
-  ...['provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'].map((key) => `documentReviewer.${key}`),
+  ...['agent', 'provider', 'model', 'thinking', 'piBin', 'envPassthrough', 'timeoutMinutes'].map((key) => `documentReviewer.${key}`),
 ];
 const APPLY: Readonly<Record<string, SettingApply>> = Object.fromEntries([
   ...LIVE_KEYS.map((key): [string, SettingApply] => [key, 'live']),
@@ -72,8 +72,9 @@ function globalView(config: Config, started: Readonly<Record<string, string>>): 
   };
 }
 
-/** Provider, model and thinking as the parsers hand them out. */
+/** Agent, provider, model and thinking as the parsers hand them out. */
 interface Models {
+  readonly agent?: AgentKind | undefined;
   readonly provider?: string | undefined;
   readonly model?: string | undefined;
   readonly thinking?: string | undefined;
@@ -92,8 +93,8 @@ function inForce(live: LiveSettings): InForce {
 }
 
 function modelOf(override: Models | undefined, base: Models | undefined): EffectiveModel {
-  const pick = (key: keyof Models): string | null => override?.[key] ?? base?.[key] ?? null;
-  return { provider: pick('provider'), model: pick('model'), thinking: pick('thinking') };
+  const pick = (key: Exclude<keyof Models, 'agent'>): string | null => override?.[key] ?? base?.[key] ?? null;
+  return { agent: override?.agent ?? base?.agent ?? 'pi', provider: pick('provider'), model: pick('model'), thinking: pick('thinking') };
 }
 
 /** An override with no key is "follows the default". */

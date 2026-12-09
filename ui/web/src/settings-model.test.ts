@@ -23,7 +23,7 @@ function global(extra: Partial<SettingsData> = {}): SettingsData {
 }
 
 function project(overrides: ProjectSettingsData['overrides']): ProjectSettingsData {
-  const none = { provider: null, model: null, thinking: null };
+  const none = { agent: 'pi' as const, provider: null, model: null, thinking: null };
   return { id: 'alpha', name: 'alpha', overrides, effective: { controller: none, reviewer: none, documentReviewer: none, review: { enabled: false, threshold: 'P2', maxRounds: 3, autoAccept: false, operator: null } }, available: true, workers: [] };
 }
 

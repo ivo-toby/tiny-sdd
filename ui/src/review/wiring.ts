@@ -1,4 +1,4 @@
-import { createPiHarnessFactory } from '../conversations/pi-harness.js';
+import { createAgentHarnessFactory } from '../conversations/harness-factory.js';
 import type { HarnessFactory } from '../conversations/harness.js';
 import type { HubProject, ProjectHub } from '../projects/hub.js';
 import { createTinysddClient } from '../tinysdd/client.js';
@@ -68,7 +68,7 @@ export function createReviewService(wiring: ReviewWiring): ReviewEngine {
     dataDir: wiring.dataDir,
     client: wiring.client ?? createTinysddClient({ binary: wiring.binaryPath, timeoutMs: CLIENT_TIMEOUT_MS }),
     projects: hubProjects(wiring.hub),
-    factory: wiring.factory ?? createPiHarnessFactory(),
+    factory: wiring.factory ?? createAgentHarnessFactory(),
     promptFile: wiring.promptFile,
     env: wiring.env ?? process.env,
     config: wiring.config ?? { reviewer: wiring.reviewer ?? {}, review: wiring.review ?? {} },

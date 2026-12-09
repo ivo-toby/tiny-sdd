@@ -8,7 +8,7 @@ import { writeStepPrompt } from './step-context.js';
 import { CONVERSATION_ID, isSafeName, loadIndex, removeSessionFile, saveIndex, sessionFileFor, type StoredConversation } from './index-store.js';
 import { cap, MAX_MESSAGE_CHARS, MAX_TITLE_CHARS } from './limits.js';
 import { LiveConversation, type Listener } from './live-conversation.js';
-import { createPiHarnessFactory } from './pi-harness.js';
+import { createAgentHarnessFactory } from './harness-factory.js';
 import { checkSkillPath, controllerEnv, DEFAULT_IDLE_MINUTES, DEFAULT_MAX_PROCESSES, resolveController, type ControllerConfig, type ControllerOverride, type EffectiveController } from './settings.js';
 import type { Transcript } from './transcript.js';
 
@@ -90,7 +90,7 @@ class Manager implements ConversationManager {
   private shut = false;
 
   constructor(private readonly options: ManagerOptions) {
-    this.factory = options.harness ?? createPiHarnessFactory();
+    this.factory = options.harness ?? createAgentHarnessFactory();
     this.now = options.now ?? ((): Date => new Date());
     this.env = options.env ?? process.env;
     this.maxProcesses = options.maxProcesses ?? options.controller?.maxProcesses ?? DEFAULT_MAX_PROCESSES;

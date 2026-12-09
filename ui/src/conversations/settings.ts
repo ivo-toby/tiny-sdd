@@ -2,9 +2,12 @@ import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { fail, isRecord, ok, type Result } from '../result.js';
+import type { AgentKind } from './harness.js';
 
 /** The `controller` key of the daemon config. Every key is optional; provider and model must exist after merging with a project's override. */
 export interface ControllerConfig {
+  /** `pi` (default) or `claude`. With `claude`, `provider` and `piBin` are not used and `model` is a Claude model id or alias. */
+  readonly agent?: AgentKind;
   readonly piBin?: string;
   readonly provider?: string;
   readonly model?: string;
@@ -22,6 +25,7 @@ export interface ControllerConfig {
 
 /** What a project may override, stored with the project in the registry. */
 export interface ControllerOverride {
+  readonly agent?: AgentKind;
   readonly provider?: string;
   readonly model?: string;
   readonly thinking?: string;
@@ -38,8 +42,8 @@ const MAX_IDLE_MINUTES = 1440;
 const MAX_PROCESSES = 64;
 const SPACE_CODE = 32;
 const PREFIX = 'controller.';
-const CONTROLLER_KEYS = ['piBin', 'provider', 'model', 'thinking', 'skillPath', 'envPassthrough', 'mcpServers', 'idleMinutes', 'maxProcesses'];
-const OVERRIDE_KEYS = ['provider', 'model', 'thinking'];
+const CONTROLLER_KEYS = ['agent', 'piBin', 'provider', 'model', 'thinking', 'skillPath', 'envPassthrough', 'mcpServers', 'idleMinutes', 'maxProcesses'];
+const OVERRIDE_KEYS = ['agent', 'provider', 'model', 'thinking'];
 
 type Raw = Record<string, unknown>;
 
@@ -60,6 +64,16 @@ function plainText(raw: Raw, key: string): string | undefined | Error {
   }
   const clean = typeof value === 'string' && value.trim() !== '' && value.length <= MAX_VALUE && !value.startsWith('-') && !hasControlCharacter(value);
   return clean ? value : new Error(`"${PREFIX}${key}" must be a non-empty string without control characters that does not start with "-"`);
+}
+
+export const AGENT_KINDS: readonly AgentKind[] = ['pi', 'claude'];
+
+function agentKind(raw: Raw): AgentKind | undefined | Error {
+  const value = raw['agent'];
+  if (value === undefined) {
+    return undefined;
+  }
+  return value === 'pi' || value === 'claude' ? value : new Error(`"${PREFIX}agent" must be one of ${AGENT_KINDS.join(', ')}`);
 }
 
 function thinkingLevel(raw: Raw): string | undefined | Error {
@@ -127,6 +141,7 @@ export function parseControllerConfig(value: unknown): ControllerConfig | undefi
     return new Error('"controller" must be an object');
   }
   const parts = {
+    agent: agentKind(value),
     piBin: absolute(value, 'piBin'),
     provider: plainText(value, 'provider'),
     model: plainText(value, 'model'),
@@ -141,15 +156,16 @@ export function parseControllerConfig(value: unknown): ControllerConfig | undefi
   if (problem !== undefined) {
     return problem;
   }
-  const text = { piBin: settled(parts.piBin), provider: settled(parts.provider), model: settled(parts.model), thinking: settled(parts.thinking), skillPath: settled(parts.skillPath) };
+  const text = { agent: settled(parts.agent), piBin: settled(parts.piBin), provider: settled(parts.provider), model: settled(parts.model), thinking: settled(parts.thinking), skillPath: settled(parts.skillPath) };
   const mcpServers = settled(parts.mcpServers);
   return { ...textSettings(text), ...limitSettings(settled(parts.envPassthrough), settled(parts.idleMinutes), settled(parts.maxProcesses)), ...(mcpServers === undefined ? {} : { mcpServers }) };
 }
 
-type TextSettings = Pick<ControllerConfig, 'piBin' | 'provider' | 'model' | 'thinking' | 'skillPath'>;
+type TextSettings = Pick<ControllerConfig, 'agent' | 'piBin' | 'provider' | 'model' | 'thinking' | 'skillPath'>;
 
-function textSettings(text: { readonly [K in keyof TextSettings]: string | undefined }): TextSettings {
+function textSettings(text: { readonly [K in keyof TextSettings]: TextSettings[K] | undefined }): TextSettings {
   return {
+    ...(text.agent === undefined ? {} : { agent: text.agent }),
     ...(text.piBin === undefined ? {} : { piBin: text.piBin }),
     ...(text.provider === undefined ? {} : { provider: text.provider }),
     ...(text.model === undefined ? {} : { model: text.model }),
@@ -174,13 +190,14 @@ export function parseControllerOverride(value: unknown): ControllerOverride | un
   if (!isRecord(value)) {
     return new Error('"controller" must be an object');
   }
-  const parts = { provider: plainText(value, 'provider'), model: plainText(value, 'model'), thinking: thinkingLevel(value) };
+  const parts = { agent: agentKind(value), provider: plainText(value, 'provider'), model: plainText(value, 'model'), thinking: thinkingLevel(value) };
   const problem = unknownKey(value, OVERRIDE_KEYS) ?? firstError(Object.values(parts));
   if (problem !== undefined) {
     return problem;
   }
-  const { provider, model, thinking } = { provider: settled(parts.provider), model: settled(parts.model), thinking: settled(parts.thinking) };
+  const { agent, provider, model, thinking } = { agent: settled(parts.agent), provider: settled(parts.provider), model: settled(parts.model), thinking: settled(parts.thinking) };
   return {
+    ...(agent === undefined ? {} : { agent }),
     ...(provider === undefined ? {} : { provider }),
     ...(model === undefined ? {} : { model }),
     ...(thinking === undefined ? {} : { thinking }),
@@ -189,6 +206,7 @@ export function parseControllerOverride(value: unknown): ControllerOverride | un
 
 /** What one conversation starts its agent with. */
 export interface EffectiveController {
+  readonly agent: AgentKind;
   readonly piBin: string;
   readonly provider: string;
   readonly model: string;
@@ -202,11 +220,12 @@ export function defaultSkillPath(home: string = homedir()): string {
   return join(home, '.agents', 'tinysdd', 'skills', 'tinysdd');
 }
 
-function notConfigured(missing: readonly string[]): Result<never> {
+function notConfigured(missing: readonly string[], agent: AgentKind): Result<never> {
   const names = missing.map((name) => `"${PREFIX}${name}"`).join(' and ');
+  const example = agent === 'claude' ? '{"controller": {"agent": "claude", "model": "opus"}}' : '{"controller": {"provider": "anthropic", "model": "claude-sonnet-4-5"}}';
   return fail(
     'CONTROLLER_NOT_CONFIGURED',
-    `The controlling agent has no ${names}. Set ${names} in the daemon config (for example {"controller": {"provider": "anthropic", "model": "claude-sonnet-4-5"}}), or give this project a "controller" override in projects.json, or set it on the Settings page. A saved value applies to the next conversation; no restart is needed.`,
+    `The controlling agent has no ${names}. Set ${names} in the daemon config (for example ${example}), or give this project a "controller" override in projects.json, or set it on the Settings page. A saved value applies to the next conversation; no restart is needed.`,
   );
 }
 
@@ -216,23 +235,30 @@ function pick(key: Chosen, override: ControllerOverride | undefined, config: Con
   return override?.[key] ?? config?.[key];
 }
 
-/** The project's override wins over the daemon config; provider and model have no default. */
+/** What stands in for the provider of a Claude agent, which has none: it keeps `provider/model` readable on the page. */
+export const CLAUDE_PROVIDER = 'claude';
+
+function missingKeys(provider: string | undefined, model: string | undefined): string[] {
+  return [...(provider === undefined ? ['provider'] : []), ...(model === undefined ? ['model'] : [])];
+}
+
+function kindOf(config: ControllerConfig | undefined, override: ControllerOverride | undefined): AgentKind {
+  return override?.agent ?? config?.agent ?? 'pi';
+}
+
+/** The project's override wins over the daemon config. Provider and model have no default; a Claude agent needs no provider. */
 export function resolveController(config: ControllerConfig | undefined, override: ControllerOverride | undefined, home?: string): Result<EffectiveController> {
-  const provider = pick('provider', override, config);
+  const agent = kindOf(config, override);
+  const provider = agent === 'claude' ? CLAUDE_PROVIDER : pick('provider', override, config);
   const model = pick('model', override, config);
   if (provider === undefined || model === undefined) {
-    return notConfigured([...(provider === undefined ? ['provider'] : []), ...(model === undefined ? ['model'] : [])]);
+    return notConfigured(missingKeys(provider, model), agent);
   }
-  const base = config ?? {};
-  return ok({
-    piBin: base.piBin ?? DEFAULT_PI_BIN,
-    provider,
-    model,
-    thinking: pick('thinking', override, config),
-    skillPath: base.skillPath ?? defaultSkillPath(home),
-    envPassthrough: base.envPassthrough ?? [],
-    mcpServers: base.mcpServers ?? [],
-  });
+  return ok({ agent, provider, model, thinking: pick('thinking', override, config), ...fixedSettings(config ?? {}, home) });
+}
+
+function fixedSettings(base: ControllerConfig, home: string | undefined): Pick<EffectiveController, 'piBin' | 'skillPath' | 'envPassthrough' | 'mcpServers'> {
+  return { piBin: base.piBin ?? DEFAULT_PI_BIN, skillPath: base.skillPath ?? defaultSkillPath(home), envPassthrough: base.envPassthrough ?? [], mcpServers: base.mcpServers ?? [] };
 }
 
 function isFile(path: string): boolean {

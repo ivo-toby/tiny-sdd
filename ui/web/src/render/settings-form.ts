@@ -3,6 +3,7 @@
 import { el } from '../dom.js';
 import { buildPatch, errorTarget, isDirty, type Draft, type Scope, type Section } from '../settings-model.js';
 import { ERROR_CLASS, HINT_CLASS, domId, groupHead, type Context, type FormInput } from './settings-fields.js';
+import { agentChoice } from './settings-agent.js';
 import { hasModelLists, modelPair, textField, thinkingField, type ModelSection } from './settings-pickers.js';
 import { SOURCE_SENTENCE } from './setup-picker.js';
 import { boolField, thresholdField } from './settings-toggles.js';
@@ -51,8 +52,42 @@ function advanced(ctx: Context, section: ModelSection): Node | null {
   return el('details', { class: 'feature-disclosure settings-advanced' }, el('summary', {}, 'Advanced'), textField(ctx, `${section}.envPassthrough`, names));
 }
 
+const CLAUDE_MODEL_HINT = 'A Claude model name or alias, for example opus, sonnet or claude-opus-4-5.';
+
+/** The model fields of one role: Pi has a provider and a model; Claude has a model only, typed, because Pi's lists do not apply. */
+function modelRow(ctx: Context, section: ModelSection, agent: string): Node[] {
+  const model = agent === 'claude' ? [textField(ctx, `${section}.model`, { label: 'Model', hint: CLAUDE_MODEL_HINT })] : modelPair(ctx, section);
+  return [...model, thinkingField(ctx, section)];
+}
+
 function agentGroup(ctx: Context, section: ModelSection, text: { readonly title: string; readonly about: string }): Node {
-  return el('fieldset', { class: GROUP_CLASS }, el('legend', {}, text.title), el('p', { class: HINT_CLASS }, text.about), el('div', { class: ROW_CLASS }, ...modelPair(ctx, section), thinkingField(ctx, section)), advanced(ctx, section));
+  const row = el('div', { class: ROW_CLASS });
+  const ids = [`${section}.provider`, `${section}.model`, `${section}.thinking`];
+  let shown: string | undefined;
+  const choice = agentChoice(ctx, section, () => {
+    redraw();
+  });
+  function redraw(): void {
+    const agent = choice.current();
+    if (agent === shown) {
+      return;
+    }
+    // The fields are built again for the other agent, and keep what was typed: a model name that fits both stays.
+    const kept = ids.map((id) => ctx.controls.get(id)?.get());
+    shown = agent;
+    row.replaceChildren(...modelRow(ctx, section, agent));
+    row.querySelectorAll('input, select, textarea').forEach((control) => {
+      control.setAttribute('form', `settings-form-${ctx.input.scope}`);
+    });
+    ids.forEach((id, position) => {
+      const value = kept[position];
+      if (value !== undefined) {
+        ctx.controls.get(id)?.set(value);
+      }
+    });
+  }
+  redraw();
+  return el('fieldset', { class: GROUP_CLASS }, el('legend', {}, text.title), el('p', { class: HINT_CLASS }, text.about), choice.node, row, advanced(ctx, section));
 }
 
 function modelSource(ctx: Context): string {

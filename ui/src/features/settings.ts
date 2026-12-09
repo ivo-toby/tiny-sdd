@@ -24,9 +24,9 @@ function modelOf(provider: string, model: string): string {
   return `${provider}/${model}`;
 }
 
-/** Writer and reviewer must be different models: the same `provider/model` is refused, whatever the thinking level. */
+/** Writer and reviewer must be different models: the same agent, provider and model is refused, whatever the thinking level. */
 export function sameModel(controller: EffectiveController, reviewer: EffectiveReviewer): boolean {
-  return modelOf(controller.provider, controller.model) === modelOf(reviewer.provider, reviewer.model);
+  return controller.agent === reviewer.agent && modelOf(controller.provider, controller.model) === modelOf(reviewer.provider, reviewer.model);
 }
 
 function firstFailure(items: readonly Result<unknown>[]): Failure | null {
@@ -72,7 +72,7 @@ export function settingsView(resolved: ResolvedSettings): FeatureSettingsView {
 
 /** The Pi process settings of the writer: the controller's, with the daemon's own time limit. */
 export function writerAgent(controller: EffectiveController): WriterAgent {
-  return { piBin: controller.piBin, provider: controller.provider, model: controller.model, thinking: controller.thinking, envPassthrough: controller.envPassthrough, timeoutMinutes: WRITER_TIMEOUT_MINUTES, skillPath: controller.skillPath, mcpServers: controller.mcpServers };
+  return { agent: controller.agent, piBin: controller.piBin, provider: controller.provider, model: controller.model, thinking: controller.thinking, envPassthrough: controller.envPassthrough, timeoutMinutes: WRITER_TIMEOUT_MINUTES, skillPath: controller.skillPath, mcpServers: controller.mcpServers };
 }
 
 export function modelName(agent: { readonly provider: string; readonly model: string }): string {
