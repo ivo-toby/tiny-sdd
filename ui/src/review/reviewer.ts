@@ -63,6 +63,14 @@ export function modelCallFailed(who: string, said: string | null | undefined): s
   return `The ${who} model call failed. The provider said: "${said}".${slow}`;
 }
 
+/** An answer that did not end normally; `length` is the model's limit on one answer, which thinking counts towards. */
+export function cutOff(who: string, stopReason: string): string {
+  if (stopReason !== 'length') {
+    return `The ${who}'s answer ended with "${stopReason}", so it may be cut off.`;
+  }
+  return `The ${who} model reached its limit for one answer before it was done, so nothing was written. Thinking counts towards that limit. Set "Thinking" lower in Settings, raise "maxTokens" for this model in Pi's models.json, or choose a model with a higher limit, then start again.`;
+}
+
 export class ReviewRun {
   readonly transcript = new Transcript();
   readonly listeners = new Set<ReviewListener>();
@@ -208,6 +216,6 @@ export class ReviewRun {
     if (stopReason === 'error') {
       return fail('REVIEW_RUN_FAILED', modelCallFailed(this.who, answer.value.errorMessage));
     }
-    return stopReason === null || stopReason === 'stop' ? ok(answer.value) : fail('REVIEW_OUTPUT_INVALID', `The ${this.who}'s answer ended with "${stopReason}", so it may be cut off.`);
+    return stopReason === null || stopReason === 'stop' ? ok(answer.value) : fail('REVIEW_OUTPUT_INVALID', cutOff(this.who, stopReason));
   }
 }
