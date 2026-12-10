@@ -5642,6 +5642,7 @@ a.fstep:hover {
 .turn-item.wait-row {
   display: block;
   background: transparent;
+}
 
 /* Run limits of a worker (#279): one closed line until wanted, so the row stays as quiet as before. */
 .worker-limits > summary {
