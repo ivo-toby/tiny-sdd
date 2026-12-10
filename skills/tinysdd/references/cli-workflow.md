@@ -504,10 +504,13 @@ the proof and are empty writable directories in the check. An acceptance
 recorded before that change reads stale once (`project dependency bytes
 changed`); rerun `feature accept`. The feature check always gets loopback
 (`localhost` resolves; on macOS through a Node `--require` shim in
-`NODE_OPTIONS`) and no other network. On macOS the check's `node_modules` is
-writable scratch made of links into the mount (workspace links resolve into the
-checked copy); on Linux it is bound read-only, so pass `--configLoader runner`
-when a vite/vitest config exists. An `argv` path under `node_modules/` without
+`NODE_OPTIONS`) and no other network. The check's `node_modules` is a
+writable scratch directory of links into the mount on macOS and Linux
+(workspace links resolve into the checked copy; on Linux the mount is bound
+read-only once below `/mnt/tinysdd`), so a vite/vitest config works without
+`--configLoader runner`. Within one run the top level can be shadowed (a check
+may replace a link or the whole target in its own scratch); the mount itself is
+never writable. An `argv` path under `node_modules/` without
 a mount refuses and names the missing `dependencyMounts`. An entry may declare
 `"docker": { "socket": "/var/run/docker.sock" }` (optional `daemonSocket`,
 default `/var/run/docker.sock`, for Ryuk). Then only that `feature accept`

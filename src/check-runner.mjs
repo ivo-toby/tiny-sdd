@@ -27,7 +27,8 @@ export const CHECK_LIMIT_DEFAULTS = Object.freeze({
   fileSizeBytes: 256 * MIB,
   // The candidate must fit, and /work inside the sandbox is a tmpfs of this
   // size. Like /tmp and /dev/shm it is RAM-backed, and RLIMIT_AS does not cover
-  // it, so up to scratchBytes + 2 * tmpfsBytes of memory can be used per check.
+  // it, so up to scratchBytes + 2 * tmpfsBytes (+ tmpfsBytes and 16 MiB for
+  // the links of a dependency mount) of memory can be used per check.
   scratchBytes: 512 * MIB,
   tmpfsBytes: 256 * MIB,
   storedOutputBytes: MIB,
@@ -101,6 +102,64 @@ const SANDBOX_ENV = Object.freeze(['PATH', 'HOME', 'CI', 'LANG', 'PWD']);
 const SETUP_PREFIX = 'tinysdd-setup: ';
 const SETUP_FAILURE_EXIT = 125;
 const COPY_AND_EXEC = `err=$(cp -a /input/. /work/ 2>&1) || { printf '${SETUP_PREFIX}copying the candidate into the sandbox failed: %s\\n' "$err" >&2; exit ${SETUP_FAILURE_EXIT}; }; exec "$@"`;
+// Linux dependency mounts (#280). The mount is bound read-only once, under
+// MOUNT_ROOT/<index>/<target> (so a package's real path still has a
+// node_modules above it), and /work/<target> becomes a real directory in the
+// /work tmpfs holding one link per top-level entry, as on macOS
+// (linkMountEntries): the tool caches are empty directories, a top-level link
+// keeps its text so a workspace link resolves into the work copy, and an @scope
+// directory is expanded one level. The links are made inside the sandbox by this
+// fixed prelude (node, with buffer names, so any byte in a name works; no
+// bwrap argument per entry, no host-side listing to go stale). Because a
+// package whose real path is below the bind follows the mount's own links,
+// MOUNT_ROOT/<index> also gets a link to each sibling of the target in the
+// work copy: ../../packages/core from the bind lands on /work/packages/core.
+const MOUNT_ROOT = '/mnt/tinysdd';
+// The links of /work/<target> live in the same /work tmpfs as the candidate,
+// which may use all of scratchBytes. A link longer than ~128 bytes costs a page,
+// so a mount gets this much more room (4,096 such links; the candidate budget
+// itself is unchanged, and the check can use at most this much extra).
+const MOUNT_LINK_HEADROOM_BYTES = 16 * 1024 * 1024;
+const MOUNT_PRELUDE = [
+  'const fs = require("node:fs");',
+  `const caches = ${JSON.stringify(MOUNT_CACHE_DIRECTORIES)}.map((name) => Buffer.from(name));`,
+  'const buf = (value) => (Buffer.isBuffer(value) ? value : Buffer.from(value));',
+  'const join = (dir, name) => Buffer.concat([buf(dir), Buffer.from("/"), buf(name)]);',
+  'function link(source, target, top) {',
+  '  for (const name of fs.readdirSync(source, { encoding: "buffer" })) {',
+  '    const from = join(source, name);',
+  '    const to = join(target, name);',
+  '    const info = fs.lstatSync(from);',
+  '    if (top && caches.some((cache) => cache.equals(name))) fs.mkdirSync(to, { mode: 0o700 });',
+  '    else if (info.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(from, { encoding: "buffer" }), to);',
+  '    else if (top && info.isDirectory() && name[0] === 0x40) { fs.mkdirSync(to, { mode: 0o700 }); link(from, to, false); }',
+  '    else fs.symlinkSync(from, to);',
+  '  }',
+  '}',
+  'try {',
+  '  const count = Number(process.argv[1]);',
+  '  const targets = process.argv.slice(2, 2 + count);',
+  '  for (const target of targets) fs.mkdirSync("/work/" + target, { recursive: true, mode: 0o700 });',
+  '  targets.forEach((target, index) => {',
+  '    const segments = target.split("/");',
+  `    const root = "${MOUNT_ROOT}/" + index;`,
+  '    for (let depth = 0; depth < segments.length; depth += 1) {',
+  '      const relative = segments.slice(0, depth).join("/");',
+  '      const from = relative === "" ? "/work" : "/work/" + relative;',
+  '      const into = relative === "" ? root : root + "/" + relative;',
+  '      fs.mkdirSync(into, { recursive: true });',
+  '      for (const name of fs.readdirSync(from, { encoding: "buffer" })) {',
+  '        if (!name.equals(Buffer.from(segments[depth]))) fs.symlinkSync(join(from, name), join(into, name));',
+  '      }',
+  '    }',
+  '  });',
+  `  targets.forEach((target, index) => link("${MOUNT_ROOT}/" + index + "/" + target, "/work/" + target, true));`,
+  '} catch (error) {',
+  '  process.stderr.write(String(error.code ?? "") + " " + String(error.syscall ?? "") + " " + String(error.message).slice(0, 200));',
+  '  process.exit(1);',
+  '}',
+].join(' ');
+const COPY_MOUNT_AND_EXEC = `err=$(cp -a /input/. /work/ 2>&1) || { printf '${SETUP_PREFIX}copying the candidate into the sandbox failed: %s\\n' "$err" >&2; exit ${SETUP_FAILURE_EXIT}; }; count=$1; shift; err=$(/opt/node/bin/node -e '${MOUNT_PRELUDE}' -- "$count" "$@" 2>&1) || { printf '${SETUP_PREFIX}preparing the dependency mounts failed: %s\\n' "$err" >&2; exit ${SETUP_FAILURE_EXIT}; }; shift "$count"; exec "$@"`;
 // bwrap 0.8 and later can stop the check from creating nested user namespaces.
 // It is probed once per bwrap, and an older or unwilling bwrap just runs without it.
 const USERNS_PROBE_ARGS = ['--unshare-all', '--unshare-user', '--disable-userns', '--cap-drop', 'ALL', '--ro-bind', '/usr', '/usr', '--ro-bind', '/bin', '/bin', '--ro-bind', '/lib', '/lib', '--ro-bind-try', '/lib64', '/lib64', '--', '/bin/true'];
@@ -771,13 +830,15 @@ export function sandboxArguments({ binaries, nodeRoot, input, hosts, mounts, lim
     '--remount-ro', '/dev',
     ...(hosts === undefined ? [] : ['--ro-bind', hosts, '/etc/hosts']),
     '--ro-bind', input, '/input',
-    '--size', String(limits.scratchBytes), '--tmpfs', '/work',
-    ...mounts.flatMap((mount) => ['--ro-bind', mount.source, `/work/${mount.target}`]),
+    '--size', String(limits.scratchBytes + (mounts.length === 0 ? 0 : MOUNT_LINK_HEADROOM_BYTES)), '--tmpfs', '/work',
+    ...(mounts.length === 0 ? [] : ['--size', tmpfsSize, '--tmpfs', MOUNT_ROOT]),
+    ...mounts.flatMap((mount, index) => ['--ro-bind', mount.source, `${MOUNT_ROOT}/${index}/${mount.target}`]),
     '--setenv', 'PATH', linuxPath(git), '--setenv', 'HOME', '/tmp', '--setenv', 'CI', '1', '--setenv', 'LANG', 'C.UTF-8',
     ...(git === null ? [] : Object.entries(GIT_ENV).flatMap(([name, value]) => ['--setenv', name, value])),
     ...dockerArgs,
     '--chdir', '/work',
-    '--', '/bin/sh', '-c', COPY_AND_EXEC, 'tinysdd-check', check.executable, ...check.argv.slice(1),
+    '--', '/bin/sh', '-c', mounts.length === 0 ? COPY_AND_EXEC : COPY_MOUNT_AND_EXEC,
+    'tinysdd-check', ...(mounts.length === 0 ? [] : [String(mounts.length), ...mounts.map((mount) => mount.target)]), check.executable, ...check.argv.slice(1),
   ];
 }
 
