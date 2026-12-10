@@ -80,6 +80,16 @@ function blockedStage(task: Task): TaskStage {
   return stage('later', null, 'quiet', { note: 'marked blocked in a review; needs a new go' });
 }
 
+const DEPENDENCY_MOUNT_MISSING = 'DEPENDENCY_MOUNT_MISSING';
+const DEPENDENCY_SENTENCE = "The project's dependencies are not installed. Install them in the project, for example with npm ci, then start again.";
+
+function launchErrorProblem(errorCode: string, errorMessage: string | null, code: string): Problem {
+  if (errorCode === DEPENDENCY_MOUNT_MISSING) {
+    return { sentence: errorMessage ?? DEPENDENCY_SENTENCE, code };
+  }
+  return { sentence: 'The worker could not run this part. Start it again, or open the run to see why.', code };
+}
+
 /** Why the worker's newest launch did not give a run, in a sentence a product manager can act on. */
 export function workerProblem(launch: Launch): Problem | null {
   if (launch.state === 'interrupted') {
@@ -90,7 +100,7 @@ export function workerProblem(launch: Launch): Problem | null {
   }
   if (launch.errorCode !== null) {
     const code = launch.errorMessage === null ? launch.errorCode : `${launch.errorCode}: ${launch.errorMessage}`;
-    return { sentence: 'The worker could not run this part. Start it again, or open the run to see why.', code };
+    return launchErrorProblem(launch.errorCode, launch.errorMessage, code);
   }
   if (launch.outcome === 'completed' || launch.outcome === null) {
     return null;

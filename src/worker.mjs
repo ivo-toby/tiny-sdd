@@ -10,11 +10,11 @@ import { workerRunner } from "./runners/index.mjs";
 import { WorkerError, executablePath, fail, writeJson } from "./worker-host.mjs";
 import { checkRunnerAvailable } from "./check-runner.mjs";
 import { parseChecksManifest } from "./checks-manifest.mjs";
-import { CHECK_TOOLS, createCheckChannel, identifyDependencyMounts } from "./check-channel.mjs";
+import { CHECK_TOOLS, createCheckChannel, dependencyMountMissingMessage, identifyDependencyMounts, missingDependencyMounts } from "./check-channel.mjs";
 import { compileContext, contextSizeMetrics } from "./context-compiler.mjs";
 import { buildMacosSandboxProfile } from "./macos-sandbox.mjs";
 import { startInferenceRelay } from "./inference-relay.mjs";
-import { containedSymlinkTarget, stableStringify as fsStableStringify } from "./fs-utils.mjs";
+import { containedSymlinkTarget, stableStringify as fsStableStringify, tinyError } from "./fs-utils.mjs";
 import { DEFAULT_RUNTIME_SCOPE, classifyFileScopeChange, detectFilesystemAliases, observedPathError, preparationPaths, unicodeCaseFold } from "./file-scope.mjs";
 import {
   COMPACTION_ANCHOR_ENV,
@@ -1732,6 +1732,12 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
   // The manifest defines immutable dependency mounts even when this host
   // cannot execute the declared checker.
   const checkManifest = checksDeclared ? parseChecksManifest(normalizedPacket.checks.text) : null;
+  // Refused before anything is written or any model is called: a missing mount
+  // (only when run_checks could use it; an unavailable host runs without) would otherwise surface as a raw lstat error from the identity step.
+  if (checkManifest && checkAvailability.available) {
+    const missing = await missingDependencyMounts(checkManifest, sourceRoot);
+    if (missing.length > 0) throw tinyError("DEPENDENCY_MOUNT_MISSING", dependencyMountMissingMessage(missing), { missing });
+  }
   // Mounts are identified before the prompt is built: a mount that cannot be
   // identified turns run_checks off for this run instead of blocking it (#195).
   let checkDependencies = null;
