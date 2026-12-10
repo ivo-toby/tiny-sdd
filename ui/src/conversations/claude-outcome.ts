@@ -1,15 +1,18 @@
 import { isRecord } from '../result.js';
-import type { AgentAnswer } from './harness.js';
+import type { AgentAnswer, TurnUsage } from './harness.js';
 import type { ConversationEvent } from '../api/conversation-contract.js';
 import { cap, MAX_RESULT_CHARS } from './limits.js';
 
-/** What one turn used, read from the result message. Costs are the SDK's own estimate and are null when it gave none. */
+/** What one turn used, read from the result message. Costs are the SDK's own estimate and are null when it gave none. The tokens are those of the turn; the cost needs `ClaudeCostMeter`. */
 export interface ClaudeTurnUsage {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cacheReadTokens: number;
   readonly cacheCreationTokens: number;
+  /** The session's running total, as the SDK gives it on every result. */
   readonly totalCostUsd: number | null;
+  /** What this turn alone cost; null when the SDK gave no cost or the session's earlier total is unknown. */
+  readonly turnCostUsd: number | null;
   readonly durationMs: number | null;
   readonly numTurns: number | null;
 }
@@ -45,9 +48,18 @@ export function usageOf(result: Record<string, unknown>): ClaudeTurnUsage {
     cacheReadTokens: number(usage['cache_read_input_tokens']),
     cacheCreationTokens: number(usage['cache_creation_input_tokens']),
     totalCostUsd: nullable(result['total_cost_usd']),
+    turnCostUsd: null,
     durationMs: nullable(result['duration_ms']),
     numTurns: nullable(result['num_turns']),
   };
+}
+
+/** The SDK counts cache reads and writes apart from input; zero everywhere means it reported nothing. */
+export function turnUsageOf(usage: ClaudeTurnUsage | null): TurnUsage | null {
+  if (usage === null || usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheCreationTokens === 0) {
+    return null;
+  }
+  return { input: usage.inputTokens, output: usage.outputTokens, cacheRead: usage.cacheReadTokens, cacheWrite: usage.cacheCreationTokens, reasoning: null, costUsd: usage.turnCostUsd !== null && usage.turnCostUsd > 0 ? usage.turnCostUsd : null };
 }
 
 function failureText(result: Record<string, unknown>, cause: string | undefined): string {

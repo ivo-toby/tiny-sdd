@@ -42,7 +42,7 @@ describe('the Claude harness against a fake SDK', () => {
     assert.equal(final?.type === 'text_final' ? final.text : '', 'Hello, you said: hello there');
     const answer = await harness.lastAnswer();
     assert.deepEqual(answer.ok && answer.value, { text: 'Hello, you said: hello there', stopReason: 'stop', errorMessage: null });
-    assert.deepEqual(harness.lastUsage(), { inputTokens: 10, outputTokens: 5, cacheReadTokens: 3, cacheCreationTokens: 2, totalCostUsd: 0.0123, durationMs: 12, numTurns: 1 });
+    assert.deepEqual(harness.lastUsage(), { inputTokens: 10, outputTokens: 5, cacheReadTokens: 3, cacheCreationTokens: 2, totalCostUsd: 0.0123, turnCostUsd: 0.0123, durationMs: 12, numTurns: 1 });
   });
 
   it('shows reasoning and a tool call with its arguments and result, under Pi\'s tool names', async () => {
@@ -137,7 +137,7 @@ describe('the Claude harness against a fake SDK', () => {
     await settled(r);
     const file = claudeStateFile(r.options('s').sessionFile);
     assert.equal(existsSync(file), true);
-    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { version: 1, sessionId: '11111111-2222-3333-4444-555555555555' });
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { version: 1, sessionId: '11111111-2222-3333-4444-555555555555', totalCostUsd: 0.0123 });
     await first.stop();
     const second = r.make(r.options('s'));
     assert.ok((await second.start()).ok);

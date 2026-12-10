@@ -5,8 +5,9 @@ import type { ConversationEvent, ConversationItem } from '../api/conversation-co
 import { ClaudeEventNormalizer } from './claude-events.js';
 import { itemsFromSession } from './claude-history.js';
 import { InputQueue } from './claude-input.js';
-import { turnOutcome, type ClaudeTurnUsage } from './claude-outcome.js';
+import { turnOutcome, turnUsageOf, type ClaudeTurnUsage } from './claude-outcome.js';
 import { prepareClaude, type PreparedClaude } from './claude-prepare.js';
+import { ClaudeCostMeter } from './claude-cost.js';
 import { readSessionId, writeSessionId } from './claude-state.js';
 import { CONTROLLER_NAMES, type AgentAnswer, type AgentNames, type ControllerHarness, type Disposition, type HarnessHandlers, type TurnUsage, type HarnessStartOptions } from './harness.js';
 
@@ -47,14 +48,6 @@ async function loadInstalledSdk(): Promise<ClaudeSdk> {
   return { query: sdk.query, getSessionMessages: sdk.getSessionMessages };
 }
 
-/** The SDK counts cache reads and writes apart from input; zero everywhere means it reported nothing. */
-function turnUsageOf(usage: ClaudeTurnUsage | null): TurnUsage | null {
-  if (usage === null || usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheCreationTokens === 0) {
-    return null;
-  }
-  return { input: usage.inputTokens, output: usage.outputTokens, cacheRead: usage.cacheReadTokens, cacheWrite: usage.cacheCreationTokens, reasoning: null, costUsd: usage.totalCostUsd !== null && usage.totalCostUsd > 0 ? usage.totalCostUsd : null };
-}
-
 class ClaudeHarness implements ClaudeControllerHarness {
   private query: ClaudeQuery | undefined;
   private sdk: ClaudeSdk | undefined;
@@ -74,6 +67,7 @@ class ClaudeHarness implements ClaudeControllerHarness {
   private onSettled: (() => void) | undefined;
   private readonly events: ClaudeEventNormalizer;
   private readonly agent: AgentNames;
+  private readonly cost: ClaudeCostMeter;
 
   constructor(
     private readonly options: HarnessStartOptions,
@@ -81,6 +75,7 @@ class ClaudeHarness implements ClaudeControllerHarness {
     private readonly settings: ClaudeHarnessOptions,
   ) {
     this.agent = options.agent ?? CONTROLLER_NAMES;
+    this.cost = new ClaudeCostMeter(options.sessionFile);
     this.events = new ClaudeEventNormalizer(randomBytes(ID_PREFIX_BYTES).toString('hex'), settings.now);
   }
 
@@ -274,7 +269,7 @@ class ClaudeHarness implements ClaudeControllerHarness {
     this.aborting = false;
     this.answer = outcome.answer;
     // A turn that ended without the SDK's own result (it was cut off) has no numbers: unknown, not zero.
-    this.usage = isRecord(result['usage']) ? outcome.usage : null;
+    this.usage = isRecord(result['usage']) ? this.cost.turn(outcome.usage) : null;
     for (const event of outcome.events) {
       this.emit(event);
     }

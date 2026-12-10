@@ -1290,7 +1290,10 @@ feature that used models before it has a part is listed. API: `FeatureSummary.us
 **Limits.** A model that reports no usage shows as unknown ("the model reported no use"), never as zero, and nothing is written to the
 ledger for that turn. "In" counts the input tokens the model reports; cache reads are named apart. The cost is the model's own estimate (Pi's
 `cost.total`, the SDK's `total_cost_usd`), not a bill; a model that prices nothing shows no cost, and the core's `usage record` has no cost
-field, so the cost lives only in the daemon's record: the Usage page shows tokens only. A turn whose process the daemon never heard back from
+field, so the cost lives only in the daemon's record: the Usage page shows tokens only. The SDK's `total_cost_usd` is the running total of
+the whole session, also after a resume, so the daemon stores what each turn added to it (`ClaudeCostMeter`) and keeps the total beside the
+session id. The first turn of a session that was begun before the total was kept shows no cost. The SDK's tokens are those of the turn, of
+the main agent only. A turn whose process the daemon never heard back from
 (it was killed, or the machine stopped) has no number. The interview, writer and reviewer of a build task (the review loop) are not recorded
 by this.
 
