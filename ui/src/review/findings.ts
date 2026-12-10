@@ -19,6 +19,8 @@ export interface Finding {
   readonly wrong: string;
   readonly expected: string;
   readonly why: string;
+  /** Given only by a confirming check. */
+  readonly about?: FindingAbout;
 }
 
 export type Verdict = 'clean' | 'findings';
@@ -44,7 +46,18 @@ const MAX_LINE = 10_000_000;
 const FENCE_OPEN = '```json';
 const FENCE_CLOSE = '```';
 const BLOCK_KEYS = ['tinysddReview', 'verdict', 'summary', 'findings'];
-const FINDING_KEYS = ['id', 'class', 'file', 'line', 'title', 'wrong', 'expected', 'why'];
+const FINDING_KEYS = ['id', 'class', 'file', 'line', 'title', 'wrong', 'expected', 'why', 'about'];
+const ABOUT = ['earlier', 'fix', 'new'] as const;
+
+/** In a confirming check: a finding of an earlier check that is still there, a defect the fix brought in, or anything else. */
+export type FindingAbout = (typeof ABOUT)[number];
+
+function aboutOf(value: unknown): FindingAbout | null | undefined {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  return ABOUT.find((known) => known === value);
+}
 
 function invalid(reason: string): Result<never> {
   return fail('REVIEW_OUTPUT_INVALID', `The reviewer's answer cannot be used: ${reason}`);
@@ -98,7 +111,11 @@ function parseFinding(raw: unknown, index: number): Result<Finding> {
   if (words === undefined) {
     return invalid(`${where} needs non-empty "id", "title", "wrong", "expected" and "why" within their size limits`);
   }
-  return ok({ ...words, severity, file, line: file === null ? null : line });
+  const about = aboutOf(raw['about']);
+  if (about === undefined) {
+    return invalid(`${where} has an "about" that is not "earlier", "fix" or "new"`);
+  }
+  return ok({ ...words, severity, file, line: file === null ? null : line, ...(about === null ? {} : { about }) });
 }
 
 function parseFindings(raw: unknown): Result<Finding[]> {

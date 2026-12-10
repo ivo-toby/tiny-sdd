@@ -75,14 +75,19 @@ export function judgedFindings(round: StoredRound): readonly Finding[] {
   return [...(validator === undefined ? [] : [validator]), ...(round.review.state === 'done' ? round.review.findings : [])];
 }
 
+/** Whether a finding asks for another round: its class reaches the threshold, and it is not something new that a confirming check came across. */
+export function asksRound(finding: Finding, round: StoredRound, threshold: Severity): boolean {
+  return atOrAbove(finding.severity, threshold) && !(round.review.confirms !== undefined && finding.about === 'new');
+}
+
 export function blockingOf(round: StoredRound, threshold: Severity): Finding[] {
-  return judgedFindings(round).filter((finding) => atOrAbove(finding.severity, threshold));
+  return judgedFindings(round).filter((finding) => asksRound(finding, round, threshold));
 }
 
 /** The newest round that was judged. */
 /** Findings below the threshold that the operator did not set aside: they ask for no round, but the writer fixes them in the next one. */
 export function smallOpenOf(round: StoredRound, threshold: Severity): Finding[] {
-  return judgedFindings(round).filter((finding) => !atOrAbove(finding.severity, threshold) && round.decisions[finding.id] !== 'left');
+  return judgedFindings(round).filter((finding) => !asksRound(finding, round, threshold) && round.decisions[finding.id] !== 'left');
 }
 
 export function judgedRound(loop: StoredDocLoop): StoredRound | undefined {
@@ -95,8 +100,8 @@ export function findingCounts(loop: StoredDocLoop): FindingCounts | null {
     return null;
   }
   const all = judgedFindings(round);
-  const above = all.filter((finding) => atOrAbove(finding.severity, loop.threshold));
-  const below = all.filter((finding) => !atOrAbove(finding.severity, loop.threshold));
+  const above = all.filter((finding) => asksRound(finding, round, loop.threshold));
+  const below = all.filter((finding) => !asksRound(finding, round, loop.threshold));
   return { aboveThreshold: above.length, belowThreshold: below.length, belowOpen: below.filter((finding) => round.decisions[finding.id] === undefined).length };
 }
 
@@ -107,7 +112,7 @@ function reasonView(reason: Reason | null): FeatureReason | null {
 export { reasonView };
 
 export function findingView(finding: Finding, round: StoredRound, threshold: Severity): FeatureFinding {
-  const above = atOrAbove(finding.severity, threshold);
+  const above = asksRound(finding, round, threshold);
   return {
     id: finding.id,
     round: round.n,
@@ -144,6 +149,7 @@ function reviewView(review: StoredReview, live: boolean): ReviewTurnView {
     summary: review.summary,
     counts: review.counts,
     reportPath: review.reportPath,
+    confirms: review.confirms ?? null,
     failure: reasonView(review.failure),
     live,
   };

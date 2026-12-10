@@ -1,3 +1,4 @@
+import type { Finding } from '../review/findings.js';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { countBySeverity, parseReviewOutput } from '../review/findings.js';
@@ -9,7 +10,7 @@ import { buildDocReviewMessage } from './prompts.js';
 import { renderDocReport, writeDocReport } from './report.js';
 import { modelName, resolveFeatureSettings } from './settings.js';
 import { endLoop, iso, loopOf, MAX_ATTEMPTS, runKey, type Ctx } from './step-kit.js';
-import { featureSessionFile, type StoredDocLoop } from './store.js';
+import { featureSessionFile, type StoredDocLoop, type StoredRound } from './store.js';
 import { recordRun, usageId } from './usage.js';
 
 export async function reviewingStep(ctx: Ctx): Promise<boolean> {
@@ -31,6 +32,29 @@ export async function reviewingStep(ctx: Ctx): Promise<boolean> {
   return runReviewer(ctx, loop);
 }
 
+/**
+ * A check after the writer fixed the findings of an earlier check only confirms: are they fixed, did the fix break something. So a run ends
+ * when its findings are dealt with, and does not go on for as long as a fresh read finds something. A check without a writer turn before
+ * it (the operator asked for a check of the text as it is) reads everything afresh.
+ */
+export function confirmsOf(loop: StoredDocLoop, round: StoredRound): { round: number; changed: string[] } | undefined {
+  const earlier = loop.rounds.findLast((item) => item.n < round.n && item.review.state === 'done');
+  if (earlier === undefined || round.writer.state === 'skipped') {
+    return undefined;
+  }
+  const changed = loop.rounds.filter((item) => item.n > earlier.n && item.n <= round.n).flatMap((item) => item.writer.changed);
+  return { round: earlier.n, changed: [...new Set(changed)].sort() };
+}
+
+function previousOf(loop: StoredDocLoop, n: number): { round: number; reportPath: string; findings: readonly Finding[] }[] {
+  return loop.rounds.filter((earlier) => earlier.n < n && earlier.review.state === 'done').map((earlier) => ({ round: earlier.n, reportPath: earlier.review.reportPath ?? '', findings: earlier.review.findings }));
+}
+
+/** What the reviewer hears of the rounds before this one: their findings, and what the plan checker refused. */
+function earlierOf(loop: StoredDocLoop, n: number): { previous: ReturnType<typeof previousOf>; refused: ReturnType<typeof refusedBefore> } {
+  return { previous: previousOf(loop, n), refused: refusedBefore(loop, n) };
+}
+
 /** What the plan checker refused in the rounds before this one. */
 function refusedBefore(loop: StoredDocLoop, n: number): { round: number; message: string }[] {
   return loop.rounds.flatMap((earlier) => (earlier.n < n && earlier.validation?.ok === false && earlier.validation.message !== null ? [{ round: earlier.n, message: earlier.validation.message }] : []));
@@ -46,7 +70,7 @@ async function runReviewer(ctx: Ctx, loop: StoredDocLoop): Promise<boolean> {
   }
   const doc = status.value.documents[ctx.doc];
   const round = lastRound(loop);
-  const previous = loop.rounds.filter((earlier) => earlier.n < round.n && earlier.review.state === 'done').map((earlier) => ({ round: earlier.n, reportPath: earlier.review.reportPath ?? '', findings: earlier.review.findings }));
+  const confirms = confirmsOf(loop, round);
   const message = buildDocReviewMessage({
     featureId: ctx.featureId,
     title: status.value.title,
@@ -55,13 +79,13 @@ async function runReviewer(ctx: Ctx, loop: StoredDocLoop): Promise<boolean> {
     maxRounds: loop.maxRounds,
     threshold: loop.threshold,
     context: contextFiles(status.value, ctx.doc),
-    previous,
-    refused: refusedBefore(loop, round.n),
+    ...earlierOf(loop, round.n),
+    ...(confirms === undefined ? {} : { confirms }),
     files: doc.files.map((file) => file.path),
     designSkipped: status.value.documents.design.state === 'skipped',
   });
   const { reviewer } = settings;
-  const started = host.transition(ctx.key, ctx.doc, ['reviewing'], (current) => withReview(current, { state: 'reviewing', startedAt: round.review.startedAt ?? iso(host), attempts: round.review.attempts + 1, digest: doc.digest, reviewer: modelName(reviewer.value) }));
+  const started = host.transition(ctx.key, ctx.doc, ['reviewing'], (current) => withReview(current, { state: 'reviewing', startedAt: round.review.startedAt ?? iso(host), attempts: round.review.attempts + 1, digest: doc.digest, reviewer: modelName(reviewer.value), ...(confirms === undefined ? {} : { confirms: confirms.round }) }));
   if (started === undefined) {
     return false;
   }

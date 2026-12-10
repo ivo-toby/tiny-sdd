@@ -200,6 +200,8 @@ export interface ReviewTurnView {
   readonly reportPath: string | null;
   readonly failure: FeatureReason | null;
   readonly live: boolean;
+  /** Set when this check only confirmed an earlier one (that round's number): its new findings ask for no round. */
+  readonly confirms?: number | null;
 }
 
 export interface DocumentRoundView {

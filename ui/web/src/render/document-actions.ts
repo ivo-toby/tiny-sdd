@@ -1,5 +1,5 @@
 import type { Allowed, DocName, DocumentView as Document, FeatureLoopState } from '../../../src/api/feature-contract.js';
-import { anotherRound, approveDocument, redraw, registerTasks, startDocument } from '../features-controller.js';
+import { anotherRound, approveDocument, redraw, registerTasks, checkWhole, startDocument } from '../features-controller.js';
 import { shortDate } from '../feature-steps.js';
 import { documentKey, features, flagOf, isBehind, setDraft, setFlag } from '../features-store.js';
 import { el, present } from '../dom.js';
@@ -80,7 +80,12 @@ function roundControls(view: Document, noteKey: string): { readonly button: HTML
       }
     });
   });
-  return { button, note: el('details', { class: 'feature-disclosure doc-note-details' }, el('summary', {}, 'Add a note for the next round'), note) };
+  // The round button fixes and then only confirms the fix; a fresh read of everything is the rarer wish, so it sits behind the disclosure.
+  const whole = featureButton({ label: 'Check the whole text again', busy: 'review-only', ghost: true, refusal: refusalOf(view.actions.round) }, () => {
+    void checkWhole();
+  });
+  const help = el('p', { class: 'muted help' }, 'The button above has the open points fixed and then only confirms that fix. A check of the whole text reads everything afresh and may find new points.');
+  return { button, note: el('details', { class: 'feature-disclosure doc-note-details' }, el('summary', {}, 'More: a note for the writer, or a fresh check'), note, help, whole) };
 }
 
 /** A text that exists while no check is running or done: nobody looked at it yet, or the last run failed or was stopped. */

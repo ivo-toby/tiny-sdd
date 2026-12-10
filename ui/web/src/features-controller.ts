@@ -282,6 +282,11 @@ export function anotherRound(note: string): Promise<boolean> {
   return onDocument('round', 'rounds', text === '' ? {} : { note: text });
 }
 
+/** A fresh check of the whole text as it is, with no writer turn before it. */
+export function checkWhole(): Promise<boolean> {
+  return onDocument('review-only', 'rounds', { reviewOnly: true });
+}
+
 export function stopDocument(): Promise<boolean> {
   return onDocument('stop', 'stop', {});
 }

@@ -78,3 +78,12 @@ describe('what the plan checker refused', () => {
     assert.match(buildDocReviewMessage({ ...base, refused: [{ round: 1, message: 'slice a expected output overlaps a preparation input: x.ts' }] }), /plan checker refused[^]*round 1: slice a expected output overlaps/u);
   });
 });
+
+describe('a confirming check', () => {
+  it('tells the reviewer what it confirms, what changed and how to mark a finding', () => {
+    const base = { featureId: 'f', title: null, doc: 'slices' as const, round: 2, maxRounds: 3, threshold: 'P2' as const, context: [], previous: [], files: ['a'], designSkipped: false };
+    assert.doesNotMatch(buildDocReviewMessage(base), /confirming check/u);
+    const message = buildDocReviewMessage({ ...base, confirms: { round: 1, changed: ['changes/f/slices/a/brief.md'] } });
+    assert.match(message, /confirming check of the check of round 1[^]*- changes\/f\/slices\/a\/brief\.md[^]*"about"/u);
+  });
+});

@@ -176,7 +176,6 @@ export function belowNode(view: DocumentView): Node[] {
 
 const rounds = createLiveRegistry();
 
-const CLASSES = ['P0', 'P1', 'P2', 'P3', 'P4'] as const;
 
 function findingLine(finding: FeatureFinding): HTMLLIElement {
   const row = (name: string, text: string): HTMLElement => el('div', { class: 'finding-row' }, el('span', { class: 'finding-label' }, name), el('p', { class: 'finding-text' }, text));
@@ -259,13 +258,14 @@ function findingGroup(title: string, findings: readonly FeatureFinding[]): Node[
   return findings.length === 0 ? [] : [el('h4', { class: 'round-group' }, `${title} (${String(findings.length)})`), el('ul', { class: 'finding-list' }, ...findings.map(findingLine))];
 }
 
-function roundBody(view: DocumentView, round: DocumentRoundView): Node[] {
+function roundBody(round: DocumentRoundView): Node[] {
   const { review, writer } = round;
-  const threshold = CLASSES.indexOf(view.loop?.threshold ?? 'P2');
-  const blocks = (finding: FeatureFinding): boolean => finding.source === 'validator' || CLASSES.indexOf(finding.class) <= threshold;
+  const blocks = (finding: FeatureFinding): boolean => finding.source === 'validator' || finding.aboveThreshold;
+  const confirming = typeof review.confirms === 'number' ? el('p', { class: 'round-who muted' }, `This check only confirmed round ${String(review.confirms)}: are its points fixed, and did the fix break anything. What it came across besides that is a small remark.`) : null;
   const changed = writer.changed.length === 0 ? '' : ` It changed ${writer.changed.join(', ')}.`;
   return present(
     el('p', { class: 'round-who muted' }, `Written by ${writer.model}, checked by ${review.reviewer}.${changed}`),
+    confirming,
     ...writerLines(round),
     useLineNode(round),
     validationLine(round),
@@ -281,7 +281,7 @@ function roundEl(view: DocumentView, round: DocumentRoundView, newest: boolean):
   const key = documentKey(features.open.projectId ?? '', view.feature.id, view.doc);
   const live = liveKeyOf(round) !== null;
   const outcome = roundOutcome(round);
-  const details = disclosure(`round:${key}:${String(round.n)}`, newest || live, [el('strong', {}, `Round ${String(round.n)}`), pillEl(outcome.tone, outcome.text), el('span', { class: 'round-when muted' }, formatTimestamp(round.startedAt))], ...roundBody(view, round));
+  const details = disclosure(`round:${key}:${String(round.n)}`, newest || live, [el('strong', {}, `Round ${String(round.n)}`), pillEl(outcome.tone, outcome.text), el('span', { class: 'round-when muted' }, formatTimestamp(round.startedAt))], ...roundBody(round));
   details.classList.add('round');
   return details;
 }

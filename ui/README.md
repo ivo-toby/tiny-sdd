@@ -963,6 +963,17 @@ binary and its version, and the upgrade to make (`tinysddBin` in the config or `
 never reads `.tinysdd` itself: every stage change, approval, skip and registration is one CLI call, and the CLI's own refusal comes back as
 `422 TINYSDD_ERROR` with its code in `error.cli` (for example `CHANGE_DIGEST_MISMATCH`, `CHANGE_DOC_NOT_APPROVED`).
 
+### A full check and a confirming check
+
+The first check of a document reads everything afresh. A check that follows a writer turn after an earlier finished check only **confirms**:
+is each earlier finding fixed, and did the fix break something. The reviewer marks every finding of such a check with `about`: `earlier` (still
+there), `fix` (brought in by the changes since) or `new` (anything else it came across). A `new` finding keeps its class, is listed with the
+small remarks and goes to the writer when a round runs, but it never asks for a round. A finding without `about` counts as before. So a run
+ends when its findings are dealt with; a fresh read that keeps finding one more point no longer keeps it going. The price: a real defect the
+first check missed does not hold the approval back; it shows as a remark. A check with no writer turn before it (`"reviewOnly": true`, the
+button "Check the whole text again") reads everything afresh. The reviewer also hears what the plan checker refused in earlier rounds, so it
+does not ask for a change the plan cannot hold.
+
 ### Settings
 
 | Key | Default | Meaning |

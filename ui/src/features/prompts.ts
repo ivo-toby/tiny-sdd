@@ -140,6 +140,8 @@ export interface ReviewMessageInput {
   readonly context: readonly string[];
   readonly previous: readonly PreviousRoundText[];
   /** What the plan checker refused in earlier rounds: a change the plan cannot hold, so asking for it again cannot be met. */
+  /** Set for a confirming check: the round it confirms and the files the writer changed since. */
+  readonly confirms?: { readonly round: number; readonly changed: readonly string[] };
   readonly refused?: readonly { readonly round: number; readonly message: string }[];
   /** The files the CLI lists for the document now. */
   readonly files: readonly string[];
@@ -158,6 +160,18 @@ function previousLines(previous: readonly PreviousRoundText[]): string[] {
   return [
     'Findings of earlier rounds. Check each one against the document now: fixed, or still there.',
     ...previous.flatMap((round) => [`Round ${String(round.round)} (report: ${round.reportPath}):`, ...(round.findings.length === 0 ? ['- no findings'] : round.findings.map((finding) => `- ${findingLine(finding)}`))]),
+    '',
+  ];
+}
+
+function confirmLines(confirms: ReviewMessageInput['confirms']): string[] {
+  if (confirms === undefined) {
+    return [];
+  }
+  return [
+    `This is a confirming check of the check of round ${String(confirms.round)}, not a fresh review of the whole document. Judge two things: whether each finding of earlier rounds is fixed, and whether what the writer changed since broke something.`,
+    ...(confirms.changed.length === 0 ? [] : ['The writer changed since that check:', ...confirms.changed.map((file) => `- ${file}`)]),
+    'Give every finding the extra field "about": "earlier" for a finding of an earlier round that is still there, "fix" for a defect the changes since that check brought in, "new" for anything else you come across. A "new" finding keeps its honest class and is reported and fixed along, but it does not ask for another round.',
     '',
   ];
 }
@@ -181,6 +195,7 @@ export function buildDocReviewMessage(input: ReviewMessageInput): string {
     '',
     ...(input.context.length === 0 ? [] : ['Documents before it (its contract):', ...input.context.map((file) => `- ${file}`), '']),
     ...(input.designSkipped ? ['The operator skipped the design. design.md is a stub and feature-checks.json may hold a placeholder check; do not report them as defects of the plan, but judge whether the slices carry what the brief asks for.', ''] : []),
+    ...confirmLines(input.confirms),
     ...previousLines(input.previous),
     ...refusedLines(input.refused),
     'Now review the document as your instructions say. End with the fenced json block.',

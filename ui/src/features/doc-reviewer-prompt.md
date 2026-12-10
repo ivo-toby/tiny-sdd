@@ -65,4 +65,4 @@ Rules for the block:
 
 - `verdict` is `"clean"` only when you have no finding at all, nits included, and then `findings` is `[]`. Otherwise it is `"findings"`.
 - `class` is one of `P0`, `P1`, `P2`, `P3`, `P4`. `file` is a relative path or `null`; `line` is a whole number or `null`. `id` is unique within the block.
-- The block is machine-read. A block that is missing, cut off, followed by text, or not valid JSON counts as a failed review, never as a clean one. Do not put the block in a longer fence, and do not add fields.
+- The block is machine-read. A block that is missing, cut off, followed by text, or not valid JSON counts as a failed review, never as a clean one. Do not put the block in a longer fence, and do not add fields. The one exception: when the task message asks for it, each finding also has `about`.

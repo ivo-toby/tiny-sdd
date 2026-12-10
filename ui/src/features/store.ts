@@ -74,6 +74,8 @@ export interface StoredReview {
   readonly counts: SeverityCounts | null;
   readonly reportPath: string | null;
   readonly failure: Reason | null;
+  /** Set when this check only confirms an earlier one: the round whose findings it judges. Its "new" findings ask for no round. */
+  readonly confirms?: number;
 }
 
 export type Decision = 'sent' | 'left';

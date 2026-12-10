@@ -1,11 +1,11 @@
 import { usageOf } from './usage-views.js';
 import type { Allowed, DocName, FeatureLoopData, FeatureStopData } from '../api/feature-contract.js';
 import type { LoopProject } from '../review/ports.js';
-import { atOrAbove, type Finding } from '../review/findings.js';
+import type { Finding } from '../review/findings.js';
 import { fail, ok, type Err, type ErrorCode, type Failure, type Result } from '../result.js';
 import type { Core, Prepared } from './core.js';
 import { noProject } from './core.js';
-import { isActive, judgedFindings, judgedRound, lastRound, loopView, newRound, smallOpenOf, usedRounds } from './model.js';
+import { asksRound, blockingOf, isActive, judgedFindings, judgedRound, lastRound, loopView, newRound, smallOpenOf, usedRounds } from './model.js';
 import { modelName, resolveFeatureSettings } from './settings.js';
 import { endLoop, featureKey, type Ctx } from './step-kit.js';
 import type { StoredDocLoop, StoredRound } from './store.js';
@@ -137,7 +137,7 @@ export async function startRun(core: Core, target: Target, request: RunRequest):
 /** Everything of the last check the writer would get: the serious findings and the small remarks not set aside. */
 function blockingCount(loop: StoredDocLoop): number {
   const round = judgedRound(loop);
-  return round === undefined ? 0 : judgedFindings(round).filter((finding) => atOrAbove(finding.severity, loop.threshold)).length + smallOpenOf(round, loop.threshold).length;
+  return round === undefined ? 0 : blockingOf(round, loop.threshold).length + smallOpenOf(round, loop.threshold).length;
 }
 
 /** One more round on a run that ended: the writer revises with what is open, the reviewer looks again. */
@@ -206,7 +206,7 @@ function locate(loop: StoredDocLoop | undefined, doc: DocName, findingId: string
   if (loop === undefined || round === undefined || finding === undefined) {
     return fail('FEATURE_FINDING_NOT_FOUND', `The ${doc} has no finding "${findingId}" in its newest reviewed round.`);
   }
-  if (atOrAbove(finding.severity, loop.threshold)) {
+  if (asksRound(finding, round, loop.threshold)) {
     return fail('FEATURE_NOT_POSSIBLE', `Finding ${finding.id} is at or above the threshold (${loop.threshold}); it goes to the writer anyway.`);
   }
   return ok({ loop, round, finding });
