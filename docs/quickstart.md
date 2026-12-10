@@ -711,11 +711,13 @@ stale once (`project dependency bytes changed`) when its mounts held
 secret-named package files or those caches; rerun `tinysdd feature accept` to
 refresh it.
 
-On macOS the check's `node_modules` is a writable scratch directory of links
-into the retained mount, so Vite's `.vite-temp` works without flags, and
-top-level workspace links (`@scope/pkg -> ../../packages/pkg`) resolve into the
-checked copy, as on Linux. On Linux the mount is bound read-only, so a vite or
-vitest config file needs `--configLoader runner` (vitest 3.1+). An `argv` path
+The check's `node_modules` is a writable scratch directory over the retained
+mount on both platforms, so Vite's `.vite-temp` works without flags (no
+`--configLoader runner` needed), and top-level workspace links
+(`@scope/pkg -> ../../packages/pkg`) resolve into the checked copy. On macOS
+the entries are links into the mount; on Linux each top-level entry is bound
+read-only below the scratch directory. In both, a check can add top-level
+scratch entries but cannot change the mount's own content. An `argv` path
 under `node_modules/` without a dependency mount refuses with
 `FEATURE_INTEGRATION_CONFIG` and says to declare
 `"dependencyMounts": ["node_modules"]`.
