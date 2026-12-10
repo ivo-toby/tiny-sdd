@@ -42,7 +42,8 @@ export interface Prepared {
 }
 
 const STOP_TIMEOUT_MS = 10_000;
-const DETACH_TIMEOUT_MS = 10_000;
+/** A busy machine starts the daemon slowly; half a minute before `start --detach` gives up waiting. */
+const DETACH_TIMEOUT_MS = 30_000;
 const POLL_INTERVAL_MS = 50;
 const HEALTH_TIMEOUT_MS = 2000;
 const MS_PER_SECOND = 1000;
@@ -238,7 +239,8 @@ export async function startDetached(prepared: Prepared): Promise<Result<PidInfo>
     }
     await sleep(POLL_INTERVAL_MS);
   }
-  const reason = progress.exited ? 'The daemon exited during startup' : 'The daemon did not answer /health in time';
+  // A daemon that is only slow keeps starting; the message says so instead of calling it a failed start.
+  const reason = progress.exited ? 'The daemon exited during startup' : 'The daemon did not answer /health in time. It was not stopped and may still be starting: check with "tiny-sdd-ui status"';
   return fail('START_FAILED', `${reason}. See ${logFilePath(prepared.config.dataDir)}.`);
 }
 
