@@ -347,7 +347,7 @@ export function decisionNodes(view: Document, shown: Document, projectId: string
       ...deciding,
       approvedLine(view),
       // Why a button is off stands above the buttons: below them it was read as a footnote.
-      ...reasons(view, behind),
+      ...(needsDecision(view) ? reasons(view, behind) : []),
       settingsLink(view, projectId),
       actionsRow(view, projectId, round, behind),
       decide ? round.note : null,
