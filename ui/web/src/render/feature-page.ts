@@ -175,6 +175,7 @@ export function createFeaturePage(): FeaturePage {
       root.hidden = !active;
       documentPage.update(state);
       if (!active) {
+        parts.leave();
         return;
       }
       drawFeature({ state, route, slots, parts, changes, conversationsSlot, documentPage });
@@ -201,6 +202,9 @@ function showOnly(drawing: Drawing, step: FeatureStepName | null): void {
   hide(slots.idea.root, step !== 'idea');
   hide(documentPage.root, step === null || !isDocStep(step));
   hide(slots.buildingHead, step !== 'build');
+  if (step !== 'build') {
+    drawing.parts.leave();
+  }
   hide(slots.done.root, step !== 'accepted');
 }
 

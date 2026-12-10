@@ -15,6 +15,8 @@ export interface LiveSpec {
   /** Who works: `reviewer`, `writer`. */
   readonly who: string;
   readonly url: (after: number) => string;
+  /** Called with the line of what the model does now, each time a step arrives. */
+  readonly onNow?: (text: string) => void;
 }
 
 export function liveKey(projectId: string, taskId: string, round: number): string {
@@ -80,7 +82,9 @@ function openLive(spec: LiveSpec): Live {
         seq = frame.seq;
         items = applyEvent(items, frame.event, frame.seq).items;
         log.sync(items);
-        status.replaceChildren(progressText(spec.who, items));
+        const now = progressText(spec.who, items);
+        status.replaceChildren(now);
+        spec.onNow?.(now);
       }
     });
     next.addEventListener('resync', () => {

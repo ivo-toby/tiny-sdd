@@ -78,7 +78,7 @@ function partText(view: ProjectView, task: Task): string {
 }
 
 /** "Part 7 of 8: the check command", or the part alone when the brief has no title. The id has its own label. */
-function headingOf(view: ProjectView, task: Task): string {
+export function headingOf(view: ProjectView, task: Task): string {
   const part = partOf(view, task);
   const title = plainTitle(task.title, task.id);
   if (part === null) {

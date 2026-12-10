@@ -38,6 +38,7 @@ export function createLoosePage(): LoosePage {
       const { route, snapshot } = state;
       root.hidden = route.name !== 'loose';
       if (route.name !== 'loose') {
+        parts.leave();
         return;
       }
       if (snapshot?.id !== route.projectId) {

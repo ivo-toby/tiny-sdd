@@ -10,7 +10,7 @@ const CAPTION_TONE: Readonly<Record<Column, string>> = { go: 'turn', build: 'qui
 
 /** A chip leads to the card of its task when the inbox has one, else to the task. */
 function chipEl(projectId: string, chip: BoardChip, hasCard: boolean): HTMLLIElement {
-  const link = el('a', { class: `chip chip-${chip.tone} mono`, href: hasCard ? `#card-${chip.taskId}` : taskPath(projectId, chip.taskId) }, chip.taskId);
+  const link = el('a', { class: `chip chip-${chip.tone} mono`, href: hasCard ? `#card-${chip.taskId}` : taskPath(projectId, chip.taskId) }, chip.tone === 'live' && el('span', { class: 'pulse', 'aria-hidden': 'true' }), chip.taskId);
   if (hasCard) {
     link.addEventListener('click', (event) => {
       const card = document.getElementById(`card-${chip.taskId}`);

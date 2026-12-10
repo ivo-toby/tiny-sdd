@@ -1182,7 +1182,7 @@ the current step. A feature without written texts (a legacy one) has only the bu
    field for each open question, the text with its remarks beside it (comments, proposals shown as old and new text with "Use this text", the small
    remarks of the check: they need no answer and are fixed in the next round, unless you choose "Leave this one as it is"), and the review rounds, the file, version and digest and the models behind one
    disclosure "History and technical details".
-5. **Building**: the board of this feature's parts and their cards (what waits for your go or OK), the button **Changes so far +N −M** to the diff
+5. **Building**: the board of this feature's parts and, under it, the list of the parts that are not done yet (see [The list of parts and the part that is working](#the-list-of-parts-and-the-part-that-is-working)), the button **Changes so far +N −M** to the diff
    view limited to the feature (the feature diff; the numbers come from it, nothing is invented), and the conversations button.
 6. **Done**: the delivered parts, what it cost, and the final changes.
 
@@ -1207,6 +1207,32 @@ feature / step.
 - **No report link.** There is no route that reads a review report, so a round shows the report's path in the project with a copy button.
 - **Redraws.** Text in forms and the open state of rounds survive redraws; the page follows the daemon's events, so a file changed outside the
   daemon appears at the next event or when an approval is refused.
+
+### The list of parts and the part that is working
+
+Under the board of step 5 (and of "Without a feature", which uses the same section and behaves the same) is the list of every part that is not
+done, in the order the parts run. A part keeps its place from its first go until it is done, and then it is only in the Done lane:
+
+- a part that waits for you shows its **card**, as before (go, OK, send back, start a worker);
+- a part a model works on shows the **working card**, in the same frame: a pulsing dot, the part's number and title, one sentence ("A worker is
+  building this part." / "A worker is fixing what the reviewer found." / "The reviewer is reading the result (round 2)." / "The result is being
+  checked." / "The worker is being stopped." / "The result is being accepted by itself."), how long it has worked ("for 4 min", from the start
+  of the launch, or the loop's last change for the reviewer) and a line "Now: ..." with the newest activity (the last tool the worker used or
+  what it said; for the reviewer the step count and the last step). It has no buttons;
+- a part that waits for something else (an earlier part, or the reviewer that starts soon) is one light line with what it waits for, in the
+  words of the board ("Waits: needs T-003 first");
+- "Nothing waits for you here." shows only when the list is empty.
+
+The working card has a closed disclosure **Watch it work**. Open, it shows the live transcript in a box of fixed height with its own scrollbar,
+which follows the newest line while you are at the bottom of the box, and the link "Open the full run" (the run page for a worker, the part's page
+for the reviewer). A worker is watched through its run (`/api/projects/:id/runs/:run/stream`, the stream of the Runs page, with its own
+`EventSource` and its own rows in `web/src/render/working-run.ts`, not the Runs page's view), a reviewer through its round
+(`web/src/render/review-live.ts`). The streams open when the working card appears, not when the disclosure opens, so the "Now" line moves while
+it is closed; they close when the part stops working, when another step is shown or when the page is left. The card, its open state and its
+transcript are kept across the redraw that every snapshot causes; a new run or round of the same part (a fix after a review) starts a fresh
+transcript in the same card and keeps the disclosure as it was. A worker whose run folder does not exist yet has no transcript to offer. The
+verifying and accepting states of the loop have no stream, so they show the sentence only. The chips of the board that are live carry the same
+pulsing dot. The daemon's API did not change: the run comes from the launch of the snapshot, the round and the time from the review loop.
 
 ### The interview
 

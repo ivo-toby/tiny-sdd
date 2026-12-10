@@ -5558,3 +5558,88 @@ a.fstep:hover {
 .doc-files-technical .doc-files {
   margin-top: 6px;
 }
+
+/* A part a model works on: the frame of a card, with a line of who works and a closed "Watch it work". */
+.chip .pulse {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.working-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0 4px;
+}
+
+.working-now {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.working-now:empty {
+  display: none;
+}
+
+.working-watch > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.working-box {
+  max-height: 260px;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.working-box .review-live {
+  margin: 0;
+}
+
+.working-run-state {
+  margin: 0 0 8px;
+}
+
+.working-run-list {
+  font-size: 12px;
+}
+
+.working-foot {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.working-foot:empty {
+  display: none;
+}
+
+/* A part that waits for something else: one light line, no frame of a card. */
+.wait-row {
+  padding: 6px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+}
+
+.wait-row .wait-title {
+  color: var(--ink-2);
+}
+
+.wait-row .task-id {
+  margin-left: 6px;
+}
+
+.turn-item.working-card {
+  background: var(--panel);
+  border-color: var(--line);
+}
+
+.turn-item.wait-row {
+  display: block;
+  background: transparent;
+}
