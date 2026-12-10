@@ -85,6 +85,11 @@ holds for the root.
   those commands in a row, each on one click and with no other follow-up, and the
   one file the daemon writes for them: a remark under `docs/reviews/<task>/`,
   never under `.tinysdd`).
+- **Contract with the CLI:** `ui/src/tinysdd/CONTRACT.md` lists every command the daemon runs, the answer fields
+  it reads and the error codes it handles. `ui/src/tinysdd/contract-*.test.ts` run the real CLI against it, and
+  `tests/ui-contract.test.mjs` fails in the core's own suite when a CLI change drops or retypes one of those fields.
+  Change the CLI answer, the daemon's parser, `CONTRACT.md` and that table together. Fixtures recorded from the CLI
+  are re-recorded with `npm run record-fixtures` in `ui/`; the `handmade-*` ones are checked against real output.
 - **Version:** `ui/package.json` carries the same version as the root; the release
   step keeps them equal.
 

@@ -26,7 +26,7 @@ export interface StubControl {
   readonly passthrough: Readonly<Record<string, string>>;
 }
 
-const DONE = 'handmade-action-done.json';
+const DONE = 'task-approve.json';
 
 const DEFAULT_REPLAY: Readonly<Record<string, string>> = {
   status: 'status.json',
@@ -34,20 +34,20 @@ const DEFAULT_REPLAY: Readonly<Record<string, string>> = {
   'phase status': 'phase-status.json',
   'usage report': 'usage-report.json',
   'feature report': 'feature-report.json',
-  worker: 'handmade-worker-help-new.json',
-  'worker set --help': 'handmade-worker-set-help-new.json',
-  change: 'handmade-change-help.json',
-  'change list': 'handmade-change-list-empty.json',
-  'worker status': 'handmade-worker-status-finished.json',
+  worker: 'worker-help-new.json',
+  'worker set --help': 'worker-set-help-new.json',
+  change: 'change-help.json',
+  'change list': 'change-list-empty.json',
+  'worker status': 'worker-status-finished.json',
   'config show': 'config-show.json',
   models: 'handmade-models.json',
   'task approve': DONE,
   'task apply': DONE,
-  'task verify': 'handmade-verify-passed.json',
+  'task verify': 'verify-passed.json',
   'task review': DONE,
   'feature accept': DONE,
   'worker start': 'handmade-worker-start.json',
-  'worker stop': 'handmade-worker-stop.json',
+  'worker stop': 'worker-stop.json',
 };
 
 /** A stand-in for the tinysdd CLI: replays recorded output, or misbehaves as `control.json` says. */

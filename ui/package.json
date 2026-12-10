@@ -16,6 +16,7 @@
     "lint": "eslint --max-warnings 0 .",
     "test": "npm run build && node --test \"dist/**/*.test.js\"",
     "test:browser": "npm run build && node --test --test-concurrency=2 e2e/*.test.ts",
+    "record-fixtures": "node dist/tinysdd/record-fixtures.js",
     "gate": "npm run build && npm run typecheck && npm run lint && npm run test"
   },
   "devDependencies": {
