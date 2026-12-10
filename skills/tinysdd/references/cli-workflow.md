@@ -1247,6 +1247,13 @@ means all checks in order). It uses the separate host sandbox runner
 An unavailable host records the reason and
 keeps the no-check tool surface. `worker start` and `worker run` repeat the
 same `run_checks unavailable: ...` warning on stderr; `--json` keeps stdout to
+A declared dependency mount that is not a directory in the project (for example
+`node_modules` when the dependencies were never installed) makes `worker start`
+and `worker run` refuse before anything is written or any model is called, with
+`DEPENDENCY_MOUNT_MISSING` ("The project's dependencies are not installed: the
+folder node_modules is missing. Install them in the project, for example with
+npm ci, then start again."). `change register` registers the task anyway and adds
+a `DEPENDENCY_MOUNT_MISSING` entry to `warnings`.
 one JSON result. Dependency mounts cannot overlap allowed
 paths. Symlinks inside a mount may point anywhere inside the project (npm
 workspace links). A mount that cannot be fingerprinted (a symlink leaving the

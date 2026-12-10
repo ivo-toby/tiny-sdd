@@ -31,6 +31,18 @@ describe('stageOf: every status of a task lands in a column', () => {
     }
   });
 
+  it('tells a missing dependency folder in plain words and does not suggest starting again as a fix', () => {
+    const t = task('T');
+    const message = "The project's dependencies are not installed: the folder node_modules is missing. Install them in the project, for example with npm ci, then start again.";
+    const refused = stageOf(view({ tasks: [t], launches: [launch('T', { state: 'finished', outcome: null, errorCode: 'DEPENDENCY_MOUNT_MISSING', errorMessage: message })] }), t);
+    assert.equal(refused.problem?.sentence, message);
+    assert.doesNotMatch(refused.problem.sentence, /open the run/u);
+    assert.equal(refused.problem.code, `DEPENDENCY_MOUNT_MISSING: ${message}`);
+    const bare = stageOf(view({ tasks: [t], launches: [launch('T', { state: 'finished', outcome: null, errorCode: 'DEPENDENCY_MOUNT_MISSING' })] }), t);
+    assert.match(bare.problem?.sentence ?? '', /dependencies are not installed/u);
+    assert.equal(bare.problem?.code, 'DEPENDENCY_MOUNT_MISSING');
+  });
+
   it('shows a run that failed, was stopped or was interrupted at the worker step, with a sentence and the code after it', () => {
     const t = task('T');
     const failed = stageOf(view({ tasks: [t], launches: [launch('T', { state: 'finished', outcome: 'failed' })] }), t);
