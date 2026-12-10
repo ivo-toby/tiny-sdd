@@ -685,12 +685,6 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
     ...slices.flatMap((item) => [item.value.brief, item.value.context, item.value.checks, ...item.value.protect]),
     ...(constitution === undefined ? [] : [constitution.path, constitution.approval]),
   ]);
-  const preparationFiles = [...preparationPaths].sort().map((preparationPath) => {
-    const retained = files.get(preparationPath) ?? sourceSnapshots.get(preparationPath);
-    return retained
-      ? { path: preparationPath, exists: true, bytes: retained.bytes, sha256: retained.sha256 }
-      : { path: preparationPath, exists: false };
-  });
   for (const slice of slices) {
     const outputs = [...slice.value.implementationFiles, ...slice.value.sliceTests];
     const localProtect = [...new Set([...change.featureTests, ...slice.value.protect])];
@@ -709,6 +703,13 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
       addSnapshot(sourceSnapshots, protectedFile);
     }
   }
+  // After the loop above: it snapshots the protected files, and a protected file that no slice cites as an interface is in no earlier snapshot.
+  const preparationFiles = [...preparationPaths].sort().map((preparationPath) => {
+    const retained = files.get(preparationPath) ?? sourceSnapshots.get(preparationPath);
+    return retained
+      ? { path: preparationPath, exists: true, bytes: retained.bytes, sha256: retained.sha256 }
+      : { path: preparationPath, exists: false };
+  });
   const expectedOwners = new Map();
   const ownershipWarnings = [];
   for (const slice of slices) {
