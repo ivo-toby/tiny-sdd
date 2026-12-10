@@ -27,8 +27,8 @@ export const CHECK_LIMIT_DEFAULTS = Object.freeze({
   fileSizeBytes: 256 * MIB,
   // The candidate must fit, and /work inside the sandbox is a tmpfs of this
   // size. Like /tmp and /dev/shm it is RAM-backed, and RLIMIT_AS does not cover
-  // it, so up to scratchBytes + 2 * tmpfsBytes (+ tmpfsBytes for the
-  // links of a dependency mount) of memory can be used per check.
+  // it, so up to scratchBytes + 2 * tmpfsBytes (+ tmpfsBytes and 16 MiB for
+  // the links of a dependency mount) of memory can be used per check.
   scratchBytes: 512 * MIB,
   tmpfsBytes: 256 * MIB,
   storedOutputBytes: MIB,
@@ -115,6 +115,11 @@ const COPY_AND_EXEC = `err=$(cp -a /input/. /work/ 2>&1) || { printf '${SETUP_PR
 // MOUNT_ROOT/<index> also gets a link to each sibling of the target in the
 // work copy: ../../packages/core from the bind lands on /work/packages/core.
 const MOUNT_ROOT = '/mnt/tinysdd';
+// The links of /work/<target> live in the same /work tmpfs as the candidate,
+// which may use all of scratchBytes. A link longer than ~128 bytes costs a page,
+// so a mount gets this much more room (4,096 such links; the candidate budget
+// itself is unchanged, and the check can use at most this much extra).
+const MOUNT_LINK_HEADROOM_BYTES = 16 * 1024 * 1024;
 const MOUNT_PRELUDE = [
   'const fs = require("node:fs");',
   `const caches = ${JSON.stringify(MOUNT_CACHE_DIRECTORIES)}.map((name) => Buffer.from(name));`,
@@ -132,11 +137,12 @@ const MOUNT_PRELUDE = [
   '  }',
   '}',
   'try {',
-  '  for (let index = 0; index < Number(process.argv[1]); index += 1) {',
-  '    const target = process.argv[2 + index];',
+  '  const count = Number(process.argv[1]);',
+  '  const targets = process.argv.slice(2, 2 + count);',
+  '  for (const target of targets) fs.mkdirSync("/work/" + target, { recursive: true, mode: 0o700 });',
+  '  targets.forEach((target, index) => {',
   '    const segments = target.split("/");',
   `    const root = "${MOUNT_ROOT}/" + index;`,
-  '    fs.mkdirSync("/work/" + target, { recursive: true, mode: 0o700 });',
   '    for (let depth = 0; depth < segments.length; depth += 1) {',
   '      const relative = segments.slice(0, depth).join("/");',
   '      const from = relative === "" ? "/work" : "/work/" + relative;',
@@ -146,8 +152,8 @@ const MOUNT_PRELUDE = [
   '        if (!name.equals(Buffer.from(segments[depth]))) fs.symlinkSync(join(from, name), join(into, name));',
   '      }',
   '    }',
-  '    link(root + "/" + target, "/work/" + target, true);',
-  '  }',
+  '  });',
+  `  targets.forEach((target, index) => link("${MOUNT_ROOT}/" + index + "/" + target, "/work/" + target, true));`,
   '} catch (error) {',
   '  process.stderr.write(String(error.code ?? "") + " " + String(error.syscall ?? "") + " " + String(error.message).slice(0, 200));',
   '  process.exit(1);',
@@ -824,7 +830,7 @@ export function sandboxArguments({ binaries, nodeRoot, input, hosts, mounts, lim
     '--remount-ro', '/dev',
     ...(hosts === undefined ? [] : ['--ro-bind', hosts, '/etc/hosts']),
     '--ro-bind', input, '/input',
-    '--size', String(limits.scratchBytes), '--tmpfs', '/work',
+    '--size', String(limits.scratchBytes + (mounts.length === 0 ? 0 : MOUNT_LINK_HEADROOM_BYTES)), '--tmpfs', '/work',
     ...(mounts.length === 0 ? [] : ['--size', tmpfsSize, '--tmpfs', MOUNT_ROOT]),
     ...mounts.flatMap((mount, index) => ['--ro-bind', mount.source, `${MOUNT_ROOT}/${index}/${mount.target}`]),
     '--setenv', 'PATH', linuxPath(git), '--setenv', 'HOME', '/tmp', '--setenv', 'CI', '1', '--setenv', 'LANG', 'C.UTF-8',

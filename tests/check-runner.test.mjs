@@ -628,14 +628,35 @@ describe('check runner', { skip: SKIP }, () => {
   });
 
   test('a mount that cannot be linked is a setup failure, not a partial mount (#280)', async () => {
-    // Long names make every link a page of the /work tmpfs, which is 1 MiB here.
+    // Long names make every link a page of the /work tmpfs: 6,000 of them exceed the 16 MiB of headroom.
     const dependencies = await makeDir({});
-    await Promise.all(Array.from({ length: 600 }, (_, index) => mkdir(join(dependencies, `${String(index).padStart(4, '0')}${'x'.repeat(240)}`))));
+    await Promise.all(Array.from({ length: 6000 }, (_, index) => mkdir(join(dependencies, `${String(index).padStart(4, '0')}${'x'.repeat(240)}`))));
     const candidate = await makeDir({ 'probe.mjs': "console.log('ran');\n" });
     await assert.rejects(
       run(candidate, { argv: ['node', 'probe.mjs'] }, { dependencyMounts: [{ source: dependencies, target: 'node_modules' }], limits: { scratchBytes: 1024 * 1024 } }),
       (error) => error.code === 'CHECK_RUNNER_UNAVAILABLE' && /preparing the dependency mounts failed/u.test(JSON.stringify(error.details)),
     );
+  });
+
+  test('a candidate that fills its scratch budget still gets its mount links (#280)', async () => {
+    const dependencies = await makeDir({});
+    await Promise.all(Array.from({ length: 40 }, (_, index) => mkdir(join(dependencies, `${String(index).padStart(2, '0')}${'y'.repeat(200)}`))));
+    const candidate = await makeDir({ 'big.bin': 'z'.repeat(2 * 1024 * 1024 - 16 * 1024), 'probe.mjs': "import { readdirSync } from 'node:fs';\nconsole.log(readdirSync('node_modules').length);\n" });
+    const result = await run(candidate, { argv: ['node', 'probe.mjs'] }, { dependencyMounts: [{ source: dependencies, target: 'node_modules' }], limits: { scratchBytes: 2 * 1024 * 1024 } });
+    assert.equal(result.exitCode, 0, result.output.text);
+    assert.equal(result.output.text.trim(), '40');
+  });
+
+  test('with two mounts every sibling link sees the directories the other mount creates (#280)', async () => {
+    const first = await makeDir({ 'ws-user/index.js': "module.exports = require('../via');\n" });
+    // Followed from inside the first mount's bind, this lands in the second mount's target.
+    await symlink('../packages/app/node_modules/inner', join(first, 'via'));
+    const second = await makeDir({ 'inner/index.js': 'module.exports = 5;\n' });
+    // The candidate has no packages directory: the second mount creates it.
+    const candidate = await makeDir({ 'probe.cjs': "console.log(require('ws-user'));\n" });
+    const result = await run(candidate, { argv: ['node', 'probe.cjs'] }, { dependencyMounts: [{ source: first, target: 'node_modules' }, { source: second, target: 'packages/app/node_modules' }] });
+    assert.equal(result.exitCode, 0, result.output.text);
+    assert.equal(result.output.text.trim(), '5');
   });
 
   test('a nested mount target keeps .bin working and its caches writable (#280)', async () => {
@@ -1610,14 +1631,21 @@ describe('check runner', { skip: SKIP }, () => {
       const hosts = bwrapArgs.indexOf('/etc/hosts') - 2;
       assert.equal(bwrapArgs[hosts], '--ro-bind');
       assert.ok(bwrapArgs[hosts + 1].startsWith(`${scratchRoot}/tinysdd-check-`) && bwrapArgs[hosts + 1].endsWith('/hosts'));
-      assert.ok(sequence('--size', String(512 * MIB), '--tmpfs', '/work'));
+      assert.ok(sequence('--size', String(512 * MIB + 16 * MIB), '--tmpfs', '/work'), 'a mount gives /work headroom for its links');
       assert.ok(!bwrapArgs.includes('--bind'), 'nothing writable is bound from the host');
       assert.ok(bwrapArgs.indexOf('/work') < bwrapArgs.indexOf('/mnt/tinysdd/0/node_modules'), 'the dependency mounts come after the /work tmpfs');
       // The wrapper is fixed text and the argv follows it as separate arguments.
       const wrapper = bwrapArgs.lastIndexOf('--') + 1;
       assert.deepEqual(bwrapArgs.slice(wrapper, wrapper + 2), ['/bin/sh', '-c']);
       assert.match(bwrapArgs[wrapper + 2], /^err=\$\(cp -a \/input\/\. \/work\/ 2>&1\) \|\| \{ printf 'tinysdd-setup: /u);
-      assert.doesNotMatch(bwrapArgs[wrapper + 2], /t\.test\.mjs|--test/u);
+      // Nothing of the check (its executable, argv or the mount targets) is in the script text: it is identical for another check and target.
+      const scriptOf = (args) => args[args.indexOf('/bin/sh') + 2];
+      const variant = (mounts) => sandboxArguments({ binaries: { bwrap: '/usr/bin/bwrap' }, nodeRoot: '/n', input: '/i', mounts, limits: CHECK_LIMIT_DEFAULTS, check: { id: 'x', argv: ['/usr/bin/other', '--flag'], executable: '/usr/bin/other' }, processLimit: 1, nestedUserns: 'disabled' });
+      assert.equal(bwrapArgs[wrapper + 2], scriptOf(variant([{ source: '/s', target: 'other/dir' }])));
+      assert.doesNotMatch(bwrapArgs[wrapper + 2], /t\.test\.mjs|--test|other\/dir|\/usr\/bin\/other/u);
+      // The script without a mount is fixed too, and runs no node.
+      assert.equal(scriptOf(variant([])), scriptOf(sandboxArguments({ binaries: { bwrap: '/usr/bin/bwrap' }, nodeRoot: '/n', input: '/i', mounts: [], limits: CHECK_LIMIT_DEFAULTS, check: { id: 'y', argv: ['node', 'a.mjs'], executable: '/opt/node/bin/node' }, processLimit: 1, nestedUserns: 'disabled' })));
+      assert.doesNotMatch(scriptOf(variant([])), /node/u);
       // With a mount the wrapper builds its links first; a failure there is a setup failure (exit 125), never a partial mount.
       assert.match(bwrapArgs[wrapper + 2], /-- "\$count" "\$@" 2>&1\) \|\| \{ printf 'tinysdd-setup: preparing the dependency mounts failed: %s\\n' "\$err" >&2; exit 125; \}; shift "\$count"; exec "\$@"$/u);
       assert.deepEqual(bwrapArgs.slice(wrapper + 3), ['tinysdd-check', '1', 'node_modules', '/opt/node/bin/node', '--test', 't.test.mjs']);

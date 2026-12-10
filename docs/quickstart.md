@@ -720,7 +720,11 @@ checked copy, also when a third-party package imports a workspace package. On
 macOS the links point into the retained mount. On Linux the mount is bound
 read-only once, below `/mnt/tinysdd/<n>/<target>` (so a package's real path is
 there, not under `/work`), and the links are made inside the sandbox; a mount
-with thousands of top-level entries starts as fast as a small one. On Linux the tool
+with thousands of top-level entries adds about a second at 6,000 entries. The
+sibling links that send a workspace link inside the mount to the work copy are
+taken before the check starts, so a directory the check creates later is not
+reachable through a mount link followed from inside the hidden bind (it still
+resolves from `/work/<target>`). On Linux the tool
 caches are empty directories even when the project has a link or file of that
 name (macOS keeps a link). Within one run a check can add top-level entries, delete or repoint a
 top-level link, or rename the whole target aside and create its own, so
