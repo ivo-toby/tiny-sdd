@@ -1596,9 +1596,18 @@ a.button {
 
 .action-warnings {
   margin: 4px 0 0;
-  padding-left: 20px;
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+
+.action-warnings summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.action-warnings ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
 }
 
 .task-action-title {

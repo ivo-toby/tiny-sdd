@@ -150,7 +150,11 @@ describe('task actions in a browser', () => {
     harness.stub.set({ delayMs: 0 });
     assert.deepEqual(commands('task approve').at(-1), 'task approve --id=T-001 --by=ivo --reason=Brief, checks and allowed paths read and agreed.');
     assert.equal(commands('worker start').at(-1), 'worker start --task=T-001');
-    await page.locator('.action-notice').getByText('Warning from tinysdd: run_checks unavailable: no sandbox').waitFor();
+    // The CLI's warnings are behind a closed disclosure, not in the operator's face.
+    const notes = page.locator('.action-notice details');
+    assert.equal(await notes.getByText('run_checks unavailable: no sandbox').isVisible(), false);
+    await notes.getByText(/^\d+ technical notes?$/u).click();
+    await notes.getByText('run_checks unavailable: no sandbox').waitFor();
     // The next time the name is known and the line says what will be recorded.
     projectBecomes('waiting');
     await card.getByText(/^as ivo · note “Brief, checks and allowed paths read and agreed\.” · change/u).waitFor();

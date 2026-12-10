@@ -101,7 +101,24 @@ export function actionControl(projectId: string, plan: ActionPlan): HTMLElement 
   return el('div', { class: 'action', 'data-action': plan.kind }, open ? confirmForm(projectId, plan, entry) : el('div', { class: 'action-row' }, runButton(projectId, plan, entry), helpButton(plan.kind), errorLine(entry)));
 }
 
-/** What the last action did, with the CLI's warnings, until the operator dismisses it. */
+/** The notice whose technical notes the operator opened; a redraw of the page keeps them open. */
+let opened: unknown = null;
+
+/** The CLI's warnings, closed until asked for: they are about the worker's set-up, not about what to do next. */
+function technicalNotes(notice: { readonly warnings: readonly string[] }): HTMLElement | null {
+  const count = notice.warnings.length;
+  if (count === 0) {
+    return null;
+  }
+  const details = el('details', { class: 'action-warnings' }, el('summary', {}, count === 1 ? '1 technical note' : `${String(count)} technical notes`), el('ul', {}, ...notice.warnings.map((warning) => el('li', {}, warning))));
+  details.open = opened === notice;
+  details.addEventListener('toggle', () => {
+    opened = details.open ? notice : null;
+  });
+  return details;
+}
+
+/** What the last action did, until the operator dismisses it; the CLI's warnings are behind "technical notes". */
 export function noticeNodes(): Node[] {
   const { notice } = actionState;
   if (notice === null) {
@@ -109,12 +126,5 @@ export function noticeNodes(): Node[] {
   }
   const dismiss = el('button', { type: 'button', class: 'button small ghost' }, 'Dismiss');
   dismiss.addEventListener('click', dismissNotice);
-  return [
-    el(
-      'div',
-      { class: 'action-notice', role: 'status' },
-      el('p', {}, notice.text, ' ', dismiss),
-      notice.warnings.length === 0 ? null : el('ul', { class: 'action-warnings' }, ...notice.warnings.map((warning) => el('li', {}, `Warning from tinysdd: ${warning}`))),
-    ),
-  ];
+  return [el('div', { class: 'action-notice', role: 'status' }, el('p', {}, notice.text, ' ', dismiss), technicalNotes(notice))];
 }
