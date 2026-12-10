@@ -27,6 +27,7 @@ import {
 import {
   defaultConfig,
   loadProfile,
+  parseLimitOption,
   resolveConfig,
   validateConfigDocument,
   validateProfileReference,
@@ -1165,6 +1166,22 @@ function publicWorkerEntry(worker) {
   };
 }
 
+// --timeout-ms / --max-tool-calls: write the given keys into workers.<name>.limits,
+// remove a key given as "default", and leave the other limit keys alone.
+function applyLimitOptions(next, options) {
+  const requested = [['timeoutMs', '--timeout-ms'], ['maxToolCalls', '--max-tool-calls']]
+    .filter(([key]) => options[key] !== undefined)
+    .map(([key, flag]) => [key, parseLimitOption(flag, typeof options[key] === 'number' ? String(options[key]) : options[key])]);
+  if (requested.length === 0) return;
+  const limits = { ...(next.limits ?? {}) };
+  for (const [key, value] of requested) {
+    if (value === 'default') delete limits[key];
+    else limits[key] = value;
+  }
+  if (Object.keys(limits).length === 0) delete next.limits;
+  else next.limits = limits;
+}
+
 // The worker type and OpenCode config file a `worker set` leaves behind. A Pi
 // worker has no config file, so one is refused for it, and switching an OpenCode
 // worker to Pi drops the file.
@@ -1195,14 +1212,14 @@ function resolveWorkerKind(existing, options) {
 // route nobody measured.
 export async function setWorker(projectRoot, options = {}) {
   const name = validateTaskId(options.worker);
-  const provided = ['provider', 'model', 'profile', 'type', 'opencodeConfig'].filter((key) => options[key] !== undefined);
+  const provided = ['provider', 'model', 'profile', 'type', 'opencodeConfig', 'timeoutMs', 'maxToolCalls'].filter((key) => options[key] !== undefined);
   return withWorkerConfig(projectRoot, async ({ root, document, local, state }) => {
     refuseLocalOverride(local, name, 'worker');
     const existing = Object.hasOwn(document.workers, name) ? document.workers[name] : undefined;
     if (existing === undefined && (options.provider === undefined || options.model === undefined)) {
       throw tinyError('INVALID_ARGUMENT', `worker ${name} does not exist; worker set needs --provider and --model to create it`);
     }
-    if (existing !== undefined && provided.length === 0) throw tinyError('INVALID_ARGUMENT', 'worker set needs at least one of --provider, --model, --profile, --type or --opencode-config');
+    if (existing !== undefined && provided.length === 0) throw tinyError('INVALID_ARGUMENT', 'worker set needs at least one of --provider, --model, --profile, --type, --opencode-config, --timeout-ms or --max-tool-calls');
     const provider = requireText(options.provider ?? existing.provider, 'provider');
     const model = requireText(options.model ?? existing.model, 'model');
     const modelChanged = existing === undefined || model !== existing.model;
@@ -1215,6 +1232,7 @@ export async function setWorker(projectRoot, options = {}) {
     const next = { ...(existing ?? {}), type: kind.type, provider, model };
     if (kind.opencodeConfig === undefined) delete next.opencodeConfig;
     else next.opencodeConfig = kind.opencodeConfig;
+    applyLimitOptions(next, options);
     let profile;
     if (selection === undefined) {
       profile = existing?.profile === undefined ? workerProfileInfo('none') : workerProfileInfo('config', await loadProfile(root, existing.profile));
@@ -1238,7 +1256,7 @@ export async function setWorker(projectRoot, options = {}) {
     return {
       worker: name,
       created,
-      changed: created || stableStringify(publicWorkerEntry(next)) !== stableStringify(previous),
+      changed: created || stableStringify(publicWorkerEntry(next)) !== stableStringify(previous) || stableStringify(next.limits) !== stableStringify(existing.limits),
       previous: previous ?? null,
       current: publicWorkerEntry(next),
       profile,

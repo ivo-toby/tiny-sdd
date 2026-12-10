@@ -10,7 +10,7 @@ import { bearer, errorCode, eventually, json, sameOrigin, send, startHarness, ty
 
 const BASE = '/api/projects/alpha';
 const LAUNCH = 'launch-00000000-0000-4000-8000-000000000001';
-const PASSTHROUGH = Object.fromEntries(['config show', 'models', 'worker', 'worker set', 'worker remove', 'worker default'].map((key) => [key, REAL_CLI]));
+const PASSTHROUGH = Object.fromEntries(['config show', 'models', 'worker', 'worker set', 'worker set --help', 'worker remove', 'worker default'].map((key) => [key, REAL_CLI]));
 
 function profile(id: string, route: string, status: string): { id: string } & Record<string, unknown> {
   return { schemaVersion: 1, id, status, model: { route, contextWindow: 64000, parallel: 2 }, runtime: { thinking: 'medium', reasoning: true }, limits: { timeoutMs: 600000 }, responseBudget: { maxTokens: 16384 }, instructions: '', benchmarks: [] };
@@ -106,7 +106,7 @@ describe('worker routes with the real CLI', () => {
   it('lists the workers with their profile state, the default, and the CLI support', async () => {
     const reply = await call(h, 'GET', '/workers', { headers: bearer() });
     assert.equal(reply.status, 200, reply.text);
-    assert.deepEqual(dataOf(reply)['support'], { ok: true, message: null, missing: [] });
+    assert.deepEqual(dataOf(reply)['support'], { ok: true, message: null, missing: [], limits: true, limitsMessage: null });
     assert.equal(dataOf(reply)['defaultWorker'], 'coder');
     const coder = workersOf(reply).find((worker) => worker['name'] === 'coder');
     const second = workersOf(reply).find((worker) => worker['name'] === 'second');
@@ -163,6 +163,35 @@ describe('worker routes with the real CLI', () => {
     const foreign = await call(h, 'PUT', '/workers/coder', { body: { profile: 'gemma-v1' } });
     assert.equal(cliCode(foreign), 'PROFILE_ROUTE_MISMATCH');
     assert.equal(cliCode(await call(h, 'PUT', '/workers/ghost', { body: { model: 'x' } })), 'INVALID_ARGUMENT');
+  });
+
+  it('sets and removes the run limits through worker set, in milliseconds, and reports where each comes from', async () => {
+    const limitsOf = (reply: Reply, name: string): unknown => workersOf(reply).find((worker) => worker['name'] === name)?.['limits'];
+    const before = limitsOf(await call(h, 'GET', '/workers', { headers: bearer() }), 'second');
+    assert.deepEqual(before, { timeoutMs: { value: 600000, source: 'profile' }, maxToolCalls: { value: 100, source: 'default' } });
+    const set = await call(h, 'PUT', '/workers/second', { body: { timeoutMs: 1_800_000, maxToolCalls: 250 } });
+    assert.equal(set.status, 200, set.text);
+    assert.deepEqual(limitsOf(set, 'second'), { timeoutMs: { value: 1_800_000, source: 'worker' }, maxToolCalls: { value: 250, source: 'worker' } });
+    const workers = configOnDisk(h)['workers'];
+    assert.ok(isRecord(workers) && isRecord(workers['second']));
+    assert.deepEqual(workers['second']['limits'], { timeoutMs: 1_800_000, maxToolCalls: 250 });
+    const cleared = await call(h, 'PUT', '/workers/second', { body: { timeoutMs: null, maxToolCalls: null } });
+    assert.equal(cleared.status, 200, cleared.text);
+    assert.deepEqual(limitsOf(cleared, 'second'), before);
+    const after = configOnDisk(h)['workers'];
+    assert.ok(isRecord(after) && isRecord(after['second']));
+    assert.equal(Object.hasOwn(after['second'], 'limits'), false);
+  });
+
+  it('refuses a limit the daemon can see is wrong, and shows the CLI refusal for one it cannot', async () => {
+    for (const body of [{ timeoutMs: 0 }, { timeoutMs: 1.5 }, { maxToolCalls: '10' }, { maxToolCalls: -1 }]) {
+      const refused = await call(h, 'PUT', '/workers/second', { body });
+      assert.equal(errorCode(refused), 'INVALID_BODY', JSON.stringify(body));
+    }
+    const tooLong = await call(h, 'PUT', '/workers/second', { body: { timeoutMs: 3_600_001 } });
+    assert.equal(tooLong.status, 422);
+    assert.equal(cliCode(tooLong), 'INVALID_ARGUMENT');
+    assert.match(reply(tooLong), /--timeout-ms must be a whole number from 1 to 3600000/u);
   });
 
   it('refuses a change and a removal while a launch of that worker runs, and says so in the list', async () => {
@@ -241,5 +270,36 @@ describe('worker routes with a CLI that has no worker set', () => {
     }
     const asked = h.stub.calls().filter((args) => args.some((word) => ['set', 'remove', 'default'].includes(word)));
     assert.deepEqual(asked, []);
+  });
+});
+
+describe('worker routes with a CLI whose worker set has no run limit flags', () => {
+  let h: Harness;
+
+  before(async () => {
+    h = await startHarness();
+    h.stub.set({ replay: { 'worker set --help': 'handmade-worker-set-help-old.json' } });
+  });
+  after(async () => {
+    await h.close();
+  });
+
+  it('lists the workers with their limits and says the limits cannot be changed', async () => {
+    const reply = await call(h, 'GET', '/workers', { headers: bearer() });
+    assert.equal(reply.status, 200, reply.text);
+    const support = dataOf(reply)['support'];
+    assert.ok(isRecord(support));
+    assert.equal(support['ok'], true);
+    assert.equal(support['limits'], false);
+    assert.match(String(support['limitsMessage']), /no --timeout-ms and --max-tool-calls/u);
+    const qwen = workersOf(reply).find((worker) => worker['name'] === 'qwen');
+    assert.deepEqual(qwen?.['limits'], { timeoutMs: { value: 600000, source: 'default' }, maxToolCalls: { value: null, source: 'default' } });
+  });
+
+  it('refuses a limit with TINYSDD_WORKER_UNSUPPORTED and runs no worker set', async () => {
+    const refused = await call(h, 'PUT', '/workers/qwen', { body: { timeoutMs: 900_000 } });
+    assert.equal(refused.status, 409);
+    assert.equal(errorCode(refused), 'TINYSDD_WORKER_UNSUPPORTED');
+    assert.deepEqual(h.stub.calls().filter((args) => args.includes('set') && !args.includes('--help')), []);
   });
 });

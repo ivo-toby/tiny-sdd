@@ -22,7 +22,7 @@ function launchesOf(project: Available, name: string): WorkerLaunch[] {
 }
 
 async function entryOf(deps: WorkerDeps, project: Available, worker: ConfiguredWorker, defaultWorker: string | null): Promise<Result<WorkerEntry>> {
-  const base = { name: worker.name, type: worker.type, provider: worker.provider, model: worker.model, opencodeConfig: worker.opencodeConfig, isDefault: worker.name === defaultWorker, source: worker.source, launches: launchesOf(project, worker.name) };
+  const base = { name: worker.name, type: worker.type, provider: worker.provider, model: worker.model, opencodeConfig: worker.opencodeConfig, limits: worker.limits, isDefault: worker.name === defaultWorker, source: worker.source, launches: launchesOf(project, worker.name) };
   if (worker.profileRef === null) {
     return ok({ ...base, profile: null });
   }

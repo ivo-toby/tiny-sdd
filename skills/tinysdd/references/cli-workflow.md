@@ -643,7 +643,7 @@ Change workers of an existing project (writes only the worker keys of
 `defaultWorker`, `warnings` and the resulting `config`):
 
 ```sh
-tinysdd worker set --worker NAME [--type pi|opencode] [--provider ID] [--model ID] [--opencode-config PATH] [--profile ID|PATH]
+tinysdd worker set --worker NAME [--type pi|opencode] [--provider ID] [--model ID] [--opencode-config PATH] [--profile ID|PATH] [--timeout-ms N|default] [--max-tool-calls N|default]
 tinysdd worker default --worker NAME
 tinysdd worker remove --worker NAME
 ```
@@ -669,6 +669,14 @@ the next `worker start` uses the new settings, existing runs keep what they
 recorded, and a qualification of the old identity no longer matches (a warning,
 a refusal in `enforce` mode). A foreground `worker run` is invisible to the
 commands.
+
+`--timeout-ms N` and `--max-tool-calls N` set `limits.timeoutMs` (1 to
+3600000, default 600000) and `limits.maxToolCalls` (1 to 10000, default 100)
+with the config loader's rules and leave the other `limits` keys alone; the
+value `default` removes the key, so the default (or the profile's limit) applies
+again. `config show` reports the effective values under `config.workers.<name>.limits`
+and where each comes from under `provenance.workers.<name>.limitSources`
+(`worker`, `profile` or `default`).
 
 Worker per task and escalation:
 

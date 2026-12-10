@@ -386,8 +386,8 @@ const COMMANDS = [
   {
     command: 'worker set',
     group: 'Worker config',
-    summary: 'Create a worker or change its type, provider, model, OpenCode config file or profile in .tinysdd/config.json; a new model gets the profile measured on its route.',
-    usage: 'tinysdd [--json] [--project PATH] worker set --worker NAME [--type pi|opencode] [--provider ID] [--model ID] [--opencode-config PATH] [--profile ID|PATH]',
+    summary: 'Create a worker or change its type, provider, model, OpenCode config file, profile or run limits in .tinysdd/config.json; a new model gets the profile measured on its route.',
+    usage: 'tinysdd [--json] [--project PATH] worker set --worker NAME [--type pi|opencode] [--provider ID] [--model ID] [--opencode-config PATH] [--profile ID|PATH] [--timeout-ms N|default] [--max-tool-calls N|default]',
     flags: [
       { flag: '--worker NAME', description: 'worker to create or change', required: true },
       { flag: '--provider ID', description: 'provider id; required with --model when creating' },
@@ -395,6 +395,8 @@ const COMMANDS = [
       { flag: '--profile ID|PATH', description: 'explicit profile, required when several match the route' },
       { flag: '--type pi|opencode', description: 'worker type; a new worker is pi unless told otherwise, and an existing worker keeps its type' },
       { flag: '--opencode-config PATH', description: 'absolute path to the OpenCode config file that defines the provider; required for an opencode worker, refused for pi' },
+      { flag: '--timeout-ms N|default', description: 'time one run may take before it is stopped, 1 to 3600000 (default 600000); "default" removes the setting' },
+      { flag: '--max-tool-calls N|default', description: 'tool calls one run may make, 1 to 10000 (default 100); "default" removes the setting' },
     ],
     example: 'tinysdd worker set --worker coder --provider pi --model qwen3-30b',
   },

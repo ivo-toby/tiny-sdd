@@ -391,7 +391,15 @@ by keyboard and fits a phone.
     why in one sentence). Changing a worker's type is allowed when the result is a valid
     config; the file path is not kept for a Pi worker. The page shows the profile the CLI would use for the chosen model and whether it is
     measured, proposed or absent, **Save** (sends only what changed), **Make default**,
-    **Remove** (asks twice), and a form to add a worker. A refusal of the CLI shows
+    **Remove** (asks twice), and a form to add a worker. Each row has a closed **Run limits**
+    line (what applies now, for example "10 min (default), 100 tool calls (default)") that opens
+    two number fields: **Time limit (minutes)** (whole minutes, default 10, at most 60; the page
+    sends milliseconds as `--timeout-ms`) and **Tool calls** (default 100; `--max-tool-calls`).
+    An empty field means the default and shows it as its placeholder (or the profile's value,
+    when the profile sets one); emptying a saved value sends `default`, which removes it from
+    the config. The other limit keys of the worker are not touched. With a CLI whose `worker set`
+    lists no `--timeout-ms` and `--max-tool-calls` the fields show what applies, are disabled and
+    say why in one sentence. A refusal of the CLI shows
     next to its field, or on the row when it names none; unsaved text in a row
     survives redraws and re-reads. With a CLI that lacks those commands the rows are
     read only, under one sentence that says what to upgrade. The daemon fields (host, port, folders)
@@ -1380,10 +1388,10 @@ refusal is `422 TINYSDD_ERROR` with the CLI's own `cli: { code, message }`.
 
 | Route | Does |
 | --- | --- |
-| `GET /api/projects/:id/workers` | `WorkersData`: `support` (`ok`, `message`, `missing`), `defaultWorker` and `workers[]` with `name`, `type` (`pi` or `opencode`), `provider`, `model`, `opencodeConfig` (the config file path of an OpenCode worker, else null), `profile` (`id`, `status`, `state` measured or proposed; null without one), `isDefault`, `source` (`config.json` or `config.local.json`) and `launches` (the starting, running or stopping launches of that worker). Reads `config show`, one `config show --worker` per worker with a profile, and the snapshot's launches. |
+| `GET /api/projects/:id/workers` | `WorkersData`: `support` (`ok`, `message`, `missing`, and `limits` / `limitsMessage`: whether `worker set --help` lists `--timeout-ms` and `--max-tool-calls`), `defaultWorker` and `workers[]` with `name`, `type` (`pi` or `opencode`), `provider`, `model`, `opencodeConfig` (the config file path of an OpenCode worker, else null), `profile` (`id`, `status`, `state` measured or proposed; null without one), `limits` (`timeoutMs` and `maxToolCalls`, each `{ value, source }` with source `worker`, `profile` or `default`, from `config show`), `isDefault`, `source` (`config.json` or `config.local.json`) and `launches` (the starting, running or stopping launches of that worker). Reads `config show`, one `config show --worker` per worker with a profile, and the snapshot's launches. |
 | `GET /api/projects/:id/workers/profiles?model=ID` | What `worker set` would find for that model, from `tinysdd models --route`: `candidates[]` (`id`, `status`, `state`, `pass1`) and the CLI's `warnings`. One candidate is used, several need a choice, none leaves the worker without a profile. |
 | `GET /api/projects/:id/workers/opencode-models?path=ABSOLUTE` | The provider and model names of one OpenCode config file: `providers[]` (`id`, `models[]`) and `skipped`, the number of providers left out because only openai-compatible providers can run. It reads the same two shapes as the core's OpenCode runner (`provider.<id>` with `npm`, or `providers.<id>` with `package`; a model is a key of `models`) and sends names only: never a key, URL, header or other value. `unavailable` is null when the names are listed. A relative path is `400 INVALID_QUERY`. A file that is missing, is not a file, is too large, is not JSON or has no usable provider is still a `200` with empty `providers` and one plain sentence in `unavailable` that carries no detail of the file, so the page can show it without an error in the console. |
-| `PUT /api/projects/:id/workers/:name` | `{ type?, opencodeConfig?, provider?, model?, profile? }`, at least one; `type` is `pi` or `opencode`, `opencodeConfig` an absolute path, the rest one word each: `tinysdd worker set --worker NAME ...`. Creates the worker (the CLI wants provider and model then) or changes the given fields. Answers `{ change, workers }`: `change` has `created`, `changed`, `profile` (`selectedBy`, `id`, `status`, `state` measured, proposed or absent, `previous`) and the CLI's `warnings`. |
+| `PUT /api/projects/:id/workers/:name` | `{ type?, opencodeConfig?, provider?, model?, profile?, timeoutMs?, maxToolCalls? }`, at least one; `timeoutMs` (milliseconds) and `maxToolCalls` are whole numbers of at least 1, or `null` to remove the worker's own value (`--timeout-ms=default`); a CLI without those flags answers `409 TINYSDD_WORKER_UNSUPPORTED` and runs nothing; `type` is `pi` or `opencode`, `opencodeConfig` an absolute path, the rest one word each: `tinysdd worker set --worker NAME ...`. Creates the worker (the CLI wants provider and model then) or changes the given fields. Answers `{ change, workers }`: `change` has `created`, `changed`, `profile` (`selectedBy`, `id`, `status`, `state` measured, proposed or absent, `previous`) and the CLI's `warnings`. |
 | `POST /api/projects/:id/workers/:name/remove` | `tinysdd worker remove`. Answers `{ worker, workers }`. |
 | `POST /api/projects/:id/default-worker` | `{ "worker": NAME }`: `tinysdd worker default`. Answers `{ worker, workers }`. |
 

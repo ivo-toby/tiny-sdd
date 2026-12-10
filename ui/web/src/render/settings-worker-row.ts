@@ -6,7 +6,9 @@ import { el } from '../dom.js';
 import { dropWorker, lookupProfiles, makeDefault, saveWorker, type Done } from '../workers-controller.js';
 import { buildBody, defaultMessage, draftOf, isChanged, launchNote, removedMessage, profileLine, readOnlyReason, refusalField, refusalText, savedMessage, typeLabel, type WorkerDraft, type WorkerField } from '../workers-model.js';
 import { ERROR_CLASS, fieldBox, HINT_CLASS, type Box } from './settings-fields.js';
+import { limitsProblem } from '../workers-limits.js';
 import { WorkerKind } from './settings-worker-kind.js';
+import { LimitsControls } from './settings-worker-limits.js';
 import { createProfilePicker, type Picker } from './settings-worker-pickers.js';
 
 export type Tone = 'ok' | 'bad';
@@ -31,7 +33,7 @@ function button(text: string, extra = 'button'): HTMLButtonElement {
 export class WorkerEditor {
   readonly root: HTMLElement;
   private saved: WorkerEntry | null = null;
-  private support: WorkerSupport = { ok: true, message: null, missing: [] };
+  private support: WorkerSupport = { ok: true, message: null, missing: [], limits: true, limitsMessage: null };
   private options: ProfileOptionsData | null = null;
   private lookupFailed = false;
   private sequence = 0;
@@ -39,6 +41,7 @@ export class WorkerEditor {
   private armed: ReturnType<typeof setTimeout> | undefined;
   private readonly name: Picker | null;
   private readonly kind: WorkerKind;
+  private readonly limits: LimitsControls;
   private readonly profile: ReturnType<typeof createProfilePicker>;
   private readonly boxes = new Map<WorkerField, Box>();
   private readonly pickers = new Map<WorkerField, Picker>();
@@ -61,11 +64,16 @@ export class WorkerEditor {
       this.edited();
     };
     this.kind = new WorkerKind(config.idPrefix, config.pi, edited);
+    this.limits = new LimitsControls(config.idPrefix, edited);
     this.profile = createProfilePicker(`${config.idPrefix}-profile`, edited);
     this.name = config.mode === 'add' ? this.nameField(edited) : null;
     this.boxes.set('profile', this.profile.box);
     this.pickers.set('profile', this.profile);
-    this.controls = el('div', { class: 'worker-controls' }, this.kind.node, this.profileText, this.profile.box.node, this.problem, this.actions());
+    for (const [field, picker] of [['timeoutMinutes', this.limits.time], ['maxToolCalls', this.limits.calls]] as const) {
+      this.boxes.set(field, picker.box);
+      this.pickers.set(field, picker);
+    }
+    this.controls = el('div', { class: 'worker-controls' }, this.kind.node, this.profileText, this.profile.box.node, this.limits.node, this.problem, this.actions());
     const head = el('div', { class: 'worker-head' }, this.name === null ? this.title : this.name.box.node, this.badges);
     this.root = el(config.mode === 'add' ? 'div' : 'li', { class: 'worker-row', ...(config.mode === 'edit' ? {} : { 'data-add': '' }) }, head, this.note, this.reason, this.summary, this.controls);
     this.wire();
@@ -123,13 +131,14 @@ export class WorkerEditor {
   }
 
   private draft(): WorkerDraft {
-    return { ...this.kind.get(), profile: this.profile.get() };
+    return { ...this.kind.get(), ...this.limits.get(), profile: this.profile.get() };
   }
 
   private reset(): void {
     this.kind.reset(draftOf(this.saved));
     this.name?.set('');
     this.profile.set('');
+    this.limits.reset(draftOf(this.saved));
     this.options = null;
     this.clearErrors();
   }
@@ -178,6 +187,7 @@ export class WorkerEditor {
     this.reason.textContent = own ?? '';
     this.drawHead(saved);
     this.drawProfile();
+    this.limits.show(saved, support);
     this.save.disabled = !this.dirty();
     this.discard.disabled = !this.dirty();
   }
@@ -215,8 +225,9 @@ export class WorkerEditor {
   private async submit(): Promise<void> {
     const name = this.name === null ? (this.saved?.name ?? '') : this.name.get().trim();
     const body = buildBody(this.saved, this.draft());
-    if (name === '') {
-      this.refuse('name', 'Give the worker a name.');
+    const wrong = name === '' ? { field: 'name' as const, message: 'Give the worker a name.' } : limitsProblem(this.saved, this.draft());
+    if (wrong !== null) {
+      this.refuse(wrong.field, wrong.message);
       return;
     }
     this.save.disabled = true;
@@ -243,6 +254,9 @@ export class WorkerEditor {
     this.status.replaceChildren('Not saved.');
     this.status.setAttribute('data-tone', 'bad');
     const box = this.boxes.get(field) ?? this.kind.picker(field)?.box;
+    if (field === 'timeoutMinutes' || field === 'maxToolCalls') {
+      this.limits.open();
+    }
     if (box === undefined) {
       this.problem.hidden = false;
       this.problem.textContent = message;

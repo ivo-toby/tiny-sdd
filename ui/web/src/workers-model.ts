@@ -2,6 +2,7 @@
 // and how a saved change is described. Everything the page says about a profile comes from the CLI's answers.
 import type { ProfileChoice, ProfileOptionsData, ProfileState, WorkerChange, WorkerEntry } from '../../src/api/settings-contract.js';
 import type { Failure } from './api.js';
+import { limitsBody, limitsDraftOf, type LimitsDraft } from './workers-limits.js';
 
 export type WorkerType = 'pi' | 'opencode';
 
@@ -14,7 +15,7 @@ export function typeLabel(type: string): string {
 }
 
 /** The text of the controls of a worker. `profile` is an explicit choice; empty means the CLI decides. `opencodeConfig` is used for an OpenCode worker only. */
-export interface WorkerDraft {
+export interface WorkerDraft extends LimitsDraft {
   readonly type: WorkerType;
   readonly opencodeConfig: string;
   readonly provider: string;
@@ -22,10 +23,10 @@ export interface WorkerDraft {
   readonly profile: string;
 }
 
-export type WorkerField = 'name' | 'type' | 'opencodeConfig' | 'provider' | 'model' | 'profile' | 'row';
+export type WorkerField = 'name' | 'type' | 'opencodeConfig' | 'provider' | 'model' | 'profile' | 'timeoutMinutes' | 'maxToolCalls' | 'row';
 
 export function draftOf(entry: WorkerEntry | null): WorkerDraft {
-  return { type: entry?.type === 'opencode' ? 'opencode' : 'pi', opencodeConfig: entry?.opencodeConfig ?? '', provider: entry?.provider ?? '', model: entry?.model ?? '', profile: '' };
+  return { type: entry?.type === 'opencode' ? 'opencode' : 'pi', opencodeConfig: entry?.opencodeConfig ?? '', provider: entry?.provider ?? '', model: entry?.model ?? '', profile: '', ...limitsDraftOf(entry) };
 }
 
 function kindBody(saved: WorkerEntry | null, draft: WorkerDraft): Record<string, string> {
@@ -43,8 +44,8 @@ function kindBody(saved: WorkerEntry | null, draft: WorkerDraft): Record<string,
 }
 
 /** Only what differs from the saved worker; a new worker sends its provider and model whatever they are. */
-export function buildBody(saved: WorkerEntry | null, draft: WorkerDraft): Readonly<Record<string, string>> {
-  const body: Record<string, string> = kindBody(saved, draft);
+export function buildBody(saved: WorkerEntry | null, draft: WorkerDraft): Readonly<Record<string, string | number | null>> {
+  const body: Record<string, string | number | null> = { ...kindBody(saved, draft), ...limitsBody(saved, draft) };
   const before = draftOf(saved);
   for (const key of ['provider', 'model', 'profile'] as const) {
     const text = draft[key].trim();
@@ -64,6 +65,8 @@ const QUOTED = /"(provider|model|profile|type|opencodeConfig)"/u;
 const QUOTED_FIELDS: readonly WorkerField[] = ['provider', 'model', 'profile', 'type', 'opencodeConfig'];
 const NAMED_IN_TEXT: readonly (readonly [RegExp, WorkerField])[] = [
   [/opencode[-_]?config/iu, 'opencodeConfig'],
+  [/timeout/iu, 'timeoutMinutes'],
+  [/tool[-_ ]?calls/iu, 'maxToolCalls'],
   [/--type/u, 'type'],
   [/worker name/u, 'name'],
   [/provider/u, 'provider'],

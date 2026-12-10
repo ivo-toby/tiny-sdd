@@ -1037,6 +1037,7 @@ config. Use the worker commands, which write only the worker keys of
 tinysdd worker set --worker gemma --provider titan --model titan/llamacpp/gemma4-26b-a4b-256k
 tinysdd worker set --worker qwen --model titan/llamacpp/qwen3.6-35b-a3b-256k   # change the model of qwen
 tinysdd worker set --worker qwen --profile qwen36-v1                          # pick a profile explicitly
+tinysdd worker set --worker qwen --timeout-ms 1800000 --max-tool-calls 250   # a slow model needs longer; `default` removes a limit
 tinysdd worker set --worker oc --type opencode --opencode-config /abs/opencode.json --provider lab --model qwen3   # an OpenCode worker
 tinysdd worker default --worker gemma
 tinysdd worker remove --worker qwen
@@ -1062,6 +1063,14 @@ invents model settings); create one with `tinysdd profiles new`. Changing only
 the provider keeps the profile. `--json` prints the changed worker (`created`,
 `changed`, `previous`, `current`, `profile` with `selectedBy`, `id`, `status`
 and `measured`, `warnings`) and the resulting `config`.
+
+`--timeout-ms N` and `--max-tool-calls N` set `limits.timeoutMs` (1 to
+3600000, default 600000) and `limits.maxToolCalls` (1 to 10000, default 100)
+with the config loader's rules and leave the other `limits` keys alone; the
+value `default` removes the key, so the default (or the profile's limit) applies
+again. `config show` reports the effective values under `config.workers.<name>.limits`
+and where each comes from under `provenance.workers.<name>.limitSources`
+(`worker`, `profile` or `default`).
 
 All three refuse while a launch of that worker is running
 (`WORKER_LAUNCH_RUNNING`; wait or `worker stop`), and when `config.local.json`

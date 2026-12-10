@@ -1,0 +1,6 @@
+{
+ "ok": true,
+ "data": {
+  "help": "Usage: tinysdd [--json] [--project PATH] worker set --worker NAME [--type pi|opencode] [--provider ID] [--model ID] [--opencode-config PATH] [--profile ID|PATH] [--timeout-ms N|default] [--max-tool-calls N|default]\n\nCreate a worker or change its type, provider, model, OpenCode config file or profile in .tinysdd/config.json; a new model gets the profile measured on its route.\n\nFlags:\n  --worker NAME           worker to create or change (required)\n  --provider ID           provider id; required with --model when creating\n  --model ID              model id; the profile is matched on this exact route\n  --profile ID|PATH       explicit profile, required when several match the route\n  --type pi|opencode      worker type\n  --opencode-config PATH  absolute path to the OpenCode config file\n  --timeout-ms N|default      time one run may take before it is stopped\n  --max-tool-calls N|default  tool calls one run may make\n\nGlobal flags: --json, --project PATH, --help, --version.\n\nExample: tinysdd worker set --worker coder --provider pi --model qwen3-30b\n"
+ }
+}

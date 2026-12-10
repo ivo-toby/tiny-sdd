@@ -1,4 +1,4 @@
-import { ok, type Result } from '../result.js';
+import { fail, ok, type Result } from '../result.js';
 import type { WorkerEditData, WorkerSetData, WorkersData } from '../api/settings-contract.js';
 import type { HubProject } from '../projects/hub.js';
 import type { WorkerSetRequest } from '../tinysdd/worker-client.js';
@@ -23,10 +23,26 @@ async function afterChange<T>(deps: WorkerDeps, project: Available, make: (worke
   return workers.ok ? ok(make(workers.value)) : workers;
 }
 
+/** A request for a run limit goes only to a CLI whose `worker set` has the flags; an older one would refuse them as unknown. */
+async function limitsAllowed(deps: WorkerDeps, project: Available, request: WorkerSetRequest): Promise<Result<undefined>> {
+  if (request.timeoutMs === undefined && request.maxToolCalls === undefined) {
+    return ok(undefined);
+  }
+  const support = await deps.support.check(project.ref.path);
+  if (!support.ok) {
+    return support;
+  }
+  return support.value.limits ? ok(undefined) : fail('TINYSDD_WORKER_UNSUPPORTED', support.value.limitsMessage ?? 'The tinysdd CLI cannot set run limits.', { missing: ['--timeout-ms', '--max-tool-calls'] });
+}
+
 export async function setWorker(deps: WorkerDeps, project: Available, request: WorkerSetRequest): Promise<Result<WorkerSetData>> {
   const allowed = await supported(deps, project);
   if (!allowed.ok) {
     return allowed;
+  }
+  const limits = await limitsAllowed(deps, project, request);
+  if (!limits.ok) {
+    return limits;
   }
   const change = await deps.client.workerSet(project.ref.path, request);
   if (!change.ok) {

@@ -25,7 +25,7 @@ function textOf(body: Readonly<Record<string, unknown>>, key: string): Result<st
   return text === undefined ? invalid(`"${key}" must be one word without a leading "-", at most ${String(MAX_VALUE)} characters.`) : ok(text);
 }
 
-const SET_KEYS = ['type', 'opencodeConfig', 'provider', 'model', 'profile'] as const;
+const SET_KEYS = ['type', 'opencodeConfig', 'provider', 'model', 'profile', 'timeoutMs', 'maxToolCalls'] as const;
 const WORKER_TYPES = ['pi', 'opencode'] as const;
 const MAX_PATH = 1000;
 const PATH_RULE = 'The OpenCode config file must be an absolute path, for example /home/you/opencode.json.';
@@ -49,6 +49,20 @@ function typeOf(body: Readonly<Record<string, unknown>>): Result<WorkerSetReques
   return type === undefined ? invalid('"type" must be "pi" or "opencode".') : ok(type);
 }
 
+const LIMIT_RULE = ' must be a whole number of at least 1, or null to use the default.';
+
+/** A limit of the body: a whole number, or null for `default`. The CLI says what the number may be at most. */
+function limitOf(body: Readonly<Record<string, unknown>>, key: 'timeoutMs' | 'maxToolCalls'): Result<number | 'default' | undefined> {
+  const value = body[key];
+  if (value === undefined) {
+    return ok(undefined);
+  }
+  if (value === null) {
+    return ok('default');
+  }
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? ok(value) : invalid(`"${key}"${LIMIT_RULE}`);
+}
+
 type Words = Pick<WorkerSetRequest, 'provider' | 'model' | 'profile'>;
 
 function wordsOf(body: Readonly<Record<string, unknown>>): Result<Words> {
@@ -62,24 +76,33 @@ function wordsOf(body: Readonly<Record<string, unknown>>): Result<Words> {
   return ok({ ...(p === undefined ? {} : { provider: p }), ...(m === undefined ? {} : { model: m }), ...(f === undefined ? {} : { profile: f }) });
 }
 
-/** `PUT .../workers/:name`: any of type, opencodeConfig, provider, model and profile; at least one. Whether the worker exists is the CLI's to say. */
+/** The value of a part that is known to be fine. */
+function valueOf<T>(part: Result<T>): T | undefined {
+  return part.ok ? part.value : undefined;
+}
+
+function kindOf(type: WorkerSetRequest['type'], opencodeConfig: string | undefined): Pick<WorkerSetRequest, 'type' | 'opencodeConfig'> {
+  return { ...(type === undefined ? {} : { type }), ...(opencodeConfig === undefined ? {} : { opencodeConfig }) };
+}
+
+function limitsOfRequest(timeoutMs: number | 'default' | undefined, maxToolCalls: number | 'default' | undefined): Pick<WorkerSetRequest, 'timeoutMs' | 'maxToolCalls'> {
+  return { ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(maxToolCalls === undefined ? {} : { maxToolCalls }) };
+}
+
+/** `PUT .../workers/:name`: any of type, opencodeConfig, provider, model, profile, timeoutMs and maxToolCalls; at least one. Whether the worker exists is the CLI's to say. */
 export function parseWorkerSet(name: string, raw: unknown): Result<WorkerSetRequest> {
   const body = objectOf(raw, SET_KEYS);
   if (!body.ok) {
     return body;
   }
-  const [type, path, words] = [typeOf(body.value), pathOf(body.value), wordsOf(body.value)];
-  if (!type.ok) {
-    return type;
+  const parts = { type: typeOf(body.value), path: pathOf(body.value), words: wordsOf(body.value), timeoutMs: limitOf(body.value, 'timeoutMs'), maxToolCalls: limitOf(body.value, 'maxToolCalls') };
+  for (const part of Object.values(parts)) {
+    if (!part.ok) {
+      return part;
+    }
   }
-  if (!path.ok) {
-    return path;
-  }
-  if (!words.ok) {
-    return words;
-  }
-  const request: WorkerSetRequest = { name, ...words.value, ...(type.value === undefined ? {} : { type: type.value }), ...(path.value === undefined ? {} : { opencodeConfig: path.value }) };
-  return Object.keys(request).length > 1 ? ok(request) : invalid('Send at least one of "type", "opencodeConfig", "provider", "model" and "profile".');
+  const request: WorkerSetRequest = { name, ...valueOf(parts.words), ...kindOf(valueOf(parts.type), valueOf(parts.path)), ...limitsOfRequest(valueOf(parts.timeoutMs), valueOf(parts.maxToolCalls)) };
+  return Object.keys(request).length > 1 ? ok(request) : invalid('Send at least one of "type", "opencodeConfig", "provider", "model", "profile", "timeoutMs" and "maxToolCalls".');
 }
 
 /** `POST .../default-worker`: `{ "worker": NAME }`. */
