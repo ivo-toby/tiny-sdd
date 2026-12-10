@@ -2,7 +2,7 @@ import { plural } from '../format.js';
 
 /** The part of a document view these questions read. */
 export interface Document {
-  readonly loop: { readonly state: string; readonly rounds: readonly { readonly blocking: number; readonly review: { readonly state: string } }[] } | null;
+  readonly loop: { readonly state: string; readonly rounds: readonly { readonly blocking: number; readonly review: { readonly state: string }; readonly findings?: readonly { readonly title: string; readonly aboveThreshold: boolean }[] }[] } | null;
   readonly below: readonly { readonly decision: string | null }[];
 }
 
@@ -14,6 +14,14 @@ export function smallOpen(view: Document): number {
 /** Serious findings of the last check that nobody fixed yet, when the rounds ran out. */
 export function seriousOpen(view: Document): number {
   return view.loop?.state === 'limit' ? (view.loop.rounds.at(-1)?.blocking ?? 0) : 0;
+}
+
+/** What the serious findings of the last check are about, so the operator sees which points hold the approval back. */
+export function seriousTitles(view: Document): string[] {
+  if (seriousOpen(view) === 0) {
+    return [];
+  }
+  return (view.loop?.rounds.at(-1)?.findings ?? []).filter((finding) => finding.aboveThreshold).map((finding) => finding.title);
 }
 
 /** Points of the last finished check that a failed or stopped run left unfixed; trying again sends them to the writer. */

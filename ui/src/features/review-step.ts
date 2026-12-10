@@ -31,6 +31,11 @@ export async function reviewingStep(ctx: Ctx): Promise<boolean> {
   return runReviewer(ctx, loop);
 }
 
+/** What the plan checker refused in the rounds before this one. */
+function refusedBefore(loop: StoredDocLoop, n: number): { round: number; message: string }[] {
+  return loop.rounds.flatMap((earlier) => (earlier.n < n && earlier.validation?.ok === false && earlier.validation.message !== null ? [{ round: earlier.n, message: earlier.validation.message }] : []));
+}
+
 async function runReviewer(ctx: Ctx, loop: StoredDocLoop): Promise<boolean> {
   const { host, project } = ctx;
   const settings = resolveFeatureSettings(host.deps, project);
@@ -51,6 +56,7 @@ async function runReviewer(ctx: Ctx, loop: StoredDocLoop): Promise<boolean> {
     threshold: loop.threshold,
     context: contextFiles(status.value, ctx.doc),
     previous,
+    refused: refusedBefore(loop, round.n),
     files: doc.files.map((file) => file.path),
     designSkipped: status.value.documents.design.state === 'skipped',
   });

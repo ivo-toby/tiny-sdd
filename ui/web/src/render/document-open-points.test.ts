@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { askTitle, type Document, retryOpen, roundLabel, seriousOpen } from './document-open-points.js';
+import { askTitle, type Document, retryOpen, roundLabel, seriousOpen, seriousTitles } from './document-open-points.js';
 
 function view(state: string, blocking: number, small: readonly (string | null)[]): Document {
   return { loop: { state, rounds: [{ blocking, review: { state: 'done' } }] }, below: small.map((decision) => ({ decision })) };
@@ -24,5 +24,14 @@ describe('what a document asks when a check left points open', () => {
     assert.equal(askTitle(view('clean', 0, [])), null);
     assert.equal(roundLabel(view('clean', 0, [])), 'Have it checked once more');
     assert.equal(retryOpen(view('stopped', 0, [])), 0);
+  });
+});
+
+describe('which points are serious', () => {
+  it('names the serious findings of the last check when the rounds ran out', () => {
+    const findings = [{ title: 'Breaks the type check', aboveThreshold: true }, { title: 'A name is unclear', aboveThreshold: false }];
+    const view = { loop: { state: 'limit', rounds: [{ blocking: 1, review: { state: 'done' }, findings }] }, below: [] };
+    assert.deepEqual(seriousTitles(view), ['Breaks the type check']);
+    assert.deepEqual(seriousTitles({ ...view, loop: { ...view.loop, state: 'clean' } }), []);
   });
 });

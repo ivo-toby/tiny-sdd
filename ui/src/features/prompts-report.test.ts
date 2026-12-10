@@ -70,3 +70,11 @@ describe('round reports', () => {
     assert.ok(!existsSync(join(root, 'docs/reviews/x')));
   });
 });
+
+describe('what the plan checker refused', () => {
+  it('reaches the reviewer, so it does not ask for a change the plan cannot hold', () => {
+    const base = { featureId: 'f', title: null, doc: 'slices' as const, round: 2, maxRounds: 3, threshold: 'P2' as const, context: [], previous: [], files: ['a'], designSkipped: false };
+    assert.doesNotMatch(buildDocReviewMessage(base), /plan checker refused/u);
+    assert.match(buildDocReviewMessage({ ...base, refused: [{ round: 1, message: 'slice a expected output overlaps a preparation input: x.ts' }] }), /plan checker refused[^]*round 1: slice a expected output overlaps/u);
+  });
+});

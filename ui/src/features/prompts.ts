@@ -139,6 +139,8 @@ export interface ReviewMessageInput {
   readonly threshold: Severity;
   readonly context: readonly string[];
   readonly previous: readonly PreviousRoundText[];
+  /** What the plan checker refused in earlier rounds: a change the plan cannot hold, so asking for it again cannot be met. */
+  readonly refused?: readonly { readonly round: number; readonly message: string }[];
   /** The files the CLI lists for the document now. */
   readonly files: readonly string[];
   readonly designSkipped: boolean;
@@ -160,6 +162,13 @@ function previousLines(previous: readonly PreviousRoundText[]): string[] {
   ];
 }
 
+function refusedLines(refused: ReviewMessageInput['refused']): string[] {
+  if (refused === undefined || refused.length === 0) {
+    return [];
+  }
+  return ['The plan checker refused these changes of the writer in earlier rounds. The plan cannot hold them, so a finding that asks for one of them cannot be met:', ...refused.map((item) => `- round ${String(item.round)}: ${item.message}`), ''];
+}
+
 /** The task message of one document review. */
 export function buildDocReviewMessage(input: ReviewMessageInput): string {
   return [
@@ -173,6 +182,7 @@ export function buildDocReviewMessage(input: ReviewMessageInput): string {
     ...(input.context.length === 0 ? [] : ['Documents before it (its contract):', ...input.context.map((file) => `- ${file}`), '']),
     ...(input.designSkipped ? ['The operator skipped the design. design.md is a stub and feature-checks.json may hold a placeholder check; do not report them as defects of the plan, but judge whether the slices carry what the brief asks for.', ''] : []),
     ...previousLines(input.previous),
+    ...refusedLines(input.refused),
     'Now review the document as your instructions say. End with the fenced json block.',
   ].join('\n');
 }

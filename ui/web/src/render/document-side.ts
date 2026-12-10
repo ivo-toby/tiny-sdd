@@ -272,7 +272,7 @@ function roundBody(view: DocumentView, round: DocumentRoundView): Node[] {
     failureLine(review.failure),
     review.summary === null ? null : el('blockquote', { class: 'round-verdict' }, el('span', { class: 'finding-label' }, 'The reviewer says'), el('p', { class: 'review-summary' }, review.summary)),
     ...findingGroup('To fix', round.findings.filter(blocks)),
-    ...findingGroup('Remarks, not sent back', round.findings.filter((finding) => !blocks(finding))),
+    ...findingGroup('Small remarks, fixed along in the next round', round.findings.filter((finding) => !blocks(finding))),
     review.reportPath === null ? null : el('p', { class: 'round-report muted' }, 'Full report: ', mono(review.reportPath)),
   );
 }

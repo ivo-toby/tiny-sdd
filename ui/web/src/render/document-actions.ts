@@ -5,7 +5,7 @@ import { documentKey, features, flagOf, isBehind, setDraft, setFlag } from '../f
 import { el, present } from '../dom.js';
 import { plural } from '../format.js';
 import { reasonLine, refusalLines, type Named } from './document-reasons.js';
-import { askTitle, retryOpen, roundLabel, seriousOpen, smallOpen } from './document-open-points.js';
+import { askTitle, retryOpen, roundLabel, seriousOpen, seriousTitles, smallOpen } from './document-open-points.js';
 import { featurePath, viewPath } from '../routes.js';
 import { featureButton, skipForm, textField } from './feature-ui.js';
 import { problemNode } from './problem.js';
@@ -195,7 +195,9 @@ function leftOpenStand(view: Document): Stand | null {
     return null;
   }
   const small = smallOpen(view) === 0 ? '' : ` and ${plural(smallOpen(view), 'small remark')}`;
-  return { mark: '!', text: `The last check found ${plural(serious, 'serious point')}${small}. They are not fixed yet.` };
+  const titles = seriousTitles(view);
+  const named = titles.length === 0 ? '' : `: ${titles.map((title) => `"${title}"`).join('; ')}`;
+  return { mark: '!', text: `The last check found ${plural(serious, 'serious point')}${named}${small === '' ? '' : `,${small}`}. They are not fixed yet.` };
 }
 
 function openStand(view: Document): Stand | null {

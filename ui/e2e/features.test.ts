@@ -222,7 +222,7 @@ describe('the product stage in a browser', () => {
     assert.match((await rounds.first().locator('summary').textContent()) ?? '', /Round 2.*nothing found/u);
     assert.equal(await rounds.nth(1).evaluate((node) => node.hasAttribute('open')), false);
     await rounds.nth(1).locator('summary').click();
-    await rounds.nth(1).getByText('Remarks, not sent back (1)').waitFor();
+    await rounds.nth(1).getByText('Small remarks, fixed along in the next round (1)').waitFor();
     await technical.getByText('File and version').waitFor();
     // Of the page, not of the block: the block is drawn again when the page learns something, and a picture of a replaced element fails.
     await page.screenshot({ path: join(SHOTS, 'document-technical-desktop.png'), fullPage: true });
