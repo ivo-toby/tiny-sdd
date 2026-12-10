@@ -711,13 +711,21 @@ stale once (`project dependency bytes changed`) when its mounts held
 secret-named package files or those caches; rerun `tinysdd feature accept` to
 refresh it.
 
-The check's `node_modules` is a writable scratch directory over the retained
-mount on both platforms, so Vite's `.vite-temp` works without flags (no
-`--configLoader runner` needed), and top-level workspace links
-(`@scope/pkg -> ../../packages/pkg`) resolve into the checked copy. On macOS
-the entries are links into the mount; on Linux each top-level entry is bound
-read-only below the scratch directory. In both, a check can add top-level
-scratch entries but cannot change the mount's own content. An `argv` path
+Every check that declares a dependency mount (a worker's checks, `task verify`,
+`feature accept` and the benchmark runner) sees the mount's target as a writable
+scratch directory of links into the mount, on both platforms, so Vite's
+`.vite-temp` works without flags (no `--configLoader runner` needed) and
+top-level workspace links (`@scope/pkg -> ../../packages/pkg`) resolve into the
+checked copy, also when a third-party package imports a workspace package. On
+macOS the links point into the retained mount. On Linux the mount is bound
+read-only once, below `/mnt/tinysdd/<n>/<target>` (so a package's real path is
+there, not under `/work`), and the links are made inside the sandbox; a mount
+with thousands of top-level entries starts as fast as a small one. On Linux the tool
+caches are empty directories even when the project has a link or file of that
+name (macOS keeps a link). Within one run a check can add top-level entries, delete or repoint a
+top-level link, or rename the whole target aside and create its own, so
+`import 'pkg'` can resolve to the check's own copy; that stays in the run's
+scratch, and the mount's content is never writable. An `argv` path
 under `node_modules/` without a dependency mount refuses with
 `FEATURE_INTEGRATION_CONFIG` and says to declare
 `"dependencyMounts": ["node_modules"]`.

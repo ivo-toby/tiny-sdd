@@ -533,8 +533,8 @@ describe('check runner', { skip: SKIP }, () => {
     assert.equal(result.output.text.trim(), '7');
   });
 
-  // #280: bwrap cannot add a mount point inside a read-only bind, so the cache
-  // folders a project does not have must still be creatable and writable.
+  // #280: the mount is bound once, read-only; /work/<target> is a directory of
+  // links made inside the sandbox, with the tool caches as empty scratch.
   test('the cache folders at the top of a mount are writable scratch, the rest stays read-only (#280)', async () => {
     const root = await makeDir({
       'node_modules/pkg-a/package.json': '{"name":"pkg-a","type":"module","exports":"./index.mjs"}',
@@ -544,6 +544,7 @@ describe('check runner', { skip: SKIP }, () => {
       'node_modules/@scope/kept/package.json': '{"name":"@scope/kept","type":"module","exports":"./index.mjs"}',
       'node_modules/@scope/kept/index.mjs': "export const kept = 'kept';\n",
       'node_modules/.vite/stale.json': '{"host":true}\n',
+      'node_modules/.package-lock.json': '{}\n',
     });
     const dependencies = join(root, 'node_modules');
     await symlink('../../packages/core', join(dependencies, '@scope', 'core'));
@@ -559,7 +560,7 @@ describe('check runner', { skip: SKIP }, () => {
         "writeFileSync('node_modules/.vite-temp/config.mjs', 'export default {};');",
         "writeFileSync('node_modules/.vite/results.json', '{}');",
         "const outcomes = [];",
-        "for (const file of ['node_modules/pkg-a/x', 'node_modules/@scope/kept/x']) {",
+        "for (const file of ['node_modules/pkg-a/x', 'node_modules/@scope/kept/x', 'node_modules/.package-lock.json']) {",
         "  try { writeFileSync(file, 'x'); outcomes.push('wrote'); } catch (error) { outcomes.push(error.code); }",
         '}',
         "console.log(JSON.stringify({ a, kept, core, stale: existsSync('node_modules/.vite/stale.json'), outcomes }));",
@@ -568,9 +569,9 @@ describe('check runner', { skip: SKIP }, () => {
     });
     const result = await run(candidate, { argv: ['node', 'probe.mjs'] }, { dependencyMounts: [{ source: dependencies, target: 'node_modules' }] });
     assert.equal(result.exitCode, 0, result.output.text);
-    assert.deepEqual(JSON.parse(result.output.text.trim().split('\n').at(-1)), { a: 'a+b', kept: 'kept', core: 'candidate core', stale: false, outcomes: ['EROFS', 'EROFS'] });
+    assert.deepEqual(JSON.parse(result.output.text.trim().split('\n').at(-1)), { a: 'a+b', kept: 'kept', core: 'candidate core', stale: false, outcomes: ['EROFS', 'EROFS', 'EROFS'] });
     // Nothing reached the project's own node_modules.
-    assert.deepEqual((await readdir(dependencies)).sort(), ['.vite', '@scope', 'pkg-a', 'pkg-b']);
+    assert.deepEqual((await readdir(dependencies)).sort(), ['.package-lock.json', '.vite', '@scope', 'pkg-a', 'pkg-b']);
     assert.deepEqual(await readdir(join(dependencies, '.vite')), ['stale.json']);
     assert.deepEqual((await readdir(join(dependencies, '@scope'))).sort(), ['core', 'kept']);
     assert.deepEqual((await readdir(join(dependencies, 'pkg-a'))).sort(), ['index.mjs', 'package.json']);
@@ -582,6 +583,137 @@ describe('check runner', { skip: SKIP }, () => {
     const result = await run(candidate, { argv: ['node', 'probe.mjs'] }, { dependencyMounts: [{ source: dependencies, target: 'node_modules' }] });
     assert.equal(result.output.text.trim(), 'ok');
     assert.deepEqual(await readdir(dependencies), []);
+  });
+
+  // The review's measurements: a bind per entry grew quadratically and bwrap
+  // refused near 3,000 arguments-worth of entries.
+  test('a mount of thousands of top-level entries starts quickly (#280)', async () => {
+    const dependencies = await makeDir({ 'real/package.json': '{"name":"real","type":"module","exports":"./i.mjs"}', 'real/i.mjs': 'export const v = 42;\n' });
+    await Promise.all(Array.from({ length: 4000 }, (_, index) => mkdir(join(dependencies, `entry-${String(index).padStart(5, '0')}`))));
+    const candidate = await makeDir({ 'probe.mjs': "import { readdirSync } from 'node:fs';\nimport { v } from 'real';\nconsole.log(JSON.stringify({ v, entries: readdirSync('node_modules').length }));\n" });
+    const started = Date.now();
+    const result = await run(candidate, { argv: ['node', 'probe.mjs'] }, { dependencyMounts: [{ source: dependencies, target: 'node_modules' }] });
+    assert.equal(result.exitCode, 0, result.output.text);
+    assert.deepEqual(JSON.parse(result.output.text.trim()), { v: 42, entries: 4001 });
+    assert.ok(Date.now() - started < 45000, `took ${Date.now() - started} ms`);
+  });
+
+  test('entry names with any byte, a top-level file and a top-level link work in a mount (#280)', async () => {
+    const dependencies = await makeDir({ 'pkg/i.mjs': 'export const v = 1;\n', 'top.json': '{"top":1}\n', 'a b/x': 'x', '-dash/x': 'x' });
+    await mkdir(join(dependencies, 'new\nline'));
+    await symlink('pkg', join(dependencies, 'alias'));
+    let raw = true;
+    try {
+      await execFileAsync('/bin/sh', ['-c', 'mkdir "$1"/$(printf \'bad\\377name\')', 'sh', dependencies]);
+    } catch {
+      raw = false;
+    }
+    const candidate = await makeDir({
+      'probe.mjs': [
+        "import { readFileSync, readdirSync, writeFileSync } from 'node:fs';",
+        "const names = readdirSync('node_modules', { encoding: 'buffer' }).map((name) => name.toString('latin1')).sort();",
+        "let write; try { writeFileSync('node_modules/top.json', 'x'); write = 'wrote'; } catch (error) { write = error.code; }",
+        "console.log(JSON.stringify({ names, top: readFileSync('node_modules/top.json', 'utf8'), alias: readFileSync('node_modules/alias/i.mjs', 'utf8'), write }));",
+        '',
+      ].join('\n'),
+    });
+    const result = await run(candidate, { argv: ['node', 'probe.mjs'] }, { dependencyMounts: [{ source: dependencies, target: 'node_modules' }] });
+    assert.equal(result.exitCode, 0, result.output.text);
+    const seen = JSON.parse(result.output.text.trim());
+    const expected = ['-dash', 'a b', 'alias', 'new\nline', 'pkg', 'top.json', ...(raw ? ['bad\xffname'] : [])].sort();
+    assert.deepEqual(seen.names, expected);
+    assert.equal(seen.top, '{"top":1}\n');
+    assert.equal(seen.alias, 'export const v = 1;\n');
+    assert.equal(seen.write, 'EROFS');
+  });
+
+  test('a mount that cannot be linked is a setup failure, not a partial mount (#280)', async () => {
+    // Long names make every link a page of the /work tmpfs, which is 1 MiB here.
+    const dependencies = await makeDir({});
+    await Promise.all(Array.from({ length: 600 }, (_, index) => mkdir(join(dependencies, `${String(index).padStart(4, '0')}${'x'.repeat(240)}`))));
+    const candidate = await makeDir({ 'probe.mjs': "console.log('ran');\n" });
+    await assert.rejects(
+      run(candidate, { argv: ['node', 'probe.mjs'] }, { dependencyMounts: [{ source: dependencies, target: 'node_modules' }], limits: { scratchBytes: 1024 * 1024 } }),
+      (error) => error.code === 'CHECK_RUNNER_UNAVAILABLE' && /preparing the dependency mounts failed/u.test(JSON.stringify(error.details)),
+    );
+  });
+
+  test('a nested mount target keeps .bin working and its caches writable (#280)', async () => {
+    const dependencies = await makeDir({
+      'tool/cli.mjs': { content: "#!/opt/node/bin/node\nimport { mkdirSync } from 'node:fs';\nmkdirSync('packages/app/node_modules/.vite-temp');\nconsole.log('tool ran', process.argv.slice(2).join(','));\n", mode: 0o755 },
+      'other/index.js': 'module.exports = 3;\n',
+    });
+    await mkdir(join(dependencies, '.bin'));
+    await symlink('../tool/cli.mjs', join(dependencies, '.bin', 'tool'));
+    const candidate = await makeDir({ 'packages/app/src/a.js': "console.log(require('other'));\n" });
+    const bin = await run(candidate, { argv: ['packages/app/node_modules/.bin/tool', 'a', 'b'] }, { dependencyMounts: [{ source: dependencies, target: 'packages/app/node_modules' }] });
+    assert.equal(bin.exitCode, 0, bin.output.text);
+    assert.equal(bin.output.text.trim(), 'tool ran a,b');
+    const required = await run(candidate, { argv: ['node', 'packages/app/src/a.js'] }, { dependencyMounts: [{ source: dependencies, target: 'packages/app/node_modules' }] });
+    assert.equal(required.output.text.trim(), '3');
+    const viaNode = await run(candidate, { argv: ['node', 'packages/app/node_modules/.bin/tool', 'x'] }, { dependencyMounts: [{ source: dependencies, target: 'packages/app/node_modules' }] });
+    assert.equal(viaNode.output.text.trim(), 'tool ran x');
+    assert.deepEqual((await readdir(dependencies)).sort(), ['.bin', 'other', 'tool']);
+  });
+
+  // Workspace packages: node_modules/@scope/core -> ../../packages/core.
+  test('workspace links resolve into the work copy for candidate code, workspace packages and third-party packages (#280)', async () => {
+    const dependencies = await makeDir({
+      'third/package.json': '{"name":"third","type":"module","exports":"./index.mjs"}',
+      // (c) a third-party package importing a workspace package (peer or plugin pattern)
+      'third/index.mjs': "import { core } from '@scope/core';\nexport const viaThird = `third sees ${core}`;\n",
+      'leaf/package.json': '{"name":"leaf","type":"module","exports":"./index.mjs"}',
+      'leaf/index.mjs': "export const leaf = 'leaf';\n",
+    });
+    await mkdir(join(dependencies, '@scope'));
+    await symlink('../../packages/core', join(dependencies, '@scope', 'core'));
+    await symlink('../packages/direct', join(dependencies, 'direct'));
+    const candidate = await makeDir({
+      'packages/core/package.json': '{"name":"@scope/core","type":"module","exports":"./index.mjs"}',
+      // (b) a workspace package importing a third-party package
+      'packages/core/index.mjs': "import { leaf } from 'leaf';\nexport const core = `candidate core + ${leaf}`;\n",
+      'packages/direct/package.json': '{"name":"direct","type":"module","exports":"./index.mjs"}',
+      'packages/direct/index.mjs': "export const direct = 'candidate direct';\n",
+      'probe.mjs': [
+        "import { realpathSync } from 'node:fs';",
+        "import { core } from '@scope/core';",
+        "import { direct } from 'direct';",
+        "import { viaThird } from 'third';",
+        "console.log(JSON.stringify({ core, direct, viaThird, real: realpathSync('node_modules/@scope/core'), thirdReal: realpathSync('node_modules/third') }));",
+        '',
+      ].join('\n'),
+    });
+    const result = await run(candidate, { argv: ['node', 'probe.mjs'] }, { dependencyMounts: [{ source: dependencies, target: 'node_modules' }] });
+    assert.equal(result.exitCode, 0, result.output.text);
+    const seen = JSON.parse(result.output.text.trim());
+    // (a) candidate code, (b) workspace package -> third party, (c) third party -> workspace package
+    assert.equal(seen.core, 'candidate core + leaf');
+    assert.equal(seen.direct, 'candidate direct');
+    assert.equal(seen.viaThird, 'third sees candidate core + leaf');
+    assert.equal(seen.real, '/work/packages/core');
+    assert.match(seen.thirdReal, /\/node_modules\/third$/u);
+  });
+
+  test('inside one run the top level can be shadowed, and nothing reaches the project (#280)', async () => {
+    const dependencies = await makeDir({ 'pkg/package.json': '{"name":"pkg","type":"module","exports":"./i.mjs"}', 'pkg/i.mjs': "export const v = 'real';\n" });
+    const candidate = await makeDir({
+      'probe.mjs': [
+        "import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';",
+        "rmSync('node_modules/pkg');",
+        "mkdirSync('node_modules/pkg');",
+        "writeFileSync('node_modules/pkg/package.json', '{\"name\":\"pkg\",\"type\":\"module\",\"exports\":\"./i.mjs\"}');",
+        "writeFileSync('node_modules/pkg/i.mjs', \"export const v = 'shadow';\");",
+        "const { v } = await import('pkg');",
+        "renameSync('node_modules', 'aside');",
+        "console.log(v);",
+        '',
+      ].join('\n'),
+    });
+    const result = await run(candidate, { argv: ['node', 'probe.mjs'] }, { dependencyMounts: [{ source: dependencies, target: 'node_modules' }] });
+    assert.equal(result.exitCode, 0, result.output.text);
+    assert.equal(result.output.text.trim(), 'shadow');
+    assert.deepEqual(await readdir(dependencies), ['pkg']);
+    assert.equal(await readFile(join(dependencies, 'pkg', 'i.mjs'), 'utf8'), "export const v = 'real';\n");
   });
 
   test('the candidate is copied faithfully, and the source is never modified', async () => {
@@ -1464,9 +1596,9 @@ describe('check runner', { skip: SKIP }, () => {
       assert.ok(sequence('--cap-drop', 'ALL'));
       assert.equal(sequence('--unshare-user', '--disable-userns'), sandbox.nestedUserNamespaces === 'disabled');
       assert.ok(sequence('--ro-bind', dirname(dirname(process.execPath)), '/opt/node'));
-      // The mount is a directory in the /work tmpfs with its entries bound below it (#280), never one bind of the whole tree.
-      assert.ok(sequence('--perms', '0700', '--dir', '/work/node_modules'));
-      assert.ok(!sequence('--ro-bind', dependencies, '/work/node_modules'));
+      // The mount is bound once, read-only, below /mnt/tinysdd/<index>/<target> (#280); /work/<target> is built from links inside the sandbox.
+      assert.ok(sequence('--ro-bind', dependencies, '/mnt/tinysdd/0/node_modules'));
+      assert.ok(!bwrapArgs.includes('/work/node_modules'));
       assert.ok(sequence('--unshare-all', '--new-session'));
       assert.ok(sequence('--setenv', 'HOME', '/tmp'));
       assert.ok(sequence('--size', String(256 * MIB), '--tmpfs', '/tmp'));
@@ -1480,13 +1612,15 @@ describe('check runner', { skip: SKIP }, () => {
       assert.ok(bwrapArgs[hosts + 1].startsWith(`${scratchRoot}/tinysdd-check-`) && bwrapArgs[hosts + 1].endsWith('/hosts'));
       assert.ok(sequence('--size', String(512 * MIB), '--tmpfs', '/work'));
       assert.ok(!bwrapArgs.includes('--bind'), 'nothing writable is bound from the host');
-      assert.ok(bwrapArgs.indexOf('/work') < bwrapArgs.indexOf('/work/node_modules'), 'the dependency mounts go on top of the /work tmpfs');
+      assert.ok(bwrapArgs.indexOf('/work') < bwrapArgs.indexOf('/mnt/tinysdd/0/node_modules'), 'the dependency mounts come after the /work tmpfs');
       // The wrapper is fixed text and the argv follows it as separate arguments.
       const wrapper = bwrapArgs.lastIndexOf('--') + 1;
       assert.deepEqual(bwrapArgs.slice(wrapper, wrapper + 2), ['/bin/sh', '-c']);
       assert.match(bwrapArgs[wrapper + 2], /^err=\$\(cp -a \/input\/\. \/work\/ 2>&1\) \|\| \{ printf 'tinysdd-setup: /u);
-      assert.doesNotMatch(bwrapArgs[wrapper + 2], /node|t\.test\.mjs|--test/u);
-      assert.deepEqual(bwrapArgs.slice(wrapper + 3), ['tinysdd-check', '/opt/node/bin/node', '--test', 't.test.mjs']);
+      assert.doesNotMatch(bwrapArgs[wrapper + 2], /t\.test\.mjs|--test/u);
+      // With a mount the wrapper builds its links first; a failure there is a setup failure (exit 125), never a partial mount.
+      assert.match(bwrapArgs[wrapper + 2], /-- "\$count" "\$@" 2>&1\) \|\| \{ printf 'tinysdd-setup: preparing the dependency mounts failed: %s\\n' "\$err" >&2; exit 125; \}; shift "\$count"; exec "\$@"$/u);
+      assert.deepEqual(bwrapArgs.slice(wrapper + 3), ['tinysdd-check', '1', 'node_modules', '/opt/node/bin/node', '--test', 't.test.mjs']);
       assert.doesNotMatch(await readFile(environmentDump, 'utf8'), /TINYSDD_SECRET_PROBE|^HOME=|^NODE_/mu);
     });
 
@@ -2163,7 +2297,7 @@ describe('seatbelt check runner (real sandbox-exec)', { skip: REAL_SEATBELT_SKIP
   });
 });
 
-test('bubblewrap binds a listed mount entry by entry and keeps the cache folders as scratch (#280)', () => {
+test('bubblewrap binds a mount once below /mnt/tinysdd and builds the links in the wrapper (#280)', () => {
   const base = {
     binaries: { bwrap: '/usr/bin/bwrap' },
     nodeRoot: '/opt/node-root',
@@ -2173,32 +2307,20 @@ test('bubblewrap binds a listed mount entry by entry and keeps the cache folders
     processLimit: 600,
     nestedUserns: 'disabled',
   };
-  const source = '/proj/node_modules';
-  const listed = sandboxArguments({
-    ...base,
-    mounts: [{
-      source,
-      target: 'node_modules',
-      entries: [
-        { name: 'pkg', kind: 'bind' },
-        { name: '.vite-temp', kind: 'scratch' },
-        { name: 'core', kind: 'link', text: '../packages/core' },
-      ],
-    }],
-  });
-  const work = listed.slice(listed.indexOf('/work') - 1);
-  const from = work.indexOf('--perms');
-  assert.deepEqual(work.slice(from, from + 14), [
-    '--perms', '0700', '--dir', '/work/node_modules',
-    '--ro-bind', '/proj/node_modules/pkg', '/work/node_modules/pkg',
-    '--perms', '0700', '--dir', '/work/node_modules/.vite-temp',
-    '--symlink', '../packages/core', '/work/node_modules/core',
-  ]);
-  // The mount's own tree is never bound as a whole, so nothing in it is writable.
-  assert.equal(listed.includes(source), false);
-  assert.equal(listed.filter((arg) => arg === '--bind').length, 0);
-  // Without a listing the mount is bound whole and read-only, as before.
-  const whole = sandboxArguments({ ...base, mounts: [{ source, target: 'node_modules' }] });
-  const bind = whole.indexOf(source);
-  assert.deepEqual(whole.slice(bind - 1, bind + 2), ['--ro-bind', source, '/work/node_modules']);
+  const mounts = [{ source: '/proj/node_modules', target: 'node_modules' }, { source: '/proj/app/node_modules', target: 'packages/app/node_modules' }];
+  const args = sandboxArguments({ ...base, mounts });
+  // One read-only bind per mount, however many entries it has; never a writable bind.
+  const binds = args.flatMap((arg, index) => (arg === '--ro-bind' && args[index + 2].startsWith('/mnt/tinysdd/') ? [[args[index + 1], args[index + 2]]] : []));
+  assert.deepEqual(binds, [['/proj/node_modules', '/mnt/tinysdd/0/node_modules'], ['/proj/app/node_modules', '/mnt/tinysdd/1/packages/app/node_modules']]);
+  assert.equal(args.includes('--bind'), false);
+  assert.equal(args.includes('--symlink'), false);
+  const scratch = args.indexOf('/mnt/tinysdd');
+  assert.deepEqual(args.slice(scratch - 3, scratch + 1), ['--size', String(CHECK_LIMIT_DEFAULTS.tmpfsBytes), '--tmpfs', '/mnt/tinysdd']);
+  const shell = args.indexOf('/bin/sh');
+  assert.deepEqual(args.slice(shell + 3), ['tinysdd-check', '2', 'node_modules', 'packages/app/node_modules', '/opt/node/bin/node', 'x.mjs']);
+  // The argument count does not depend on the number of entries; without a mount nothing changes.
+  const plain = sandboxArguments({ ...base, mounts: [] });
+  assert.equal(plain.includes('/mnt/tinysdd'), false);
+  assert.deepEqual(plain.slice(plain.indexOf('/bin/sh') + 3), ['tinysdd-check', '/opt/node/bin/node', 'x.mjs']);
+  assert.doesNotMatch(plain[plain.indexOf('/bin/sh') + 2], /dependency mounts/u);
 });
