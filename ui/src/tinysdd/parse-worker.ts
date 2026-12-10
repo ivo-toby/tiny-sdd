@@ -1,5 +1,5 @@
 import { fail, isRecord, ok, type Result } from '../result.js';
-import type { ProfileChoice, ProfileState, WorkerChange, WorkerProfile } from '../api/settings-contract.js';
+import type { LimitSource, ProfileChoice, ProfileState, WorkerChange, WorkerLimit, WorkerLimits, WorkerProfile } from '../api/settings-contract.js';
 import { createReader, finish, type Json } from './reader.js';
 
 /** The profile statuses of the CLI that mean a baseline run exists. Anything else, a missing status included, is never called measured. */
@@ -17,6 +17,7 @@ export interface ConfiguredWorker {
   readonly model: string;
   readonly opencodeConfig: string | null;
   readonly profileRef: string | null;
+  readonly limits: WorkerLimits;
   readonly source: 'config.json' | 'config.local.json';
 }
 
@@ -30,6 +31,21 @@ function sourceOf(provenance: unknown, name: string): ConfiguredWorker['source']
   return isRecord(entry) && entry['source'] === 'config.local.json' ? 'config.local.json' : 'config.json';
 }
 
+const LIMIT_SOURCES: readonly LimitSource[] = ['worker', 'profile', 'default'];
+
+function limitOf(limits: unknown, sources: unknown, key: 'timeoutMs' | 'maxToolCalls'): WorkerLimit {
+  const raw = isRecord(limits) ? limits[key] : undefined;
+  const source = isRecord(sources) ? sources[key] : undefined;
+  return { value: typeof raw === 'number' ? raw : null, source: LIMIT_SOURCES.find((known) => known === source) ?? 'default' };
+}
+
+/** The effective limits of a worker and where each comes from. A CLI that does not name the sources (an older one) gets `default` for each. */
+function limitsOf(value: Json, provenance: unknown, name: string): WorkerLimits {
+  const entry = isRecord(provenance) ? provenance[name] : undefined;
+  const sources = isRecord(entry) ? entry['limitSources'] : undefined;
+  return { timeoutMs: limitOf(value['limits'], sources, 'timeoutMs'), maxToolCalls: limitOf(value['limits'], sources, 'maxToolCalls') };
+}
+
 function workerOf(reader: ReturnType<typeof createReader>, name: string, value: unknown, provenance: unknown): ConfiguredWorker {
   const path = `data.config.workers.${name}`;
   const source = reader.object(value, path);
@@ -40,6 +56,7 @@ function workerOf(reader: ReturnType<typeof createReader>, name: string, value: 
     model: reader.str(source, path, 'model'),
     opencodeConfig: reader.optStr(source, path, 'opencodeConfig'),
     profileRef: reader.optStr(source, path, 'profile'),
+    limits: limitsOf(source, provenance, name),
     source: sourceOf(provenance, name),
   };
 }
@@ -55,6 +72,19 @@ export function parseWorkerConfig(data: unknown): Result<WorkerConfig> {
     defaultWorker: reader.optStr(config, 'data.config', 'defaultWorker'),
     workers: Object.entries(workers).map(([name, worker]) => workerOf(reader, name, worker, provenance)),
   });
+}
+
+/** The flags a command's `--help` text lists: every `--word` of its flag table. */
+export function parseFlagHelp(data: unknown): Result<readonly string[]> {
+  const help = isRecord(data) ? data['help'] : undefined;
+  if (typeof help !== 'string') {
+    return fail('TINYSDD_INVALID_OUTPUT', 'Unexpected tinysdd output: --help printed no help text.');
+  }
+  const flags = help.split('\n').flatMap((line) => {
+    const match = /^ {2}(--[a-z][a-z-]*)(?:\s|$)/u.exec(line);
+    return match?.[1] === undefined ? [] : [match[1]];
+  });
+  return ok(flags);
 }
 
 /** `config show --worker NAME`: the profile the worker resolves to, with its status; null for a worker without one. */

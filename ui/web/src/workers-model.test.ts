@@ -4,8 +4,10 @@ import type { ProfileOptionsData, WorkerChange, WorkerEntry } from '../../src/ap
 import type { Failure } from './api.js';
 import { buildBody, draftOf, isChanged, launchNote, profileLine, readOnlyReason, refusalField, savedMessage, typeLabel, type WorkerDraft } from './workers-model.js';
 
+const DEFAULT_LIMITS: WorkerEntry['limits'] = { timeoutMs: { value: 600_000, source: 'default' }, maxToolCalls: { value: 100, source: 'default' } };
+
 function worker(overrides: Partial<WorkerEntry> = {}): WorkerEntry {
-  return { name: 'coder', type: 'pi', opencodeConfig: null, provider: 'titan', model: 'titan/gemma', profile: { id: 'gemma-v1', status: 'baseline', state: 'measured' }, isDefault: true, source: 'config.json', launches: [], ...overrides };
+  return { name: 'coder', type: 'pi', opencodeConfig: null, provider: 'titan', model: 'titan/gemma', profile: { id: 'gemma-v1', status: 'baseline', state: 'measured' }, limits: DEFAULT_LIMITS, isDefault: true, source: 'config.json', launches: [], ...overrides };
 }
 
 function refusal(cliCode: string, message: string): Failure {

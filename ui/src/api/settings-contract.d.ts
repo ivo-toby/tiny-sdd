@@ -141,6 +141,21 @@ export interface WorkerLaunch {
   readonly task: string;
 }
 
+/** Where an effective run limit comes from: the worker's own `limits`, its profile, or the built-in default. */
+export type LimitSource = 'worker' | 'profile' | 'default';
+
+export interface WorkerLimit {
+  /** What applies now, as `config show` reports it; null when the CLI did not say. */
+  readonly value: number | null;
+  readonly source: LimitSource;
+}
+
+/** The run limits of a worker: the time one run may take (milliseconds) and the tool calls it may make. */
+export interface WorkerLimits {
+  readonly timeoutMs: WorkerLimit;
+  readonly maxToolCalls: WorkerLimit;
+}
+
 export interface WorkerEntry {
   readonly name: string;
   /** `pi` or `opencode`. */
@@ -151,6 +166,7 @@ export interface WorkerEntry {
   readonly opencodeConfig: string | null;
   /** Null when the worker has none: it runs without model settings. */
   readonly profile: WorkerProfile | null;
+  readonly limits: WorkerLimits;
   readonly isDefault: boolean;
   /** `config.local.json` wins over `config.json`; such a worker cannot be changed from here. */
   readonly source: 'config.json' | 'config.local.json';
@@ -164,6 +180,10 @@ export interface WorkerSupport {
   /** The one sentence that says what to upgrade; null when ok. */
   readonly message: string | null;
   readonly missing: readonly string[];
+  /** False when `worker set` of the CLI has no `--timeout-ms` and `--max-tool-calls`: the page then shows the run limits but cannot change them. */
+  readonly limits: boolean;
+  /** One sentence that says why the limits cannot be changed; null when they can. */
+  readonly limitsMessage: string | null;
 }
 
 export interface WorkersData {

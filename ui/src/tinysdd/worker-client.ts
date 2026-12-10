@@ -1,7 +1,7 @@
 import { fail, type Result } from '../result.js';
 import type { ProfileChoice, WorkerChange, WorkerProfile } from '../api/settings-contract.js';
 import { parseChangeHelp } from './parse-change.js';
-import { parseRouteProfiles, parseSelectedProfile, parseWorkerAck, parseWorkerChange, parseWorkerConfig, type WorkerConfig } from './parse-worker.js';
+import { parseFlagHelp, parseRouteProfiles, parseSelectedProfile, parseWorkerAck, parseWorkerChange, parseWorkerConfig, type WorkerConfig } from './parse-worker.js';
 
 /** What `worker set` is asked: only the keys the operator changed. */
 export interface WorkerSetRequest {
@@ -11,6 +11,9 @@ export interface WorkerSetRequest {
   readonly provider?: string;
   readonly model?: string;
   readonly profile?: string;
+  /** Milliseconds, or `default` to remove the worker's own value. */
+  readonly timeoutMs?: number | 'default';
+  readonly maxToolCalls?: number | 'default';
 }
 
 export interface RouteProfiles {
@@ -21,6 +24,8 @@ export interface RouteProfiles {
 export interface WorkerCommands {
   /** The subcommands `tinysdd worker --help` lists. */
   workerCommands(projectPath: string): Promise<Result<readonly string[]>>;
+  /** The flags `tinysdd worker set --help` lists, for example `--timeout-ms`. */
+  workerSetFlags(projectPath: string): Promise<Result<readonly string[]>>;
   /** `config show`: the workers, the default and where each is defined. */
   workerConfig(projectPath: string): Promise<Result<WorkerConfig>>;
   /** `config show --worker NAME`: the profile the worker resolves to, null for none. */
@@ -44,6 +49,8 @@ function setArgs(request: WorkerSetRequest): string[] {
     ...(request.provider === undefined ? [] : [`--provider=${request.provider}`]),
     ...(request.model === undefined ? [] : [`--model=${request.model}`]),
     ...(request.profile === undefined ? [] : [`--profile=${request.profile}`]),
+    ...(request.timeoutMs === undefined ? [] : [`--timeout-ms=${String(request.timeoutMs)}`]),
+    ...(request.maxToolCalls === undefined ? [] : [`--max-tool-calls=${String(request.maxToolCalls)}`]),
   ];
 }
 
@@ -51,6 +58,7 @@ function setArgs(request: WorkerSetRequest): string[] {
 export function workerCommands(typed: Typed): WorkerCommands {
   return {
     workerCommands: (projectPath) => typed(projectPath, ['worker', '--help'], parseChangeHelp),
+    workerSetFlags: (projectPath) => typed(projectPath, ['worker', 'set', '--help'], parseFlagHelp),
     workerConfig: (projectPath) => typed(projectPath, ['config', 'show'], parseWorkerConfig),
     workerProfile: (projectPath, name) => typed(projectPath, ['config', 'show', `--worker=${name}`], parseSelectedProfile),
     routeProfiles: (projectPath, route) =>

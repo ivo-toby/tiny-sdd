@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseChangeHelp } from './parse-change.js';
-import { parseRouteProfiles, parseSelectedProfile, parseWorkerAck, parseWorkerChange, parseWorkerConfig, stateOfStatus } from './parse-worker.js';
+import { parseFlagHelp, parseRouteProfiles, parseSelectedProfile, parseWorkerAck, parseWorkerChange, parseWorkerConfig, stateOfStatus } from './parse-worker.js';
 import { fixtureData } from './stub-binary.js';
 
 describe('stateOfStatus', () => {
@@ -19,15 +19,28 @@ describe('parseWorkerConfig', () => {
   it('reads the workers, the default and where each is defined', () => {
     const parsed = parseWorkerConfig({
       config: { defaultWorker: 'a', workers: { a: { type: 'pi', provider: 'p', model: 'm', profile: 'x-v1' }, b: { type: 'opencode', provider: 'p', model: 'n', opencodeConfig: '/x/oc.json' } } },
-      provenance: { workers: { b: { source: 'config.local.json' } } },
+      provenance: { workers: { b: { source: 'config.local.json', limitSources: { timeoutMs: 'worker', maxToolCalls: 'profile' } } } },
     });
+    const none = { timeoutMs: { value: null, source: 'default' }, maxToolCalls: { value: null, source: 'default' } };
     assert.deepEqual(parsed.ok && parsed.value, {
       defaultWorker: 'a',
       workers: [
-        { name: 'a', type: 'pi', provider: 'p', model: 'm', opencodeConfig: null, profileRef: 'x-v1', source: 'config.json' },
-        { name: 'b', type: 'opencode', provider: 'p', model: 'n', opencodeConfig: '/x/oc.json', profileRef: null, source: 'config.local.json' },
+        { name: 'a', type: 'pi', provider: 'p', model: 'm', opencodeConfig: null, profileRef: 'x-v1', limits: none, source: 'config.json' },
+        { name: 'b', type: 'opencode', provider: 'p', model: 'n', opencodeConfig: '/x/oc.json', profileRef: null, limits: { timeoutMs: { value: null, source: 'worker' }, maxToolCalls: { value: null, source: 'profile' } }, source: 'config.local.json' },
       ],
     });
+  });
+
+  it('reads the effective limits and where each comes from; a CLI that names no source gets default', () => {
+    const parsed = parseWorkerConfig({
+      config: { workers: { a: { type: 'pi', provider: 'p', model: 'm', limits: { timeoutMs: 1_800_000, maxToolCalls: 250, maxCheckRuns: 12 } }, b: { type: 'pi', provider: 'p', model: 'm', limits: { timeoutMs: 600_000, maxToolCalls: 100 } } } },
+      provenance: { workers: { a: { source: 'config.json', limitSources: { timeoutMs: 'worker', maxToolCalls: 'worker', maxCheckRuns: 'default' } }, b: { source: 'config.json' } } },
+    });
+    assert.ok(parsed.ok);
+    assert.deepEqual(parsed.value.workers.map((worker) => worker.limits), [
+      { timeoutMs: { value: 1_800_000, source: 'worker' }, maxToolCalls: { value: 250, source: 'worker' } },
+      { timeoutMs: { value: 600_000, source: 'default' }, maxToolCalls: { value: 100, source: 'default' } },
+    ]);
   });
 
   it('reads the recorded config show, which has no provenance, and rejects output without workers', () => {
@@ -76,6 +89,17 @@ describe('parseWorkerChange and parseWorkerAck', () => {
     assert.ok(!parseWorkerChange({ worker: 'coder' }).ok);
     assert.deepEqual(parseWorkerAck({ worker: 'coder', removed: true }), { ok: true, value: 'coder' });
     assert.ok(!parseWorkerAck({}).ok);
+  });
+});
+
+describe('parseFlagHelp', () => {
+  it('lists the flags of the recorded worker set help, with the limit flags only in the new one', () => {
+    const old = parseFlagHelp(fixtureData('handmade-worker-set-help-old.json'));
+    const current = parseFlagHelp(fixtureData('handmade-worker-set-help-new.json'));
+    assert.ok(old.ok && current.ok);
+    assert.deepEqual(old.value, ['--worker', '--provider', '--model', '--profile', '--type', '--opencode-config']);
+    assert.deepEqual(current.value.slice(-2), ['--timeout-ms', '--max-tool-calls']);
+    assert.ok(!parseFlagHelp({}).ok);
   });
 });
 

@@ -332,6 +332,72 @@ describe('the workers in the settings view of a browser', () => {
     await context.close();
   });
 
+  it('sets the time limit in minutes and the tool calls, shows them after a reload, and an empty field goes back to the default', async () => {
+    const { context, page, problems } = await open(browser, rig);
+    const second = row(page, 'second');
+    await second.waitFor();
+    assert.match(await second.locator('.worker-limits summary').innerText(), /Run limits.*10 min \(from the profile\), 100 tool calls \(default\)/u);
+    await second.locator('.worker-limits summary').click();
+    const time = second.getByLabel('Time limit (minutes)');
+    const calls = second.getByLabel('Tool calls');
+    assert.equal(await time.inputValue(), '', 'a profile or default value is not the worker own');
+    assert.equal(await time.getAttribute('placeholder'), '10');
+    assert.equal(await calls.getAttribute('placeholder'), '100');
+    await second.getByText('How long one run may take before it is stopped. Default 10, at most 60.').waitFor();
+    await second.getByText('How many tool calls one run may make. Default 100.').waitFor();
+    await time.fill('45');
+    await calls.fill('250');
+    await second.getByRole('button', { name: 'Save' }).click();
+    await second.locator('.settings-status').getByText(/^Saved worker second\./u).waitFor();
+    assert.deepEqual(configOf(rig).workers['second']?.['limits'], { timeoutMs: 2_700_000, maxToolCalls: 250 });
+    await page.reload();
+    await row(page, 'second').locator('.worker-limits summary').click();
+    assert.equal(await row(page, 'second').getByLabel('Time limit (minutes)').inputValue(), '45');
+    assert.equal(await row(page, 'second').getByLabel('Tool calls').inputValue(), '250');
+    await row(page, 'second').getByLabel('Time limit (minutes)').fill('');
+    await row(page, 'second').getByLabel('Tool calls').fill('');
+    await row(page, 'second').getByRole('button', { name: 'Save' }).click();
+    await row(page, 'second').locator('.settings-status').getByText(/^Saved worker second\./u).waitFor();
+    assert.equal(Object.hasOwn(configOf(rig).workers['second'] ?? {}, 'limits'), false, 'the default applies again');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  it('refuses a time that is not whole minutes before the CLI, and shows the CLI refusal of a count next to its field', async () => {
+    const { context, page } = await open(browser, rig);
+    const second = row(page, 'second');
+    await second.locator('.worker-limits summary').click();
+    const time = second.getByLabel('Time limit (minutes)');
+    await time.fill('1.5');
+    await second.getByRole('button', { name: 'Save' }).click();
+    const refusal = second.locator('.field-error:not([hidden])');
+    await refusal.waitFor();
+    assert.match(await refusal.innerText(), /Whole minutes from 1 to 60/u);
+    assert.equal(await refusal.evaluate((node) => node.closest('.sfield')?.querySelector('input')?.id), 'worker-second-timeout-minutes');
+    await time.fill('');
+    await second.getByLabel('Tool calls').fill('10001');
+    await second.getByRole('button', { name: 'Save' }).click();
+    await second.locator('.field-error:not([hidden])').getByText(/--max-tool-calls must be a whole number from 1 to 10000/u).waitFor();
+    assert.equal(await second.getByLabel('Tool calls').inputValue(), '10001', 'the typed value stays');
+    assert.equal(Object.hasOwn(configOf(rig).workers['second'] ?? {}, 'limits'), false, 'nothing was written');
+    await context.close();
+  });
+
+  it('shows the limits but cannot change them when the CLI has no limit flags', async () => {
+    // Its own daemon: the support of a CLI is remembered for a while, and the other test makes this one look old.
+    const flagless = await startRig(false);
+    flagless.harness.stub.set({ replay: { 'worker set --help': 'handmade-worker-set-help-old.json' } });
+    const { context, page } = await open(browser, flagless);
+    const qwen = row(page, 'qwen');
+    await qwen.waitFor();
+    await qwen.locator('.worker-limits summary').click();
+    assert.equal(await qwen.getByLabel('Time limit (minutes)').isDisabled(), true);
+    assert.equal(await qwen.getByLabel('Tool calls').isDisabled(), true);
+    assert.match(await qwen.locator('.worker-limits').innerText(), /no --timeout-ms and --max-tool-calls on `worker set`, so the run limits are shown but cannot be changed here/u);
+    await context.close();
+    await flagless.harness.close();
+  });
+
   it('shows the workers read only, with one sentence about the upgrade, when the CLI is too old', async () => {
     old.harness.stub.set({ replay: { worker: 'handmade-worker-help-old.json' } });
     const { context, page } = await open(browser, old);

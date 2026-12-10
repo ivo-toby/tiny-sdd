@@ -35,6 +35,7 @@ const DEFAULT_REPLAY: Readonly<Record<string, string>> = {
   'usage report': 'usage-report.json',
   'feature report': 'feature-report.json',
   worker: 'handmade-worker-help-new.json',
+  'worker set --help': 'handmade-worker-set-help-new.json',
   change: 'handmade-change-help.json',
   'change list': 'handmade-change-list-empty.json',
   'worker status': 'handmade-worker-status-finished.json',
@@ -70,7 +71,7 @@ for (const token of rest) {
   if (token.startsWith('--')) break;
   words.push(token);
 }
-const key = words.join(' ');
+const key = words.join(' ') + (words.length > 1 && rest.includes('--help') ? ' --help' : '');
 const send = (text, code = 0) => { process.stdout.write(text + '\n'); process.exitCode = code; };
 const errorEnvelope = (code) => JSON.stringify({ ok: false, error: { code, message: 'stub says ' + code, details: { owner: { pid: 1 } } } });
 const countFile = join(here, 'locked.count');

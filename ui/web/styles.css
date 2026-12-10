@@ -5642,4 +5642,17 @@ a.fstep:hover {
 .turn-item.wait-row {
   display: block;
   background: transparent;
+
+/* Run limits of a worker (#279): one closed line until wanted, so the row stays as quiet as before. */
+.worker-limits > summary {
+  cursor: pointer;
+  color: var(--muted, inherit);
+}
+
+.worker-limits[open] > summary {
+  margin-bottom: 8px;
+}
+
+.worker-limits .sfield-row > .sfield {
+  flex: 0 1 220px;
 }
