@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "titan-muse-glimmer-1.5-262k-v1",
+  "instructions": "",
+  "runtime": {
+    "thinking": "medium",
+    "reasoning": true
+  },
+  "status": "baseline",
+  "model": {
+    "route": "titan/llamacpp/muse-glimmer-1.5-262k-dflash2",
+    "contextWindow": 128000,
+    "parallel": 1,
+    "note": "Muse Glimmer 1.5 on llama.cpp (dflash2 draft). Same settings as muselim (20-minute timeout, thinking medium) but parallel 1 for a clean speed measurement. LiteLLM also has a -2x131k route. Abliterated (-abl) routes are not benchmarked."
+  },
+  "limits": {
+    "timeoutMs": 1200000
+  },
+  "responseBudget": {
+    "maxTokens": 16384
+  },
+  "benchmarks": [
+    {
+      "suite": "aider-polyglot@7e0611e",
+      "harness": "tinysdd bench/polyglot",
+      "date": "2026-12-21",
+      "variant": "baseline",
+      "split": "all",
+      "run": "glimmer15",
+      "settings": {
+        "route": "titan/llamacpp/muse-glimmer-1.5-262k-dflash2",
+        "contextWindow": 128000,
+        "maxTokens": 16384,
+        "thinking": "medium",
+        "timeoutMs": 1200000,
+        "parallel": 1
+      },
+      "exercises": 207,
+      "validExercises": 207,
+      "repeats": 1,
+      "pass1": 0.86,
+      "pass2": 0.976,
+      "minutesPerTask": 0.9,
+      "perLanguage": {
+        "cpp": {
+          "n": 26,
+          "pass1": 0.923,
+          "pass2": 1
+        },
+        "go": {
+          "n": 36,
+          "pass1": 0.667,
+          "pass2": 0.917
+        },
+        "java": {
+          "n": 39,
+          "pass1": 0.974,
+          "pass2": 1
+        },
+        "javascript": {
+          "n": 48,
+          "pass1": 0.958,
+          "pass2": 1
+        },
+        "python": {
+          "n": 34,
+          "pass1": 0.882,
+          "pass2": 1
+        },
+        "rust": {
+          "n": 24,
+          "pass1": 0.667,
+          "pass2": 0.917
+        }
+      }
+    }
+  ]
+}

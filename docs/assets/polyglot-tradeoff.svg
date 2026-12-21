@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="480" viewBox="0 0 860 480" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title id="t">Aider polyglot benchmark: pass@1 against minutes per task</title>
-<desc id="d">Qwen3.8-Next-Flash: 2 min per task, pass@1 86.5%; Muse Glimmer Q4_K_M: 7.9 min per task, pass@1 84.5%; Inkling 2 Mini SQ20: 2.4 min per task, pass@1 82.6%; Qwen4-35B-A3B, reasoning effort xhigh: 3.2 min per task, pass@1 80.7%; Caveling-2-Mini NVFP4: 1.4 min per task, pass@1 79.2%; Gemma 4 26B-A4B Q4_K_M: 9 min per task, pass@1 78.3%; Qwen4-35B-A3B, thinking high: 1.3 min per task, pass@1 71.5%; Qwen3.8-Pi Q4_K_M: 1.6 min per task, pass@1 70%; Qwen3.6-35B-A3B Q3_K_M: 2.7 min per task, pass@1 66.7%; North Mini Code Q4_K_M: 9.3 min per task, pass@1 52.7%</desc>
+<desc id="d">Qwen3.8-Next-Flash: 2 min per task, pass@1 86.5%; Muse Glimmer 1.5: 0.9 min per task, pass@1 86%; Muse Glimmer Q4_K_M: 7.9 min per task, pass@1 84.5%; Inkling 2 Mini SQ20: 2.4 min per task, pass@1 82.6%; Qwen4-35B-A3B, reasoning effort xhigh: 3.2 min per task, pass@1 80.7%; Caveling-2-Mini NVFP4: 1.4 min per task, pass@1 79.2%; Gemma 4 26B-A4B Q4_K_M: 9 min per task, pass@1 78.3%; Qwen4-35B-A3B, thinking high: 1.3 min per task, pass@1 71.5%; Qwen3.8-Pi Q4_K_M: 1.6 min per task, pass@1 70%; Qwen3.6-35B-A3B Q3_K_M: 2.7 min per task, pass@1 66.7%; North Mini Code Q4_K_M: 9.3 min per task, pass@1 52.7%</desc>
 <style>
   .surface { fill: #ffffff; } .ink { fill: #191919; } .muted { fill: #666666; } .grid { stroke: #e5e5e5; }
   .p1 { fill: #257de0; } .p2 { fill: #f47230; } .gap { stroke: #ffffff; } .dot { fill: #257de0; stroke: #ffffff; }
@@ -39,6 +39,8 @@
 <text class="muted" x="22" y="238" font-size="12" text-anchor="middle" transform="rotate(-90 22 238)">pass@1</text>
 <circle class="dot" cx="218.4" cy="78.04" r="5" stroke-width="2"/>
 <text class="ink" x="228.4" y="82.04" font-size="11" text-anchor="start">Qwen3.8-Next-Flash 86.5</text>
+<circle class="dot" cx="133.48000000000002" cy="81.76" r="5" stroke-width="2"/>
+<text class="ink" x="137.48000000000002" y="63.760000000000005" font-size="11" text-anchor="start">Muse Glimmer 1.5 86.0</text>
 <circle class="dot" cx="673.88" cy="92.92" r="5" stroke-width="2"/>
 <text class="ink" x="683.88" y="96.92" font-size="11" text-anchor="start">Muse Glimmer 84.5</text>
 <circle class="dot" cx="249.28" cy="107.05600000000004" r="5" stroke-width="2"/>
