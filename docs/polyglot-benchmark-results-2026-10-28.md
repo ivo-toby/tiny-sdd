@@ -130,7 +130,7 @@ xhigh raises pass@1 by 9.2 points and pass@2 by 4.8 over qwen4 at high, a paired
 
 ## Later run: glimmer15 (2026-12-21)
 
-Muse Glimmer 1.5 on the Titan route `titan/llamacpp/muse-glimmer-1.5-262k-dflash2` (llama.cpp with a dflash2 draft model), with the muselim settings: thinking medium, 128k context, 16k output tokens and a 20-minute timeout. Unlike muselim it ran one task at a time, so minutes per task measure the model alone. Pi 1.5.2.
+Muse Glimmer 1.5 (INT4-Q4_K) on the Titan route `titan/llamacpp/muse-glimmer-1.5-262k-dflash2` (llama.cpp with a dflash2 draft model), with the muselim settings: thinking medium, 128k context, 16k output tokens and a 20-minute timeout. Unlike muselim it ran one task at a time, so minutes per task measure the model alone. Pi 1.5.2.
 
 | pass@1 | pass@2 | min/task | cpp | go | java | javascript | python | rust |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
