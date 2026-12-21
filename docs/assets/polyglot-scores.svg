@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="428" viewBox="0 0 860 428" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title id="t">Aider polyglot benchmark: pass@1 and pass@2 per model</title>
-<desc id="d">Qwen3.8-Next-Flash: pass@1 86.5%, pass@2 97.1%; Muse Glimmer 1.5: pass@1 86%, pass@2 97.6%; Muse Glimmer Q4_K_M: pass@1 84.5%, pass@2 93.7%; Inkling 2 Mini SQ20: pass@1 82.6%, pass@2 95.2%; Qwen4-35B-A3B, reasoning effort xhigh: pass@1 80.7%, pass@2 93.2%; Caveling-2-Mini NVFP4: pass@1 79.2%, pass@2 96.1%; Gemma 4 26B-A4B Q4_K_M: pass@1 78.3%, pass@2 94.2%; Qwen4-35B-A3B, thinking high: pass@1 71.5%, pass@2 88.4%; Qwen3.8-Pi Q4_K_M: pass@1 70%, pass@2 86.5%; Qwen3.6-35B-A3B Q3_K_M: pass@1 66.7%, pass@2 87%; North Mini Code Q4_K_M: pass@1 52.7%, pass@2 74.9%</desc>
+<desc id="d">Qwen3.8-Next-Flash: pass@1 86.5%, pass@2 97.1%; Muse Glimmer 1.5 INT4-Q4_K: pass@1 86%, pass@2 97.6%; Muse Glimmer Q4_K_M: pass@1 84.5%, pass@2 93.7%; Inkling 2 Mini SQ20: pass@1 82.6%, pass@2 95.2%; Qwen4-35B-A3B, reasoning effort xhigh: pass@1 80.7%, pass@2 93.2%; Caveling-2-Mini NVFP4: pass@1 79.2%, pass@2 96.1%; Gemma 4 26B-A4B Q4_K_M: pass@1 78.3%, pass@2 94.2%; Qwen4-35B-A3B, thinking high: pass@1 71.5%, pass@2 88.4%; Qwen3.8-Pi Q4_K_M: pass@1 70%, pass@2 86.5%; Qwen3.6-35B-A3B Q3_K_M: pass@1 66.7%, pass@2 87%; North Mini Code Q4_K_M: pass@1 52.7%, pass@2 74.9%</desc>
 <style>
   .surface { fill: #ffffff; } .ink { fill: #191919; } .muted { fill: #666666; } .grid { stroke: #e5e5e5; }
   .p1 { fill: #257de0; } .p2 { fill: #f47230; } .gap { stroke: #ffffff; } .dot { fill: #257de0; stroke: #ffffff; }
@@ -29,7 +29,7 @@
 <rect class="p1" x="330" y="71" width="375.40999999999997" height="16"/>
 <line class="gap" x1="706.41" y1="71" x2="706.41" y2="87" stroke-width="2"/>
 <text class="ink" x="759.414" y="83" font-size="12">86.5 → 97.1</text>
-<text class="ink" x="320" y="113" font-size="12" text-anchor="end">Muse Glimmer 1.5</text>
+<text class="ink" x="320" y="113" font-size="12" text-anchor="end">Muse Glimmer 1.5 INT4-Q4_K</text>
 <rect class="p2" x="330" y="101" width="423.58400000000006" height="16" rx="4"/>
 <rect class="p2" x="330" y="101" width="8" height="16"/>
 <rect class="p1" x="330" y="101" width="373.24" height="16"/>

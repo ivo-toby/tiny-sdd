@@ -28,7 +28,7 @@ TinySDD measures small models on the [Aider polyglot benchmark](docs/polyglot-be
 | Model | Quant | Hardware, backend | Bench key: settings | pass@1 | pass@2 | min/task |
 | --- | --- | --- | --- | ---: | ---: | ---: |
 | Qwen3.8-Next-Flash | unknown | randal (MI50), llama.cpp | `qwen38nextflash` | 86.5% | 97.1% | 2.0 |
-| Muse Glimmer 1.5 | unknown | Titan RTX, llama.cpp with dflash2 draft | `glimmer15`: 20 min timeout, Pi 1.5.2 | 86.0% | 97.6% | 0.9 |
+| Muse Glimmer 1.5 | INT4-Q4_K | Titan RTX, llama.cpp with dflash2 draft | `glimmer15`: 20 min timeout, Pi 1.5.2 | 86.0% | 97.6% | 0.9 |
 | Muse Glimmer | Q4_K_M | Titan RTX, llama.cpp | `muselim`: 20 min timeout | 84.5% | 93.7% | 7.9 |
 | Inkling 2 Mini | SQ20 | Titan RTX, Strata | `inkling2sq20`: Pi 1.5.2 | 82.6% | 95.2% | 2.4 |
 | Qwen4-35B-A3B | unknown | Titan RTX, llama.cpp | `qwen4xh`: reasoning effort xhigh, Pi 1.5.2 | 80.7% | 93.2% | 3.2 |

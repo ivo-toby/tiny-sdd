@@ -11,7 +11,7 @@
     "route": "titan/llamacpp/muse-glimmer-1.5-262k-dflash2",
     "contextWindow": 128000,
     "parallel": 1,
-    "note": "Muse Glimmer 1.5 on llama.cpp (dflash2 draft). Same settings as muselim (20-minute timeout, thinking medium) but parallel 1 for a clean speed measurement. LiteLLM also has a -2x131k route. Abliterated (-abl) routes are not benchmarked."
+    "note": "Muse Glimmer 1.5 (INT4-Q4_K) on llama.cpp (dflash2 draft). Same settings as muselim (20-minute timeout, thinking medium) but parallel 1 for a clean speed measurement. LiteLLM also has a -2x131k route. Abliterated (-abl) routes are not benchmarked."
   },
   "limits": {
     "timeoutMs": 1200000

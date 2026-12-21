@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="410" viewBox="0 0 860 410" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title id="t">Aider polyglot benchmark: minutes per task per model</title>
-<desc id="d">Qwen3.8-Next-Flash: 2 min per task; Muse Glimmer 1.5: 0.9 min per task; Muse Glimmer Q4_K_M: 7.9 min per task; Inkling 2 Mini SQ20: 2.4 min per task; Qwen4-35B-A3B, reasoning effort xhigh: 3.2 min per task; Caveling-2-Mini NVFP4: 1.4 min per task; Gemma 4 26B-A4B Q4_K_M: 9 min per task; Qwen4-35B-A3B, thinking high: 1.3 min per task; Qwen3.8-Pi Q4_K_M: 1.6 min per task; Qwen3.6-35B-A3B Q3_K_M: 2.7 min per task; North Mini Code Q4_K_M: 9.3 min per task</desc>
+<desc id="d">Qwen3.8-Next-Flash: 2 min per task; Muse Glimmer 1.5 INT4-Q4_K: 0.9 min per task; Muse Glimmer Q4_K_M: 7.9 min per task; Inkling 2 Mini SQ20: 2.4 min per task; Qwen4-35B-A3B, reasoning effort xhigh: 3.2 min per task; Caveling-2-Mini NVFP4: 1.4 min per task; Gemma 4 26B-A4B Q4_K_M: 9 min per task; Qwen4-35B-A3B, thinking high: 1.3 min per task; Qwen3.8-Pi Q4_K_M: 1.6 min per task; Qwen3.6-35B-A3B Q3_K_M: 2.7 min per task; North Mini Code Q4_K_M: 9.3 min per task</desc>
 <style>
   .surface { fill: #ffffff; } .ink { fill: #191919; } .muted { fill: #666666; } .grid { stroke: #e5e5e5; }
   .p1 { fill: #257de0; } .p2 { fill: #f47230; } .gap { stroke: #ffffff; } .dot { fill: #257de0; stroke: #ffffff; }
@@ -27,7 +27,7 @@
 <rect class="p1" x="330" y="53" width="94" height="16" rx="4"/>
 <rect class="p1" x="330" y="53" width="8" height="16"/>
 <text class="ink" x="432" y="65" font-size="12">2.0</text>
-<text class="ink" x="320" y="95" font-size="12" text-anchor="end">Muse Glimmer 1.5</text>
+<text class="ink" x="320" y="95" font-size="12" text-anchor="end">Muse Glimmer 1.5 INT4-Q4_K</text>
 <rect class="p1" x="330" y="83" width="42.30000000000001" height="16" rx="4"/>
 <rect class="p1" x="330" y="83" width="8" height="16"/>
 <text class="ink" x="380.3" y="95" font-size="12">0.9</text>
