@@ -30,6 +30,7 @@ Noise between repeats is about ±3 points. Every number below is a single repeat
 | muse (Titan) | 79.7% | 91.8% | 7.8 |
 | gemma26lim (Titan, 32k tokens, 20 min) | 78.3% | 94.2% | 9 |
 | gemma26 (Titan) | 75.8% | 88.4% | 6.0 |
+| glimmer15 (Titan, 2026-12-21, Pi 1.5.2, 20 min) | 86.0% | 97.6% | 0.9 |
 | qwen4xh (Titan, 2026-12-07, Pi 1.5.2, reasoning effort xhigh) | 80.7% | 93.2% | 3.2 |
 | caveling (Titan, 2026-12-07, Pi 1.5.2) | 79.2% | 96.1% | 1.4 |
 | qwen4 (Titan, 2026-12-06, Pi 1.5.2, thinking high) | 71.5% | 88.4% | 1.3 |
@@ -41,7 +42,7 @@ Noise between repeats is about ±3 points. Every number below is a single repeat
 | qwen36 (Titan) | 63.3% | 81.2% | 2.7 |
 | north (Titan) | 52.7% | 74.9% | 9.3 |
 
-The inkling2sq20 row was added on 2026-11-28 and the qwen4 row on 2026-12-06 and the caveling and qwen4xh rows on 2026-12-07; see [later runs](#later-run-inkling2sq20-2026-11-28). The other rows used Pi 1.0.0.
+The inkling2sq20 row was added on 2026-11-28 and the qwen4 row on 2026-12-06 the caveling and qwen4xh rows on 2026-12-07 and the glimmer15 row on 2026-12-21; see [later runs](#later-run-inkling2sq20-2026-11-28). The other rows used Pi 1.0.0.
 
 Defaults are 16k output tokens and a 10-minute worker timeout. The `randal` route name says Qwen3.6 but serves Qwen3.8-Next-Flash.
 
@@ -126,6 +127,16 @@ The same Qwen4-35B-A3B route as qwen4, with reasoning effort **xhigh** instead o
 | 80.7% | 93.2% | 3.2 | 80.8% | 75.0% | 89.7% | 95.8% | 79.4% | 45.8% |
 
 xhigh raises pass@1 by 9.2 points and pass@2 by 4.8 over qwen4 at high, a paired comparison on the same route, Pi version and exercises. The price is time: 3.2 instead of 1.3 min per task, because the median first attempt writes 5,700 to 9,600 output tokens instead of 1,100 to 2,400. Against caveling (79.2 / 96.1 at 1.4 min) pass@1 is 1.5 points higher, within noise, but pass@2 is 2.9 points lower and each task takes more than twice as long. inkling2sq20 (82.6 / 95.2 at 2.4 min) stays ahead on both scores. Rust is the clear weak spot (45.8% pass@1). Fourteen attempts did not complete: 5 worker timeouts and 9 response-token-limit hits. All but one were reasoning loops past 30k tokens, mostly on alphametics and book-store across languages and on several Rust exercises. Of the passing attempts, 15% used more than 16k output tokens summed over the attempt, so a tight reasoning budget could cost passes; a budget would need its own run. The registry card is `profiles/titan-qwen4-35b-a3b-131k-xhigh-v1.json`; its runtime says thinking high, and only the bench's `thinkingLevelMap` turns that into xhigh.
+
+## Later run: glimmer15 (2026-12-21)
+
+Muse Glimmer 1.5 on the Titan route `titan/llamacpp/muse-glimmer-1.5-262k-dflash2` (llama.cpp with a dflash2 draft model), with the muselim settings: thinking medium, 128k context, 16k output tokens and a 20-minute timeout. Unlike muselim it ran one task at a time, so minutes per task measure the model alone. Pi 1.5.2.
+
+| pass@1 | pass@2 | min/task | cpp | go | java | javascript | python | rust |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 86.0% | 97.6% | 0.9 | 92.3% | 66.7% | 97.4% | 95.8% | 88.2% | 66.7% |
+
+glimmer15 is the best Titan result so far and the fastest model in the table. Against muselim, its predecessor (84.5 / 93.7 at 7.9 min, two tasks at a time and Pi 1.0.0, so not paired), pass@1 is 1.5 points higher, within noise, pass@2 3.9 points higher, and a task takes 0.9 instead of 7.9 minutes. It matches qwen38nextflash on randal (86.5 / 97.1) and is ahead of every other Titan model on both scores. The median first attempt wrote 1,500 to 2,400 output tokens depending on the language. There were no worker timeouts and one response-token-limit hit (go/wordy). Go and Rust are again the weak languages on pass@1, but the revision round brings both to 91.7% and the other four languages to 100%. Five exercises failed both attempts: go/bottle-song, go/robot-simulator, go/scale-generator, rust/two-bucket and rust/xorcism. The registry card is `profiles/titan-muse-glimmer-1.5-262k-v1.json`.
 
 ## Cost
 

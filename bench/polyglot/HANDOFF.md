@@ -24,6 +24,7 @@ repeat). Baselines, pass@1 / pass@2 / minutes per task:
 | gemma26 | titan/llamacpp/gemma4-26b-a4b-2x64k | 75.8 | 88.4 | 6.0 |
 | qwen4 (2026-12-06, run `qwen4`, Pi 1.5.2, thinking high) | titan/llamacpp/qwen4-35b-a3b-131k | 71.5 | 88.4 | 1.3 |
 | caveling (2026-12-07, run `caveling`, Pi 1.5.2) | titan/llamacpp/caveling-128k | 79.2 | 96.1 | 1.4 |
+| glimmer15 (2026-12-21, run `glimmer15`, Pi 1.5.2, parallel 1, 20 min timeout) | titan/llamacpp/muse-glimmer-1.5-262k-dflash2 | 86.0 | 97.6 | 0.9 |
 | qwen4xh (2026-12-07, run `qwen4xh`, Pi 1.5.2, reasoning effort xhigh, no reasoning budget) | titan/llamacpp/qwen4-35b-a3b-131k | 80.7 | 93.2 | 3.2 |
 | qwen38pi | titan/llamacpp/qwen3.8-pi-q4km-128k | 70.0 | 86.5 | 1.6 |
 | flint (partial, 188/207, no Rust) | titan/llamacpp/flint-ud-q3-256k | 69.7 | 87.8 | 6.2 |

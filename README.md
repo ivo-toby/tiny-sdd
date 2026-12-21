@@ -28,6 +28,7 @@ TinySDD measures small models on the [Aider polyglot benchmark](docs/polyglot-be
 | Model | Quant | Hardware, backend | Bench key: settings | pass@1 | pass@2 | min/task |
 | --- | --- | --- | --- | ---: | ---: | ---: |
 | Qwen3.8-Next-Flash | unknown | randal (MI50), llama.cpp | `qwen38nextflash` | 86.5% | 97.1% | 2.0 |
+| Muse Glimmer 1.5 | unknown | Titan RTX, llama.cpp with dflash2 draft | `glimmer15`: 20 min timeout, Pi 1.5.2 | 86.0% | 97.6% | 0.9 |
 | Muse Glimmer | Q4_K_M | Titan RTX, llama.cpp | `muselim`: 20 min timeout | 84.5% | 93.7% | 7.9 |
 | Inkling 2 Mini | SQ20 | Titan RTX, Strata | `inkling2sq20`: Pi 1.5.2 | 82.6% | 95.2% | 2.4 |
 | Qwen4-35B-A3B | unknown | Titan RTX, llama.cpp | `qwen4xh`: reasoning effort xhigh, Pi 1.5.2 | 80.7% | 93.2% | 3.2 |
@@ -42,10 +43,10 @@ What the measurements show:
 - Generic instruction candidates did not help. Seven candidates on five models were confirmed on held-out exercises, and none was kept.
 - Looser limits helped more. Higher token limits and longer timeouts raised pass@1 by 2.5 to 4.8 points on every model tried.
 - The revision round is the strongest mechanism. It adds 9 to 22 points from pass@1 to pass@2.
-- On Titan, caveling has the best pass@2 (96.1%) at 1.4 min per task. Qwen4 at reasoning effort xhigh gains 9 points of pass@1 over high, at 2.5 times the time per task.
+- Muse Glimmer 1.5 is the best Titan model: 86.0% pass@1 and 97.6% pass@2 at 0.9 min per task, level with qwen38nextflash on randal and 1.5 points above its predecessor muselim at a ninth of the time. Qwen4 at reasoning effort xhigh gains 9 points of pass@1 over high, at 2.5 times the time per task.
 - A fast worker with escalation to a strong worker solves more than the strong worker alone in about half the time (simulated, issue #164).
 
-The full table, the method, the caveats and the cost are in the [results report](docs/polyglot-benchmark-results-2026-10-28.md). Exercism exercises are public and probably in the training data, so absolute scores are inflated and the ranking carries more information than the numbers. The inkling2sq20, qwen4, qwen4xh and caveling runs used a newer Pi version than the other rows, so they are not paired with them; qwen4 also ran with thinking high, because its chat template has no medium level, and qwen4xh with reasoning effort xhigh, which TinySDD profiles cannot select yet. The benchmark code is in `bench/polyglot` and is not shipped in the npm package.
+The full table, the method, the caveats and the cost are in the [results report](docs/polyglot-benchmark-results-2026-10-28.md). Exercism exercises are public and probably in the training data, so absolute scores are inflated and the ranking carries more information than the numbers. The inkling2sq20, qwen4, qwen4xh, caveling and glimmer15 runs used a newer Pi version than the other rows, so they are not paired with them; qwen4 also ran with thinking high, because its chat template has no medium level, and qwen4xh with reasoning effort xhigh, which TinySDD profiles cannot select yet. The benchmark code is in `bench/polyglot` and is not shipped in the npm package.
 
 ## Current state
 

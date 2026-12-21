@@ -164,7 +164,8 @@ export function tradeoffSvg(rows) {
   out.push(`<text class="muted" x="${(left + width - right) / 2}" y="${height - 14}" font-size="12" text-anchor="middle">minutes per task</text>`);
   out.push(`<text class="muted" x="22" y="${(top + height - bottom) / 2}" font-size="12" text-anchor="middle" transform="rotate(-90 22 ${(top + height - bottom) / 2})">pass@1</text>`);
   const boxes = rows.map((r) => ({ x0: x(r.minutes) - 6, x1: x(r.minutes) + 6, y0: y(r.pass1) - 6, y1: y(r.pass1) + 6 }));
-  const overlaps = (b) => boxes.some((o) => b.x0 < o.x1 && o.x0 < b.x1 && b.y0 < o.y1 && o.y0 < b.y1);
+  const area = (b, o) => Math.max(0, Math.min(b.x1, o.x1) - Math.max(b.x0, o.x0)) * Math.max(0, Math.min(b.y1, o.y1) - Math.max(b.y0, o.y0));
+  const clash = (b) => boxes.reduce((sum, o) => sum + area(b, o), 0);
   for (const row of rows) {
     const px = x(row.minutes), py = y(row.pass1);
     const text = `${row.short} ${row.pass1.toFixed(1)}`;
@@ -176,8 +177,11 @@ export function tradeoffSvg(rows) {
       { tx: px + 8, ty: py + 20, anchor: 'start', box: { x0: px + 7, x1: px + 9 + w, y0: py + 9, y1: py + 23 } },
       { tx: px - 8, ty: py - 10, anchor: 'end', box: { x0: px - 9 - w, x1: px - 7, y0: py - 21, y1: py - 7 } },
       { tx: px - 8, ty: py + 20, anchor: 'end', box: { x0: px - 9 - w, x1: px - 7, y0: py + 9, y1: py + 23 } },
+      { tx: px + 4, ty: py + 30, anchor: 'start', box: { x0: px + 3, x1: px + 5 + w, y0: py + 19, y1: py + 33 } },
+      { tx: px + 4, ty: py - 18, anchor: 'start', box: { x0: px + 3, x1: px + 5 + w, y0: py - 29, y1: py - 15 } },
     ].filter((s) => s.box.x0 >= left && s.box.x1 <= width - right && s.box.y0 >= top - 4 && s.box.y1 <= height - bottom + 4);
-    const spot = spots.find((s) => !overlaps(s.box)) ?? spots[0];
+    // Labels of later (lower-scoring) rows are not placed yet, so their dots are the only obstacles below.
+    const spot = spots.find((s) => clash(s.box) === 0) ?? spots.reduce((a, b) => (clash(b.box) < clash(a.box) ? b : a));
     boxes.push(spot.box);
     out.push(`<circle class="dot" cx="${px}" cy="${py}" r="5" stroke-width="2"/>`);
     out.push(`<text class="ink" x="${spot.tx}" y="${spot.ty}" font-size="11" text-anchor="${spot.anchor}">${escape(text)}</text>`);
