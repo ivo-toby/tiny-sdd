@@ -6,7 +6,9 @@ export const GATEWAY_KEY_ENV = 'HOMELAB_AI_GATEWAY_API_KEY';
 
 // The key is written as an environment reference, never as a literal, so the generated
 // models.json is safe to keep in the run directory.
-export function piModelsConfig(model, { baseUrl = GATEWAY_BASE_URL } = {}) {
+// POLYGLOT_GATEWAY_URL points the run at another LiteLLM endpoint, such as the LAN
+// address when the public route refuses this machine.
+export function piModelsConfig(model, { baseUrl = process.env.POLYGLOT_GATEWAY_URL || GATEWAY_BASE_URL } = {}) {
   if (typeof model?.route !== 'string' || model.route.length === 0) throw new Error('model.route is required');
   if (!Number.isInteger(model.contextWindow) || model.contextWindow <= 0) throw new Error(`model ${model.key ?? model.route}: contextWindow must be a positive integer`);
   if (!Number.isInteger(model.maxTokens) || model.maxTokens <= 0) throw new Error(`model ${model.key ?? model.route}: maxTokens must be a positive integer`);
@@ -17,7 +19,11 @@ export function piModelsConfig(model, { baseUrl = GATEWAY_BASE_URL } = {}) {
         api: 'openai-completions',
         baseUrl,
         apiKey: `$${GATEWAY_KEY_ENV}`,
-        models: [{ id: model.route, contextWindow: model.contextWindow, maxTokens: model.maxTokens, input: ['text'], reasoning: true }],
+        models: [{
+          id: model.route, contextWindow: model.contextWindow, maxTokens: model.maxTokens, input: ['text'], reasoning: true,
+          // Lets a variant send a level TinySDD profiles cannot name, such as Qwen4's xhigh.
+          ...(model.thinkingLevelMap ? { thinkingLevelMap: model.thinkingLevelMap } : {}),
+        }],
       },
     },
   };

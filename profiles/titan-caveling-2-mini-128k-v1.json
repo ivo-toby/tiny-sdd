@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "titan-caveling-2-mini-128k-v1",
+  "instructions": "",
+  "runtime": {
+    "thinking": "medium",
+    "reasoning": true
+  },
+  "status": "baseline",
+  "model": {
+    "route": "titan/llamacpp/caveling-128k",
+    "contextWindow": 128000,
+    "parallel": 1,
+    "note": "Caveling-2-Mini NVFP4 on llama.cpp (DSpark draft). Thinking medium, same as inkling2sq20. LiteLLM also has -262k and -2x128k routes."
+  },
+  "limits": {
+    "timeoutMs": 600000
+  },
+  "responseBudget": {
+    "maxTokens": 32768
+  },
+  "benchmarks": [
+    {
+      "suite": "aider-polyglot@7e0611e",
+      "harness": "tinysdd bench/polyglot",
+      "date": "2026-12-07",
+      "variant": "baseline",
+      "split": "all",
+      "run": "caveling",
+      "settings": {
+        "route": "titan/llamacpp/caveling-128k",
+        "contextWindow": 128000,
+        "maxTokens": 32768,
+        "thinking": "medium",
+        "timeoutMs": 600000,
+        "parallel": 1
+      },
+      "exercises": 207,
+      "validExercises": 207,
+      "repeats": 1,
+      "pass1": 0.792,
+      "pass2": 0.961,
+      "minutesPerTask": 1.4,
+      "perLanguage": {
+        "cpp": {
+          "n": 26,
+          "pass1": 0.885,
+          "pass2": 0.923
+        },
+        "go": {
+          "n": 36,
+          "pass1": 0.611,
+          "pass2": 0.944
+        },
+        "java": {
+          "n": 39,
+          "pass1": 0.872,
+          "pass2": 1
+        },
+        "javascript": {
+          "n": 48,
+          "pass1": 0.875,
+          "pass2": 1
+        },
+        "python": {
+          "n": 34,
+          "pass1": 0.794,
+          "pass2": 0.971
+        },
+        "rust": {
+          "n": 24,
+          "pass1": 0.667,
+          "pass2": 0.875
+        }
+      }
+    }
+  ]
+}

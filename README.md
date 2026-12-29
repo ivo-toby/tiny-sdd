@@ -11,7 +11,42 @@ The outer coding agent handles requirements, design and review. There is no
 WDD dependency and no automatic feature acceptance.
 
 [Get started](#installation-and-first-use) · [Workflow](#building-a-feature) ·
-[CLI reference](#cli-reference) · [Limitations](#current-state)
+[Benchmark results](#benchmark-results) · [CLI reference](#cli-reference) ·
+[Limitations](#current-state)
+
+## Benchmark results
+
+TinySDD measures small models on the [Aider polyglot benchmark](docs/polyglot-benchmark-results-2026-10-28.md):
+207 oracle-checked Exercism exercises in six languages, one attempt plus one revision with the test output, tests in an offline container. pass@1 is the first attempt. pass@2 includes the revision. Each score belongs to the exact configuration in its registry profile, and noise is about ±3 points per run.
+
+![pass@1 and pass@2 per model on the Aider polyglot benchmark](docs/assets/polyglot-scores.svg)
+
+![Minutes per task per model](docs/assets/polyglot-time.svg)
+
+![pass@1 against minutes per task: top left is fast and good](docs/assets/polyglot-tradeoff.svg)
+
+| Model | Quant | Hardware, backend | Bench key: settings | pass@1 | pass@2 | min/task |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| Qwen3.8-Next-Flash | unknown | randal (MI50), llama.cpp | `qwen38nextflash` | 86.5% | 97.1% | 2.0 |
+| Muse Glimmer 1.5 | INT4-Q4_K | Titan RTX, llama.cpp with dflash2 draft | `glimmer15`: 20 min timeout, Pi 1.5.2 | 86.0% | 97.6% | 0.9 |
+| Muse Glimmer | Q4_K_M | Titan RTX, llama.cpp | `muselim`: 20 min timeout | 84.5% | 93.7% | 7.9 |
+| Inkling 2 Mini | SQ20 | Titan RTX, Strata | `inkling2sq20`: Pi 1.5.2 | 82.6% | 95.2% | 2.4 |
+| Qwen4-35B-A3B | unknown | Titan RTX, llama.cpp | `qwen4xh`: reasoning effort xhigh, Pi 1.5.2 | 80.7% | 93.2% | 3.2 |
+| Caveling-2-Mini | NVFP4 | Titan RTX, llama.cpp with DSpark draft | `caveling`: Pi 1.5.2 | 79.2% | 96.1% | 1.4 |
+| Gemma 4 26B-A4B | Q4_K_M | Titan RTX, llama.cpp | `gemma26lim`: 32k output tokens, 20 min timeout | 78.3% | 94.2% | 9.0 |
+| Qwen4-35B-A3B | unknown | Titan RTX, llama.cpp | `qwen4`: thinking high, Pi 1.5.2 | 71.5% | 88.4% | 1.3 |
+| Qwen3.8-Pi | Q4_K_M | Titan RTX, llama.cpp | `qwen38pi` | 70.0% | 86.5% | 1.6 |
+| Qwen3.6-35B-A3B | Q3_K_M | Titan RTX, llama.cpp | `qwen36mt32`: 32k output tokens | 66.7% | 87.0% | 2.7 |
+| North Mini Code | Q4_K_M | Titan RTX, llama.cpp | `north` | 52.7% | 74.9% | 9.3 |
+
+What the measurements show:
+- Generic instruction candidates did not help. Seven candidates on five models were confirmed on held-out exercises, and none was kept.
+- Looser limits helped more. Higher token limits and longer timeouts raised pass@1 by 2.5 to 4.8 points on every model tried.
+- The revision round is the strongest mechanism. It adds 9 to 22 points from pass@1 to pass@2.
+- Muse Glimmer 1.5 is the best Titan model: 86.0% pass@1 and 97.6% pass@2 at 0.9 min per task, level with qwen38nextflash on randal and 1.5 points above its predecessor muselim at a ninth of the time. Qwen4 at reasoning effort xhigh gains 9 points of pass@1 over high, at 2.5 times the time per task.
+- A fast worker with escalation to a strong worker solves more than the strong worker alone in about half the time (simulated, issue #164).
+
+The full table, the method, the caveats and the cost are in the [results report](docs/polyglot-benchmark-results-2026-10-28.md). Exercism exercises are public and probably in the training data, so absolute scores are inflated and the ranking carries more information than the numbers. The inkling2sq20, qwen4, qwen4xh, caveling and glimmer15 runs used a newer Pi version than the other rows, so they are not paired with them; qwen4 also ran with thinking high, because its chat template has no medium level, and qwen4xh with reasoning effort xhigh, which TinySDD profiles cannot select yet. The benchmark code is in `bench/polyglot` and is not shipped in the npm package.
 
 ## Current state
 
@@ -457,26 +492,3 @@ and [early CLI pilot](docs/cli-pilot-results-2026-09-06.md). Their outcomes belo
 to those exact fixtures, model configurations and review conditions. Current
 benchmark work must retain unsuccessful runs and distinguish fixture failures
 from model failures.
-
-## Benchmark results
-
-TinySDD measures small models on the [Aider polyglot benchmark](docs/polyglot-benchmark-results-2026-10-28.md):
-207 oracle-checked Exercism exercises in six languages, one attempt plus one revision with the test output, tests in an offline container. pass@1 is the first attempt. pass@2 includes the revision. Each score belongs to the exact configuration in its registry profile, and noise is about ±3 points per run.
-
-| Model (host) | pass@1 | pass@2 | min/task |
-| --- | ---: | ---: | ---: |
-| qwen38nextflash (randal) | 86.5% | 97.1% | 2.0 |
-| muselim (Titan, 20 min timeout) | 84.5% | 93.7% | 7.9 |
-| inkling2sq20 (Titan, Pi 1.5.2) | 82.6% | 95.2% | 2.4 |
-| gemma26lim (Titan, 32k tokens, 20 min) | 78.3% | 94.2% | 9.0 |
-| qwen38pi (Titan) | 70.0% | 86.5% | 1.6 |
-| qwen36mt32 (Titan, 32k tokens) | 66.7% | 87.0% | 2.7 |
-| north (Titan) | 52.7% | 74.9% | 9.3 |
-
-What the measurements show:
-- Generic instruction candidates did not help. Seven candidates on five models were confirmed on held-out exercises, and none was kept.
-- Looser limits helped more. Higher token limits and longer timeouts raised pass@1 by 2.5 to 4.8 points on every model tried.
-- The revision round is the strongest mechanism. It adds 9 to 22 points from pass@1 to pass@2.
-- A fast worker with escalation to a strong worker solves more than the strong worker alone in about half the time (simulated, issue #164).
-
-The full table, the method, the caveats and the cost are in the [results report](docs/polyglot-benchmark-results-2026-10-28.md). Exercism exercises are public and probably in the training data, so absolute scores are inflated and the ranking carries more information than the numbers. The inkling2sq20 run used a newer Pi version than the other rows, so it is not paired with them. The benchmark code is in `bench/polyglot` and is not shipped in the npm package.
