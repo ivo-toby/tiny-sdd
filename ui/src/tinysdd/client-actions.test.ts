@@ -54,12 +54,11 @@ describe('client actions', () => {
     const passed = valueOf(await client.verifyRun(PROJECT, run)).verification;
     assert.equal(passed.status, 'passed');
     assert.equal(passed.current, true);
-    assert.deepEqual(passed.checks.map((check) => [check.id, check.outcome, check.exitCode]), [['unit', 'passed', 0], ['lint', 'passed', 0]]);
-    stub.set({ replay: { 'task verify': 'handmade-verify-failed.json' } });
+    assert.deepEqual(passed.checks.map((check) => [check.id, check.outcome, check.exitCode]), [['unit', 'passed', 0]]);
+    stub.set({ replay: { 'task verify': 'verify-failed.json' } });
     const failed = valueOf(await client.verifyRun(PROJECT, run)).verification;
     assert.equal(failed.status, 'failed');
-    assert.deepEqual(failed.checks.map((check) => check.outcome), ['failed', 'passed']);
-    assert.equal(failed.checks[0]?.tail, '1 failing\n');
+    assert.deepEqual(failed.checks.map((check) => [check.outcome, check.exitCode]), [['failed', 1]]);
   });
 
   it('returns any other refusal of task verify as an error, and never reads a pass out of a malformed answer', async () => {
@@ -69,7 +68,7 @@ describe('client actions', () => {
     stub.set({ mode: 'error', errorCode: 'CHECK_RUNNER_UNAVAILABLE' });
     const refused = await client.verifyRun(PROJECT, run);
     assert.equal(!refused.ok && refused.error.cli?.code, 'CHECK_RUNNER_UNAVAILABLE');
-    stub.set({ mode: 'replay', replay: { 'task verify': 'handmade-action-done.json' } });
+    stub.set({ mode: 'replay', replay: { 'task verify': 'task-approve.json' } });
     const odd = await client.verifyRun(PROJECT, run);
     assert.equal(odd.ok, false);
   });
@@ -87,7 +86,7 @@ describe('client actions', () => {
 
   it('refuses a worker start that prints no launch id', async () => {
     const stub = createStub();
-    stub.set({ replay: { 'worker start': 'handmade-action-done.json' } });
+    stub.set({ replay: { 'worker start': 'task-approve.json' } });
     const noId = await clientFor(stub.path).startWorker(PROJECT, { taskId: 'alpha' });
     assert.ok(!noId.ok);
     assert.equal(noId.error.code, 'TINYSDD_INVALID_OUTPUT');

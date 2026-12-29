@@ -95,7 +95,7 @@ describe('parseWorkerChange and parseWorkerAck', () => {
 describe('parseFlagHelp', () => {
   it('lists the flags of the recorded worker set help, with the limit flags only in the new one', () => {
     const old = parseFlagHelp(fixtureData('handmade-worker-set-help-old.json'));
-    const current = parseFlagHelp(fixtureData('handmade-worker-set-help-new.json'));
+    const current = parseFlagHelp(fixtureData('worker-set-help-new.json'));
     assert.ok(old.ok && current.ok);
     assert.deepEqual(old.value, ['--worker', '--provider', '--model', '--profile', '--type', '--opencode-config']);
     assert.deepEqual(current.value.slice(-2), ['--timeout-ms', '--max-tool-calls']);
@@ -106,7 +106,7 @@ describe('parseFlagHelp', () => {
 describe('the worker help fixtures', () => {
   it('list set, remove and default only in the new one', () => {
     const old = parseChangeHelp(fixtureData('handmade-worker-help-old.json'));
-    const current = parseChangeHelp(fixtureData('handmade-worker-help-new.json'));
+    const current = parseChangeHelp(fixtureData('worker-help-new.json'));
     assert.ok(old.ok && current.ok);
     for (const name of ['set', 'remove', 'default']) {
       assert.equal(old.value.includes(name), false);

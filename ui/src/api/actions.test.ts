@@ -90,9 +90,9 @@ describe('action routes', () => {
   });
 
   it('answers ok for a verification whose checks failed: the result is in the snapshot, not an error', async () => {
-    h.stub.set({ replay: { 'task verify': 'handmade-verify-failed.json' } });
+    h.stub.set({ replay: { 'task verify': 'verify-failed.json' } });
     const reply = await post(h, 'tasks/alpha/verify', { runId: RUN });
-    h.stub.set({ replay: { 'task verify': 'handmade-verify-passed.json' } });
+    h.stub.set({ replay: { 'task verify': 'verify-passed.json' } });
     assert.equal(reply.status, 200, reply.text);
     assert.deepEqual(dataOf(reply), { action: 'verify', taskId: 'alpha', launchId: null, warnings: [] });
   });

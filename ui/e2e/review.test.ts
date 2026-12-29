@@ -128,7 +128,7 @@ async function startRig(marker: string, maxRounds: number, options: { autoAccept
   touchTasks(project, 50);
   const driver = join(folder, 'drive-cli.mjs');
   writeFileSync(driver, DRIVE_CLI);
-  writeFileSync(join(folder, 'drive.json'), JSON.stringify({ state: stateFile, project, pid: process.pid, done: join(FIXTURES, 'handmade-action-done.json'), start: join(FIXTURES, 'handmade-worker-start.json'), verify: options.verify ?? 'pass' }));
+  writeFileSync(join(folder, 'drive.json'), JSON.stringify({ state: stateFile, project, pid: process.pid, done: join(FIXTURES, 'task-approve.json'), start: join(FIXTURES, 'handmade-worker-start.json'), verify: options.verify ?? 'pass' }));
   harness.stub.set({ passthrough: { 'task approve': driver, 'task review': driver, 'worker start': driver, 'task verify': driver, 'task apply': driver } });
   let counter = 100;
   const touch = (): void => {

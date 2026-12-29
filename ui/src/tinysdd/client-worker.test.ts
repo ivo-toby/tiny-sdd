@@ -4,7 +4,7 @@ import { createTinysddClient } from './client.js';
 import { createStub } from './stub-binary.js';
 
 const PROJECT = '/projects/demo';
-const SET_OUTPUT = 'handmade-action-done.json';
+const SET_OUTPUT = 'task-approve.json';
 
 function client(stub: ReturnType<typeof createStub>): ReturnType<typeof createTinysddClient> {
   return createTinysddClient({ binary: stub.path, timeoutMs: 10_000 });
