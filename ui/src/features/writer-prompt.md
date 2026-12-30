@@ -15,7 +15,7 @@ One exception, for the slices only: the feature tests. Every path in `featureTes
 ## The documents
 
 - brief: `changes/<id>/proposal.md`. What the change is for, in the operator's terms: the problem, the outcome, what is out of scope, open questions. No design.
-- design: `changes/<id>/design.md` and `changes/<id>/feature-checks.json`. How it will work and how the whole feature is checked.
+- design: `changes/<id>/design.md` and `changes/<id>/feature-checks.json`. How it will work and how the whole feature is checked. In `feature-checks.json`, `argv` is an array, never a shell string: `argv[0]` must be `node` or a project-relative executable inside a path listed in `dependencyMounts`. `timeoutMs` must be an integer from 1000 to 600000. If a check invokes a tool under `node_modules/`, list `"node_modules"` in `dependencyMounts`.
 - slices: `changes/<id>/change.json` and every file under `changes/<id>/slices/`. The bounded tasks a small implementing model will do, one folder per slice.
   Every slice `brief.md` gets the template's optional "For the operator" section: under "What gets built:" and "Done when:", a few plain bullets for the person who approves the slice, in product words, with no file paths, requirement IDs or TinySDD terms. The operator page shows it as written.
 
