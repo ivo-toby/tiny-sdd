@@ -169,7 +169,7 @@ function confirmLines(confirms: ReviewMessageInput['confirms']): string[] {
     return [];
   }
   return [
-    `This is a confirming check of the check of round ${String(confirms.round)}, not a fresh review of the whole document. Judge two things: whether each finding of earlier rounds is fixed, and whether what the writer changed since broke something.`,
+    `This is a confirming check of the check of round ${String(confirms.round)}, not a fresh review of the whole document. Judge two things: whether each finding of earlier rounds is fixed, and whether what the writer changed since broke something. Read only the changed files and the sections of the earlier documents that the earlier findings name; do not re-read unchanged files or explore the codebase afresh.`,
     ...(confirms.changed.length === 0 ? [] : ['The writer changed since that check:', ...confirms.changed.map((file) => `- ${file}`)]),
     'Give every finding the extra field "about": "earlier" for a finding of an earlier round that is still there, "fix" for a defect the changes since that check brought in, "new" for anything else you come across. A "new" finding keeps its honest class and is reported and fixed along, but it does not ask for another round.',
     '',
@@ -190,10 +190,9 @@ export function buildDocReviewMessage(input: ReviewMessageInput): string {
     `Round: ${String(input.round)} of at most ${String(input.maxRounds)}.`,
     `Findings of class ${input.threshold} or better (P0 to ${input.threshold}) make another round necessary; the smaller ones are fixed along with them when a round runs, and never ask for one by themselves.`,
     '',
-    'Files of the document (read every one in full):',
-    ...input.files.map((file) => `- ${file}`),
+    ...(input.confirms === undefined ? ['Files of the document (read every one in full):', ...input.files.map((file) => `- ${file}`)] : ['Files changed since the confirmed check (read these in full; do not re-read the rest):', ...input.confirms.changed.map((file) => `- ${file}`)]),
     '',
-    ...(input.context.length === 0 ? [] : ['Documents before it (its contract):', ...input.context.map((file) => `- ${file}`), '']),
+    ...(input.context.length === 0 ? [] : [input.confirms === undefined ? 'Documents before it (its contract):' : 'Documents before it (its contract; read only the sections the earlier findings name):', ...input.context.map((file) => `- ${file}`), '']),
     ...(input.designSkipped ? ['The operator skipped the design. design.md is a stub and feature-checks.json may hold a placeholder check; do not report them as defects of the plan, but judge whether the slices carry what the brief asks for.', ''] : []),
     ...confirmLines(input.confirms),
     ...previousLines(input.previous),

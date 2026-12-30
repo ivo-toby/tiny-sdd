@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import type { Failure, Result } from '../result.js';
@@ -112,6 +112,8 @@ describe('rounds', () => {
     // The small remark of the first check went along with the serious one, without a decision of the operator.
     assert.ok(receivedMessages(rig).some((message) => message.includes('Problem F1') && message.includes('Problem F2')));
     assert.ok(existsSync(join(rig.repo, 'docs', 'reviews', 'features', ID, 'brief-round-1.md')));
+    const reviewerSessions = readdirSync(join(rig.dataDir, 'features', PROJECT, 'sessions')).filter((name) => name.endsWith('-brief-reviewer.jsonl'));
+    assert.equal(reviewerSessions.length, 1);
     const left = value(await decideFinding(rig.engine, target('brief'), { findingId: 'F3', decision: 'leave' }));
     assert.equal(left.loop.state, 'clean');
     assert.equal(failure(await decideFinding(rig.engine, target('brief'), { findingId: 'F1', decision: 'send' })).code, 'FEATURE_FINDING_NOT_FOUND');

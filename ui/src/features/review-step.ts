@@ -89,7 +89,7 @@ async function runReviewer(ctx: Ctx, loop: StoredDocLoop): Promise<boolean> {
   if (started === undefined) {
     return false;
   }
-  const sessionFile = featureSessionFile(host.deps.dataDir, project.ref.id, ctx.featureId, `${ctx.doc}-reviewer-${String(round.n)}`);
+  const sessionFile = featureSessionFile(host.deps.dataDir, project.ref.id, ctx.featureId, `${ctx.doc}-reviewer`);
   mkdirSync(dirname(sessionFile), { recursive: true });
   const run = new ReviewRun({
     factory: host.deps.factory,

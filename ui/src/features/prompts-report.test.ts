@@ -85,5 +85,7 @@ describe('a confirming check', () => {
     assert.doesNotMatch(buildDocReviewMessage(base), /confirming check/u);
     const message = buildDocReviewMessage({ ...base, confirms: { round: 1, changed: ['changes/f/slices/a/brief.md'] } });
     assert.match(message, /confirming check of the check of round 1[^]*- changes\/f\/slices\/a\/brief\.md[^]*"about"/u);
+    assert.match(message, /Read only the changed files[^]*do not re-read unchanged files/u);
+    assert.doesNotMatch(message, /Files of the document \(read every one in full\)/u);
   });
 });
