@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises';
 import { suggestFiles } from '../projects/file-search.js';
 import { reportPath, writeReportFile } from '../review/report.js';
 import { describeError, fail, ok, type Err, type Result } from '../result.js';
-import type { GoRequest, OkRequest, SendBackRequest } from '../tinysdd/action-args.js';
+import type { GoRequest, OkRequest, ReviewRequest, SendBackRequest } from '../tinysdd/action-args.js';
 import type { TinysddClient } from '../tinysdd/client.js';
 import type { ProjectState } from '../tinysdd/snapshot.js';
 import type { ActionData, ActionName, Task } from './contract.js';
@@ -77,12 +77,38 @@ async function newestReport(projectPath: string, taskId: string): Promise<string
   }
 }
 
+function reviewNoteText(taskId: string, by: string, verdict: string, at: string): string {
+  return [`# Review of task ${taskId}`, '', `From ${by}, ${at}. Verdict: ${verdict}.`, ''].join('\n');
+}
+
+/** The review notes file: the operator's file, the newest loop report, or a short note the daemon writes. */
+async function reviewEvidence(context: CombinedContext, request: { readonly taskId: string; readonly by: string; readonly verdict: string; readonly provided: string | undefined }): Promise<Result<string>> {
+  if (request.provided !== undefined) {
+    return ok(request.provided);
+  }
+  const report = await newestReport(context.projectPath, request.taskId);
+  if (report !== null) {
+    return ok(report);
+  }
+  const target = reportPath(request.taskId, 1);
+  if (!target.ok) {
+    return target;
+  }
+  const now = context.now();
+  const suffix = Math.floor(Math.random() * SUFFIX_RANGE).toString(HEX_RADIX).padStart(SUFFIX_DIGITS, '0');
+  try {
+    return writeReportFile(context.projectPath, { folder: ['docs', 'reviews', request.taskId], name: `operator-${stamp(now)}-${suffix}.md`, replace: false }, reviewNoteText(request.taskId, request.by, request.verdict, now.toISOString()));
+  } catch (error) {
+    return fail('REVIEW_IO', `The review note could not be written: ${describeError(error)}`);
+  }
+}
+
 /** "OK: take it into the project": apply the run, then record the accepted verdict with the newest review report as the evidence. */
 export async function okAction(context: CombinedContext, request: OkRequest): Promise<Result<ActionData>> {
   const { client, state, projectPath } = context;
-  const evidence = request.evidence ?? (await newestReport(projectPath, request.taskId));
-  if (evidence === null) {
-    return fail('NO_EVIDENCE', 'There is no review report of this task to record as the evidence. Name a review notes file.');
+  const evidence = await reviewEvidence(context, { taskId: request.taskId, by: request.by, verdict: 'accepted', provided: request.evidence });
+  if (!evidence.ok) {
+    return evidence;
   }
   const task = await taskOf(state, request.taskId);
   const steps: ActionName[] = [];
@@ -96,11 +122,24 @@ export async function okAction(context: CombinedContext, request: OkRequest): Pr
     warnings.push(...applied.value.warnings);
     await state.refresh();
   }
-  const reviewed = await client.reviewTask(projectPath, { taskId: request.taskId, verdict: 'accepted', evidence, by: request.by });
+  const reviewed = await client.reviewTask(projectPath, { taskId: request.taskId, verdict: 'accepted', evidence: evidence.value, by: request.by });
   if (!reviewed.ok) {
     return request.runId === undefined ? reviewed : partial('APPLIED_NOT_ACCEPTED', 'The files are in your project, but your OK was not recorded', reviewed.error);
   }
   return done(request, { action: 'ok', steps: [...steps, 'review'], launchId: null, warnings: [...warnings, ...reviewed.value.warnings] });
+}
+
+/** Records a verdict from the review form; a blank notes field gets the newest report or a generated note. */
+export async function review(context: CombinedContext, request: ReviewRequest): Promise<Result<ActionData>> {
+  const evidence = await reviewEvidence(context, { taskId: request.taskId, by: request.by, verdict: request.verdict, provided: request.evidence });
+  if (!evidence.ok) {
+    return evidence;
+  }
+  const reviewed = await context.client.reviewTask(context.projectPath, { ...request, evidence: evidence.value });
+  if (!reviewed.ok) {
+    return reviewed;
+  }
+  return done(request, { action: 'review', steps: ['review'], launchId: null, warnings: reviewed.value.warnings });
 }
 
 const HEX_RADIX = 16;

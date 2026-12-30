@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { isRecord } from '../result.js';
@@ -210,20 +210,33 @@ describe('the one-click routes', () => {
     });
   });
 
-  describe('ok without a report', () => {
-    it('refuses with NO_EVIDENCE before any command when the task has no review report', async () => {
-      const bare = await startHarness({ projects: [{ name: 'beta' }] });
-      try {
-        const reply = await send(bare, { method: 'POST', path: '/api/projects/beta/tasks/alpha/ok', headers: { ...bearer(), ...sameOrigin(bare) }, body: JSON.stringify({ by: 'ivo', runId: RUN }) });
-        assert.equal(reply.status, 409);
-        assert.equal(errorCode(reply), 'NO_EVIDENCE');
-        assert.deepEqual(
-          bare.stub.calls().filter((call) => call[3] === 'task'),
-          [],
-        );
-      } finally {
-        await bare.close();
-      }
+  describe('without review notes', () => {
+    it('writes a short note under docs/reviews when ok has no report and no named file', async () => {
+      rmSync(join(h.projectPath('alpha'), 'docs'), { recursive: true, force: true });
+      projectBecomes('ready', { approval: APPROVAL });
+      const before = writes().length;
+      const reply = await post('ok', { by: 'ivo', runId: RUN });
+      assert.equal(reply.status, 200, reply.text);
+      const sent = writes().slice(before);
+      assert.equal(sent[0], `task apply --id=alpha --run=${RUN} --by=ivo`);
+      const match = /^task review --id=alpha --verdict=accepted --evidence=(docs\/reviews\/alpha\/operator-[^ ]+\.md) --by=ivo$/u.exec(sent[1] ?? '');
+      assert.ok(match?.[1] !== undefined && match[1] !== '', sent[1]);
+      const text = readFileSync(join(h.projectPath('alpha'), match[1]), 'utf8');
+      assert.match(text, /From ivo/u);
+      assert.match(text, /Verdict: accepted/u);
+    });
+
+    it('writes a note when the review form leaves the evidence file blank', async () => {
+      rmSync(join(h.projectPath('alpha'), 'docs'), { recursive: true, force: true });
+      projectBecomes('ready', { approval: APPROVAL });
+      const before = writes().length;
+      const reply = await post('review', { verdict: 'revision', by: 'ivo' });
+      assert.equal(reply.status, 200, reply.text);
+      const sent = writes().slice(before);
+      const match = /^task review --id=alpha --verdict=revision --evidence=(docs\/reviews\/alpha\/operator-[^ ]+\.md) --by=ivo$/u.exec(sent[0] ?? '');
+      assert.ok(match?.[1] !== undefined && match[1] !== '', sent[0]);
+      const text = readFileSync(join(h.projectPath('alpha'), match[1]), 'utf8');
+      assert.match(text, /Verdict: revision/u);
     });
   });
 

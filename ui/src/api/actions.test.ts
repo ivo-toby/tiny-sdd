@@ -138,7 +138,7 @@ describe('action routes', () => {
       ['tasks/--flag/verify', { runId: RUN }],
       ['tasks/alpha/apply', { runId: 'not-a-run', by: 'ivo' }],
       ['tasks/alpha/apply', { runId: RUN }],
-      ['tasks/alpha/review', { verdict: 'accepted', by: 'ivo' }],
+      ['tasks/alpha/review', { verdict: 'accepted', evidence: 7, by: 'ivo' }],
       ['tasks/alpha/review', { verdict: 'maybe', evidence: 'e.md', by: 'ivo' }],
       ['tasks/alpha/review', { verdict: 'accepted', evidence: 'e.md' }],
       ['features/--x/accept', { by: 'ivo', reason: 'ok' }],

@@ -224,7 +224,8 @@ export function parseReview(params: Params, raw: unknown): Result<ReviewRequest>
     return body;
   }
   const { verdict } = body.value;
-  const evidence = boundedText(body.value['evidence'], MAX_PATH);
+  const given = body.value['evidence'];
+  const evidence = given === undefined ? undefined : boundedText(given, MAX_PATH);
   const by = boundedText(body.value['by'], MAX_LABEL);
   if (taskId === undefined) {
     return invalid(BAD_TASK);
@@ -232,10 +233,13 @@ export function parseReview(params: Params, raw: unknown): Result<ReviewRequest>
   if (!isVerdict(verdict)) {
     return invalid(`Send "verdict": one of ${REVIEW_VERDICTS.join(', ')}.`);
   }
-  if (evidence === undefined || by === undefined) {
-    return invalid(evidence === undefined ? NEEDS.evidence : NEEDS.by);
+  if (by === undefined) {
+    return invalid(NEEDS.by);
   }
-  return ok({ taskId, verdict, evidence, by });
+  if (given !== undefined && evidence === undefined) {
+    return invalid(NEEDS.evidence);
+  }
+  return ok({ taskId, verdict, by, ...(evidence === undefined ? {} : { evidence }) });
 }
 
 export function parseAcceptFeature(params: Params, raw: unknown): Result<AcceptFeatureRequest> {

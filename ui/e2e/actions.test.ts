@@ -221,10 +221,8 @@ describe('task actions in a browser', () => {
     await card.getByText('What came out').waitFor();
     await card.getByText('What happens when you say OK').waitFor();
     const ok = card.getByRole('button', { name: 'OK: take it into the project' });
-    // Without a review report the evidence is asked for, with the files of the project as suggestions.
-    await ok.click();
-    await card.getByText('Review notes file is required.').waitFor();
-    assert.deepEqual(commands('task apply').filter((line) => line.includes('--run=')).length, 0, 'a missing file runs nothing');
+    // Review notes are optional; "change" opens the fields, and the notes file suggests project files.
+    await card.getByRole('button', { name: 'change' }).click();
     const evidence = card.getByLabel('Review notes file');
     await evidence.pressSequentially('T-001.md');
     await card.getByRole('listbox', { name: 'Matching project files' }).getByRole('option').first().waitFor();

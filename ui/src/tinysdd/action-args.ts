@@ -66,8 +66,8 @@ export interface VerifyRequest {
 export interface ReviewRequest {
   readonly taskId: string;
   readonly verdict: ReviewVerdict;
-  /** A file of the project that holds the review notes; the CLI reads it, the daemon does not. */
-  readonly evidence: string;
+  /** Optional file of the project that holds the review notes; the daemon writes one when omitted. */
+  readonly evidence?: string;
   readonly by: string;
 }
 
@@ -98,7 +98,7 @@ export function verifyArgs(request: VerifyRequest): string[] {
 }
 
 export function reviewArgs(request: ReviewRequest): string[] {
-  return ['task', 'review', `--id=${request.taskId}`, `--verdict=${request.verdict}`, `--evidence=${request.evidence}`, `--by=${request.by}`];
+  return ['task', 'review', `--id=${request.taskId}`, `--verdict=${request.verdict}`, ...(request.evidence === undefined ? [] : [`--evidence=${request.evidence}`]), `--by=${request.by}`];
 }
 
 export function acceptFeatureArgs(request: AcceptFeatureRequest): string[] {

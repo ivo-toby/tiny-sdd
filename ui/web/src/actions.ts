@@ -22,6 +22,8 @@ export interface ActionPlan {
   /** Under `/api/projects/:id/`. */
   readonly path: string;
   readonly fields: readonly FieldName[];
+  /** Fields that may stay blank; the action works without them. */
+  readonly optional?: readonly FieldName[];
   /** The note the form starts with; TinySDD wants one for every approval, and the operator can change it. */
   readonly note?: string;
   /** What the action binds or changes, in plain lines; shown before the operator confirms. */
@@ -46,7 +48,7 @@ export function fieldLabel(field: FieldName): string {
 
 /** The first required field that is blank, as a sentence; null when the form is complete. */
 export function missingField(plan: ActionPlan, values: Values): string | null {
-  const field = plan.fields.find((name) => (values[name] ?? '').trim() === '');
+  const field = plan.fields.find((name) => !(plan.optional?.includes(name) ?? false) && (values[name] ?? '').trim() === '');
   if (field === undefined) {
     return null;
   }
@@ -141,7 +143,7 @@ function reviewBinds(task: Task, stale: boolean): string[] {
     `Task ${task.id}`,
     applied === null ? 'No applied run is recorded for this task.' : `Applied run ${applied.runId} (${String(applied.files)} files, ${applied.appliedAt})`,
     stale ? 'This task was accepted before; a new verdict replaces that review.' : 'There is no review of this run yet.',
-    'Evidence: the file you name below is read by TinySDD and must exist in the project and not be empty.',
+    'Review notes (optional): a file of the project to record as the evidence. Leave it blank and TinySDD writes a short note under docs/reviews/.',
     `An accepted verdict binds the allowed files as they are now: ${listOf(task.allow)}`,
   ];
 }
@@ -155,9 +157,13 @@ function reviewPlan(task: Task, stale: boolean): ActionPlan {
     confirmLabel: 'Record verdict',
     path: taskPath(task.id, 'review'),
     fields: ['verdict', 'evidence', 'by'],
+    optional: ['evidence'],
     binds: reviewBinds(task, stale),
     confirm: true,
-    body: (values) => pick(values, 'verdict', 'evidence', 'by'),
+    body: (values) => {
+      const evidence = (values.evidence ?? '').trim();
+      return { verdict: (values.verdict ?? '').trim(), ...(evidence === '' ? {} : { evidence }), by: (values.by ?? '').trim() };
+    },
   };
 }
 
@@ -214,9 +220,13 @@ export function okPlan(task: Task, runId: string | null, report: string | null):
     confirmLabel: 'OK: take it into the project',
     path: taskPath(task.id, 'ok'),
     fields: report === null ? ['by', 'evidence'] : ['by'],
+    ...(report === null ? { optional: ['evidence'] } : {}),
     binds: [],
     confirm: false,
-    body: (values) => ({ ...(runId === null ? {} : { runId }), ...(report === null ? pick(values, 'by', 'evidence') : pick(values, 'by')) }),
+    body: (values) => {
+      const evidence = (values.evidence ?? '').trim();
+      return { ...(runId === null ? {} : { runId }), ...pick(values, 'by'), ...(report === null && evidence !== '' ? { evidence } : {}) };
+    },
   };
 }
 

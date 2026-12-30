@@ -493,14 +493,14 @@ before it decides, would skip the done step on a repeated request as well.
 | Button | Where | CLI command | Asks for |
 | --- | --- | --- | --- |
 | Go: build this part | Inbox card | `task approve`, then `worker start --task` | name (kept in this browser); the note is filled in |
-| OK: take it into the project | Inbox card | `task apply --id --run --by`, then `task review --verdict accepted --evidence --by` | name; a notes file only when no review report exists |
+| OK: take it into the project | Inbox card | `task apply --id --run --by`, then `task review --verdict accepted --evidence --by` | name; optional notes file (newest report or a short generated note when blank) |
 | Send it back with a remark | Inbox card | `task review --verdict revision --evidence FILE`, then `worker start --base-run` | name, remark |
 | Approve / Approve again | Task view, "approve without starting" | `task approve --id --by --reason` | name, reason |
 | Start worker | Inbox card, task view | `worker start --task [--worker]` | nothing; the worker the task prefers, else the CLI's default |
 | Stop worker | Task view, run view | `worker stop --id LAUNCH --wait-ms 15000` | confirmation |
 | Verify / Verify again | Run table, task view | `task verify --id --run` | nothing; runs the task's approved checks on the run's candidate, records a result and no verdict |
 | Apply run | Task view | `task apply --id --run --by` | name |
-| Review | Task view | `task review --id --verdict --evidence --by` | verdict, review notes file, name |
+| Review | Task view | `task review --id --verdict --evidence --by` | verdict, name; optional review notes file |
 | Accept the feature | Inbox card | `feature accept --feature --by --reason` | name, reason |
 
 **Confirmation.** In the task view, approve, apply, review, accept and stop open
@@ -510,8 +510,8 @@ apply; the applied run and the allowed files for a review; the accepted tasks fo
 a feature) and changes nothing until you press its confirm button. On an Inbox
 card the buttons run at the click: what will be recorded is the line under the
 button ("as ivo · note “Brief, checks and allowed paths read and agreed.” ·
-change"), and a missing name (or, for OK, a missing notes file) opens its field
-instead of sending anything. While a command runs the button is disabled and says
+change"), and a missing name opens its field instead of sending anything; the
+notes file is optional. While a command runs the button is disabled and says
 "Working…". When it went through, a notice at the top shows what was done, with
 any warnings the CLI printed (for example about the worker's qualification),
 until you dismiss it; the task, the Inbox and the pills follow through the event
@@ -524,12 +524,13 @@ time, kept in this browser's local storage only (`tiny-sdd-ui.operator`). The
 daemon passes it on as given. The reason of an approval or a feature acceptance
 is likewise your text.
 
-**Review needs a file.** `task review` has no reason flag. It takes `--evidence
-PATH`, a non-empty file of the project that holds your review notes; the CLI
-reads it and records its digest. The page asks for that path and sends it. It does
-not write the file: the daemon never writes into the project, so create the notes
-first (for example `docs/reviews/<task>.md`). A missing or empty file is the CLI's
-refusal (`PATH_NOT_FOUND`, `INVALID_EVIDENCE`). The three verdicts are the CLI's:
+**Review notes are optional in the page.** `task review` has no reason flag. It
+takes `--evidence PATH`, a non-empty file of the project that holds the review
+notes; the CLI reads it and records its digest. The field for that path is
+optional: leave it blank and the daemon uses the newest review report of the task,
+or writes a short generated note under `docs/reviews/<task>/operator-*.md` and
+sends that path. A path you type is sent as given; a missing or empty file the
+CLI refuses (`PATH_NOT_FOUND`, `INVALID_EVIDENCE`). The three verdicts are the CLI's:
 `accepted`, `revision`, `blocked`. While you type in the field the page lists
 matching project files (`GET .../files`, a combobox: arrow keys and Enter, or a
 click, choose one), review-loop reports of the task first. When the review loop

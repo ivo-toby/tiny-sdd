@@ -3,7 +3,7 @@ import { ok, type Result } from '../result.js';
 import type { TinysddClient } from '../tinysdd/client.js';
 import type { ActionData } from './contract.js';
 import { parseAcceptFeature, parseApply, parseApprove, parseGo, parseOk, parseReview, parseSendBack, parseStart, parseStop, parseVerify } from './action-body.js';
-import { go, okAction, sendBack, serialized, type CombinedContext } from './combined-actions.js';
+import { go, okAction, review, sendBack, serialized, type CombinedContext } from './combined-actions.js';
 import { availableProject } from './project-routes.js';
 import { sendData, sendFailure } from './respond.js';
 import type { Handler, Route } from './router.js';
@@ -58,7 +58,7 @@ export function actionRoutes(hub: ProjectHub, client: TinysddClient, now: () => 
       const done = await client.verifyRun(path, request);
       return done.ok ? ok({ action: 'verify', taskId: request.taskId, launchId: null, warnings: [] }) : done;
     })),
-    post('tasks/:taskId/review', actionHandler(hub, parseReview, (path, request) => client.reviewTask(path, request))),
+    post('tasks/:taskId/review', combined(parseReview, review)),
     post('launches/:launchId/stop', actionHandler(hub, parseStop, (path, request) => client.stopLaunch(path, request))),
     post('features/:feature/accept', actionHandler(hub, parseAcceptFeature, (path, request) => client.acceptFeature(path, request))),
   ];

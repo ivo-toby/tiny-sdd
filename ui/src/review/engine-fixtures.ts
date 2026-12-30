@@ -162,7 +162,7 @@ export class FakeClient implements LoopClient {
   }
 
   reviewTask(_path: string, request: ReviewRequest): Promise<Result<ActionData>> {
-    this.calls.push(`review ${request.taskId} ${request.verdict} evidence=${request.evidence} by=${request.by}`);
+    this.calls.push(`review ${request.taskId} ${request.verdict} evidence=${request.evidence ?? ''} by=${request.by}`);
     this.reviews.push(request);
     const refusal = request.verdict === 'accepted' ? this.failing.accept : this.failing.review;
     if (refusal !== undefined) {

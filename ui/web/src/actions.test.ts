@@ -47,11 +47,13 @@ describe('action plans', () => {
     assert.match(plan.binds.join('\n'), /Run worker-9 by worker qwen/);
   });
 
-  it('review needs a verdict, the evidence file and a name; stale review says it replaces the old one', () => {
+  it('review needs a verdict and a name, the evidence file is optional; stale review says it replaces the old one', () => {
     const plan = planOf(view({ tasks: [task('T-2', { applied: APPLIED, allow: ['src/a.ts'] })] }));
     assert.deepEqual([plan.kind, plan.fields], ['review', ['verdict', 'evidence', 'by']]);
-    assert.equal(missingField(plan, { by: 'ivo', evidence: 'docs/r.md' }), 'Choose a verdict.');
+    assert.equal(missingField(plan, { by: 'ivo', evidence: '' }), 'Choose a verdict.');
+    assert.equal(missingField(plan, { verdict: 'accepted', by: 'ivo', evidence: '' }), null);
     assert.deepEqual(plan.body({ verdict: 'accepted', evidence: ' docs/r.md ', by: 'ivo' }), { verdict: 'accepted', evidence: 'docs/r.md', by: 'ivo' });
+    assert.deepEqual(plan.body({ verdict: 'accepted', evidence: '  ', by: 'ivo' }), { verdict: 'accepted', by: 'ivo' });
     assert.match(plan.binds.join('\n'), /Applied run worker-1 \(2 files/);
     const stale = planOf(view({ tasks: [task('T-2', { status: 'stale', applied: APPLIED })] }));
     assert.equal(stale.key, 'stale:T-2');
