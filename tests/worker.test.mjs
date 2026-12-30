@@ -133,6 +133,11 @@ if (action === "protected") writeFileSync(join(process.cwd(), "src", "contract.t
 if (action === "input") writeFileSync(join(process.cwd(), "docs", "brief.md"), "rewritten brief\\n");
 if (action === "outside") writeFileSync(join(process.cwd(), "outside.txt"), "outside\\n");
 if (action === "dependency") writeFileSync(join(process.cwd(), "vendor", "dependency", "extra.mjs"), "extra\\n");
+if (action === "dependency-read") {
+  const text = readFileSync(join(process.cwd(), "node_modules", "package.json"), "utf8");
+  console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text }] } }));
+  process.exit(0);
+}
 if (action === "link-retarget") { rmSync(join(process.cwd(), "AGENTS.md")); symlinkSync("TASK.md", join(process.cwd(), "AGENTS.md")); }
 if (action === "link-delete") rmSync(join(process.cwd(), "AGENTS.md"));
 if (action === "link-retype") { rmSync(join(process.cwd(), "AGENTS.md")); writeFileSync(join(process.cwd(), "AGENTS.md"), "now a file\\n"); }
@@ -251,7 +256,7 @@ if (action === "tools") {
 }
 if (action === "loadout-missing" || action === "loadout-complete") {
   // Pi 1.5.2's system message lists the tools declared to the model.
-  const names = action === "loadout-missing" ? ["read", "write", "edit"] : ["read", "write", "edit", "run_checks"];
+  const names = action === "loadout-missing" ? ["read", "grep", "find", "ls", "write", "edit"] : ["read", "grep", "find", "ls", "write", "edit", "run_checks"];
   console.log(JSON.stringify({ type: "message_start", message: { role: "system", content: "", toolsAdded: names.map((name) => ({ name, description: name })) } }));
   if (action === "loadout-missing") {
     await delay(3000);
@@ -801,7 +806,7 @@ describe("Pi worker capture and scope", () => {
       const resultRecord = JSON.parse(await readFile(join(result.artifactPaths.directory, "result.json"), "utf8"));
       assert.deepEqual(Object.keys(runtimeRecord), ["schemaVersion", "adapter", "runtimeScope", "sandbox", "sandboxRequired", "provider", "model", "piExecutable", "piVersion", "bubblewrap", "thinking", "effectiveThinkingControl", "effectiveThinkingReason", "effectiveMaxTokens", "maxTokensSource", "thinkingTokenBudgetField", "effectiveThinkingBudget", "endpointFingerprint", "preflight", "reasoningRequested", "rawReasoning", "effectiveReasoning", "rawProviderCompat", "rawModelCompat", "rawCompat", "effectiveCompat", "profileId", "runChecks", "capabilities", "limits", "accounting", "credentialEnvironmentNames", "generatedCredentialReferenceCount", "qualification", "warnings", "compaction"]);
       assert.deepEqual([runtimeRecord.adapter, runtimeRecord.piExecutable, runtimeRecord.piVersion, runtimeRecord.sandbox, runtimeRecord.bubblewrap], ["pi", "test-harness", "test-harness", "test-runtime", null]);
-      assert.deepEqual(runtimeRecord.capabilities, { tools: ["read", "write", "edit"], extensions: false, globalSkills: false, contextFiles: false, generatedCodeExecution: false, inferenceNetwork: true });
+      assert.deepEqual(runtimeRecord.capabilities, { tools: ["read", "grep", "find", "ls", "write", "edit"], extensions: false, globalSkills: false, contextFiles: false, generatedCodeExecution: false, inferenceNetwork: true });
       assert.deepEqual(Object.keys(resultRecord), ["schemaVersion", "runId", "taskId", "runtimeScope", "runChecks", "taskShape", "fileScope", "workspaceCopy", "outcome", "model", "observed", "changedPaths", "scopeViolations", "artifactPaths", "patch", "modelClaims", "warnings", "qualification"]);
       assert.deepEqual(Object.keys(resultRecord.observed), ["processTermination", "assistantTermination", "usage", "usageScope", "cumulativeUsage", "toolCalls", "toolCallsByName", "writeCalls", "firstWriteAtMs", "reads", "citedRereads", "repeatedReads", "compactions", "rawOutputBytes"]);
       assert.equal(resultRecord.warnings[0], "Raw Pi events may contain source code. Worker output is not acceptance or verification evidence.");
@@ -1416,11 +1421,11 @@ describe("Pi worker capture and scope", () => {
       const noToolArgs = normalizePiArgs(noTool);
       const unavailableArgs = normalizePiArgs(unavailable);
       assert.deepEqual(noToolArgs, unavailableArgs);
-      assert.equal(noToolArgs[noToolArgs.indexOf("--tools") + 1], "read,write,edit");
+      assert.equal(noToolArgs[noToolArgs.indexOf("--tools") + 1], "read,grep,find,ls,write,edit");
       assert.equal(available.modelClaims.unverified, true);
       assert.equal(available.workerObservedChecks.acceptanceEvidence, false);
       const availableArgs = normalizePiArgs(available);
-      assert.equal(availableArgs[availableArgs.indexOf("--tools") + 1], "read,write,edit,run_checks");
+      assert.equal(availableArgs[availableArgs.indexOf("--tools") + 1], "read,grep,find,ls,write,edit,run_checks");
       assert.equal(availableArgs.includes("bash"), false);
       assert.equal(availableArgs.includes("sh"), false);
       assert.equal(availableArgs.includes("shell"), false);
@@ -1456,6 +1461,29 @@ describe("Pi worker capture and scope", () => {
       assert.equal(unavailable.runChecks.available, false);
       assert.equal(await readFile(noTool.artifactPaths.prompt, "utf8"), await readFile(unavailable.artifactPaths.prompt, "utf8"));
       assert.doesNotMatch(await readFile(unavailable.artifactPaths.prompt, "utf8"), /Dependency mounts \(read-only\)/u);
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
+  test("exposes declared dependency mounts read-only in the worker workspace", async () => {
+    const project = await makeProject();
+    try {
+      await mkdir(join(project, "node_modules"), { recursive: true });
+      await writeFile(join(project, "node_modules", "package.json"), '{"name":"contract-marker"}\n');
+      const checksText = JSON.stringify({ schemaVersion: 1, dependencyMounts: ["node_modules"], checks: [{ id: "unit", argv: ["node", "-e", "0"], timeoutMs: 1000 }] });
+      const checks = { path: ".tinysdd/tasks/checks.json", text: checksText, sha256: createHash("sha256").update(checksText).digest("hex") };
+      const result = await runWorker({
+        projectRoot: await realpath(project),
+        packet: { ...packet(), checks },
+        worker: worker(),
+        runtime: { ...runtime(undefined, "dependency-read"), checkRunner: async () => ({ exitCode: 0, signal: null, timedOut: false, durationMs: 1, output: { text: "ok", tail: "ok", totalBytes: 2, truncated: false } }) },
+      });
+      assert.equal(result.outcome, "completed");
+      assert.match(await readFile(result.artifactPaths.stdout, "utf8"), /contract-marker/u);
+      assert.equal(result.changedPaths.some(({ path }) => path.startsWith("node_modules")), false);
+      assert.deepEqual(result.scopeViolations, []);
+      assert.match(await readFile(result.artifactPaths.prompt, "utf8"), /available read-only at their workspace paths/u);
     } finally {
       await rm(project, { recursive: true, force: true });
     }
@@ -1598,7 +1626,7 @@ describe("Pi worker capture and scope", () => {
       assert.ok(Date.now() - startedAt < 2_500, "the run is stopped before the fake Pi writes");
       assert.equal(result.runChecks.available, true);
       assert.equal(result.outcome, "failed");
-      assert.deepEqual(result.observed.toolLoadout, { expected: ["read", "write", "edit", "run_checks"], announced: ["read", "write", "edit"], missing: ["run_checks"] });
+      assert.deepEqual(result.observed.toolLoadout, { expected: ["read", "grep", "find", "ls", "write", "edit", "run_checks"], announced: ["read", "grep", "find", "ls", "write", "edit"], missing: ["run_checks"] });
       assert.ok(result.warnings.includes("Pi did not declare run_checks to the model; the run was stopped and failed."));
       assert.deepEqual(result.changedPaths, []);
     } finally {
@@ -1620,7 +1648,7 @@ describe("Pi worker capture and scope", () => {
       assert.ok(!result.warnings.some((warning) => warning.includes("did not declare")));
       const plain = await runWorker({ projectRoot: project, packet: packet(), worker: worker(), runtime: runtime(undefined, "loadout-complete") });
       assert.equal(plain.outcome, "completed", "an extra announced tool is not a contract violation");
-      assert.deepEqual(plain.observed.toolLoadout.expected, ["read", "write", "edit"]);
+      assert.deepEqual(plain.observed.toolLoadout.expected, ["read", "grep", "find", "ls", "write", "edit"]);
     } finally {
       await rm(project, { recursive: true, force: true });
     }
@@ -2478,6 +2506,9 @@ console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", 
     assert.throws(() => buildBubblewrapArgs(common), /require the inference relay forwarder/u);
     const args = buildBubblewrapArgs({ ...common, inference: { forwarder: "/tmp/f.mjs", socketDir: "/tmp/socket", socketName: "relay.sock" } });
     assert.deepEqual(args.slice(0, 4), ["--die-with-parent", "--unshare-user", "--unshare-pid", "--unshare-net"]);
+    const mounted = buildBubblewrapArgs({ ...common, dependencyMounts: [{ source: "/project/node_modules", target: "node_modules" }], inference: { forwarder: "/tmp/f.mjs", socketDir: "/tmp/socket", socketName: "relay.sock" } });
+    const workBind = mounted.indexOf("/tmp/candidate");
+    assert.deepEqual(mounted.slice(workBind, workBind + 5), ["/tmp/candidate", "/work", "--ro-bind", "/project/node_modules", "/work/node_modules"]);
   });
 
   test("fails closed for a provider API the relay does not support", async () => {

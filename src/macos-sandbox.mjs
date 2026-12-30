@@ -20,18 +20,20 @@ function inside(root, path) {
  * `checkChannel` is the run_checks channel: the runner loads its extension and reads responses,
  * and may only write requests.
  */
-export function buildMacosSandboxProfile({ workspace, sourceRoot, compactionBundle, checkChannel, inferencePort, invocation }) {
+export function buildMacosSandboxProfile({ workspace, sourceRoot, compactionBundle, checkChannel, inferencePort, invocation, dependencyMounts = [] }) {
   const { executable, program } = invocation;
+  const dependencySources = dependencyMounts.map((mount) => mount.source);
   const channelReadable = checkChannel ? [checkChannel.extension, checkChannel.responses] : [];
   const channelWritable = checkChannel ? [checkChannel.requests] : [];
-  const paths = [workspace, ...invocation.writable, sourceRoot, ...invocation.private, compactionBundle, ...channelReadable, ...channelWritable, executable, program.path, ...invocation.readable].filter(Boolean);
+  const paths = [workspace, ...invocation.writable, sourceRoot, ...invocation.private, compactionBundle, ...channelReadable, ...channelWritable, executable, program.path, ...invocation.readable, ...dependencySources].filter(Boolean);
   for (const path of paths) pathString(path);
   if (!invocation.readable.some((root) => inside(root, program.path))) throw new Error(`${program.label} must be inside its installed package`);
-  const readable = [...SYSTEM_READ_ROOTS, ...invocation.readable, ...(compactionBundle ? [compactionBundle] : []), ...channelReadable];
+  const readable = [...SYSTEM_READ_ROOTS, ...invocation.readable, ...(compactionBundle ? [compactionBundle] : []), ...channelReadable, ...dependencySources];
   const writable = [workspace, ...invocation.writable, ...channelWritable];
   const privateRoots = [sourceRoot, ...invocation.private];
   for (const privateRoot of privateRoots) {
     for (const granted of [...readable, ...writable, executable]) {
+      if (inside(privateRoot, granted) && granted !== privateRoot && dependencySources.includes(granted)) continue;
       if (inside(granted, privateRoot) || inside(privateRoot, granted)) {
         throw new Error("Seatbelt runtime and temporary paths must not overlap the source project or original Pi state");
       }
@@ -57,6 +59,7 @@ export function buildMacosSandboxProfile({ workspace, sourceRoot, compactionBund
     ...writable.map((path) => `(allow file-read* file-write* (subpath ${pathString(path)}))`),
     ...writable.map((path) => `(deny file-write-unlink (literal ${pathString(path)}))`),
     `(deny file-read* file-write* ${privateRoots.map((path) => `(subpath ${pathString(path)})`).join(" ")})`,
+    ...(dependencySources.length === 0 ? [] : [`(allow file-read* ${dependencySources.map((path) => `(subpath ${pathString(path)})`).join(" ")})`]),
     `(allow network-outbound (remote ip "localhost:${inferencePort}"))`,
     "",
   ].join("\n");

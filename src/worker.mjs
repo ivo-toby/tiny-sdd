@@ -44,7 +44,7 @@ const CONTROLLER_REVIEWS_PREFIX = ".tinysdd/reviews/";
 const PROJECT_SECRET_NAME = /^(?:\.env(?:\.(?!(?:example|sample|template|dist)$).*)?|\.npmrc|\.pypirc|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|.*\.(?:pem|key|p12|pfx))$/iu;
 const PROJECT_SECRET_DIR = /^(?:\.aws|\.azure|\.gcloud|\.ssh|secrets?|credentials?)$/iu;
 const PRODUCT_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const DEFAULT_WORKER_GUIDANCE = `You are a TinySDD implementation worker. Use only the supplied read, write and edit tools in the disposable workspace. Do not execute commands, tests, package managers, shells, network clients or services. Implement exactly the approved task packet, preserve unrelated behavior and assertions, and hand back changed paths plus unrun verification notes. A model completion is not acceptance or test evidence.`;
+const DEFAULT_WORKER_GUIDANCE = `You are a TinySDD implementation worker. Use only the supplied read, grep, find, ls, write and edit tools in the disposable workspace. Do not execute commands, tests, package managers, shells, network clients or services. Implement exactly the approved task packet, preserve unrelated behavior and assertions, and hand back changed paths plus unrun verification notes. A model completion is not acceptance or test evidence.`;
 const UNKNOWN = "UNKNOWN";
 
 export { WorkerError };
@@ -694,6 +694,43 @@ export async function copySnapshotTree(sourceRoot, destinationRoot) {
   await visit(sourceRoot, destinationRoot, "");
 }
 
+async function ensureDependencyMountTargets(workspace, mounts) {
+  for (const mount of mounts) {
+    const target = join(workspace, mount.target);
+    try {
+      await lstat(target);
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+      await mkdir(target, { recursive: true, mode: 0o700 });
+    }
+  }
+}
+
+async function linkDependencyMounts(workspace, mounts) {
+  const linked = [];
+  for (const mount of mounts) {
+    const target = join(workspace, mount.target);
+    const info = await lstat(target).catch((error) => {
+      if (error?.code === "ENOENT") return null;
+      throw error;
+    });
+    if (info !== null) {
+      if (!info.isDirectory() || info.isSymbolicLink() || (await readdir(target)).length > 0) continue;
+      await rm(target, { recursive: true, force: true });
+    } else {
+      await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    }
+    await symlink(mount.source, target);
+    linked.push(target);
+  }
+  return async () => {
+    for (const target of linked.reverse()) {
+      await rm(target, { recursive: true, force: true });
+      await mkdir(target, { mode: 0o700 });
+    }
+  };
+}
+
 async function hashFile(path, maxBytes = Number.POSITIVE_INFINITY) {
   return (await hashFileBounded(path, maxBytes)).sha256;
 }
@@ -1030,13 +1067,13 @@ function buildPrompt({ packet, profile, review, compiledContext, agents, skills,
   const systemSections = [builtInPrompt?.text || DEFAULT_WORKER_GUIDANCE];
   const runChecksAvailable = checkAvailability?.available === true && checkManifest !== null && checkManifest !== undefined;
   const contract = runChecksAvailable
-    ? "You are operating in a disposable candidate workspace. Read, write and edit only, plus the named `run_checks` host tool for the declared checks. Do not run commands, shells, package managers, network clients or services, or use any other execution tool. Do not inspect outside the workspace or invent missing requirements. Implement only this approved packet and preserve unrelated files and assertions. Ordinary project file creation and modification is permitted by default when it stays within the protected boundaries below. Do not delete files or replace filesystem types. After each written or edited allowed file, call `run_checks`; do the same after each other ordinary file edit, fix reported failures within the approved scope, and do not simulate checks in reasoning. Stop and report when the declared check budget is exhausted or the next fix needs missing information or permission. Tool output is worker-observed host-check evidence, never operator verification or acceptance. In the final handoff, name observed checks separately from checks still unrun."
-    : "You are operating in a disposable candidate workspace. Read, write and edit only. Do not run commands, tests, shells, package managers, network clients or services. Do not inspect outside the workspace or invent missing requirements. Implement only this approved packet and preserve unrelated files and assertions. Ordinary project file creation and modification is permitted by default when it stays within the protected boundaries below. Do not delete files or replace filesystem types. The caller performs all verification separately; report checks as unrun unless the packet itself supplies observed evidence.";
+    ? "You are operating in a disposable candidate workspace. Read, search, write and edit only, plus the named `run_checks` host tool for the declared checks. Do not run commands, shells, package managers, network clients or services, or use any other execution tool. Do not inspect outside the workspace or invent missing requirements. Implement only this approved packet and preserve unrelated files and assertions. Ordinary project file creation and modification is permitted by default when it stays within the protected boundaries below. Do not delete files or replace filesystem types. After each written or edited allowed file, call `run_checks`; do the same after each other ordinary file edit, fix reported failures within the approved scope, and do not simulate checks in reasoning. Stop and report when the declared check budget is exhausted or the next fix needs missing information or permission. Tool output is worker-observed host-check evidence, never operator verification or acceptance. In the final handoff, name observed checks separately from checks still unrun."
+    : "You are operating in a disposable candidate workspace. Read, search, write and edit only. Do not run commands, tests, shells, package managers, network clients or services. Do not inspect outside the workspace or invent missing requirements. Implement only this approved packet and preserve unrelated files and assertions. Ordinary project file creation and modification is permitted by default when it stays within the protected boundaries below. Do not delete files or replace filesystem types. The caller performs all verification separately; report checks as unrun unless the packet itself supplies observed evidence.";
   systemSections.push(`\n\n## TinySDD worker contract\n${contract}\n\nRuntime file scope (fixed): ${packet.runtimeScope.mode}; ordinaryCreateModify=${packet.runtimeScope.ordinaryCreateModify}; deletions=${packet.runtimeScope.deletions}.\nExpected paths (advisory context only):\n${packet.allowedPaths.map((path) => `- ${path}`).join("\n")}`);
   if (runChecksAvailable) systemSections.push(`\n\n## Declared checks (run_checks)\nEach declared check has an id, an argv and a timeout; the run_checks tool runs one by id or all of them in declaration order and reports each result by id. Each executed check consumes one run from a budget of ${maxCheckRuns}; calling run_checks without an id runs and charges all ${checkManifest.checks.length} checks, so while fixing a failure re-run only the failing check by id. Declared checks:\n${checkManifest.checks.map((check) => `- ${check.id} (timeout ${check.timeoutMs} ms): ${check.argv.map((argument) => JSON.stringify(argument)).join(" ")}`).join("\n")}`);
   if (packet.protectedPaths.length > 0) systemSections.push(`\n\n## Protected contract files (read-only)\nRead these files; never write, edit, create, delete or rename them. A change is reported as a scope violation.\n${packet.protectedPaths.map((path) => `- ${path}`).join("\n")}`);
   if ((packet.preparation ?? []).length > 0) systemSections.push(`\n\n## Immutable preparation inputs (read-only)\nDo not create, write, edit, delete or rename these approved preparation paths. A change is reported as a scope violation.\n${packet.preparation.map((entry) => `- ${entry.path}${entry.exists === false ? " (approved absent)" : ""}`).join("\n")}`);
-  if (runChecksAvailable && (checkManifest?.dependencyMounts ?? []).length > 0) systemSections.push(`\n\n## Dependency mounts (read-only)\nDo not create, write, edit, delete or rename files under these declared dependency mounts. A change is reported as a scope violation.\n${checkManifest.dependencyMounts.map((path) => `- ${path}`).join("\n")}`);
+  if (runChecksAvailable && (checkManifest?.dependencyMounts ?? []).length > 0) systemSections.push(`\n\n## Dependency mounts (read-only)\nThese declared dependency mounts are available read-only at their workspace paths, so you can read their types and contracts. Do not create, write, edit, delete or rename files under them. A change is reported as a scope violation.\n${checkManifest.dependencyMounts.map((path) => `- ${path}`).join("\n")}`);
   if (profile?.instructions) systemSections.push(`\n\n## Model profile guidance\n${profile.instructions}`);
   if (compiledContext) {
     const planning = runChecksAvailable ? "" : " Start by planning the allowed-file edit.";
@@ -1266,7 +1303,7 @@ const SANDBOX_INFERENCE_DIR = "/opt/tinysdd/inference";
 const SANDBOX_FORWARDER = "/opt/tinysdd/inference-forward.mjs";
 
 /** Wrap a runner's bubblewrap invocation: its read-only and writable mounts, its environment and its argv. */
-export function buildBubblewrapArgs({ workspace, invocation, checkChannel, compactionBundle, inference }) {
+export function buildBubblewrapArgs({ workspace, invocation, checkChannel, compactionBundle, dependencyMounts = [], inference }) {
   if (!inference?.forwarder || !inference?.socketDir || !inference?.socketName) fail("Linux workers require the inference relay forwarder");
   const requiredMounts = ["/usr", "/bin", "/lib", "/lib64"];
   // --unshare-net leaves only loopback; inference reaches the host relay through
@@ -1285,6 +1322,7 @@ export function buildBubblewrapArgs({ workspace, invocation, checkChannel, compa
   args.push("--dir", "/opt");
   for (const mount of invocation.mounts) if (!mount.writable) args.push("--ro-bind", mount.source, mount.target);
   args.push("--dir", "/work", "--bind", workspace, "/work");
+  for (const mount of dependencyMounts) args.push("--ro-bind", mount.source, `/work/${mount.target}`);
   for (const mount of invocation.mounts) if (mount.writable) args.push("--dir", mount.target, "--bind", mount.source, mount.target);
   args.push("--chdir", "/work");
   args.push("--dir", "/opt/tinysdd", "--ro-bind", inference.forwarder, SANDBOX_FORWARDER, "--ro-bind", inference.socketDir, SANDBOX_INFERENCE_DIR);
@@ -1664,7 +1702,7 @@ function runtimeMetadata(runner, prepared, runtime, pi, bwrap, worker, profile, 
     profileId: prepared.metadata.profileId,
     runChecks,
     capabilities: {
-      tools: ["read", "write", "edit", ...(runChecks?.available ? ["run_checks"] : [])],
+      tools: [...(runner.type === "pi" ? ["read", "grep", "find", "ls"] : ["read"]), "write", "edit", ...(runChecks?.available ? ["run_checks"] : [])],
       extensions: extensions.length > 0 ? extensions : false,
       globalSkills: false,
       contextFiles: false,
@@ -1749,6 +1787,7 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
       checkAvailability = { available: false, reason: `dependency mount identity unavailable: ${error.message}`, testInjected: false };
     }
   }
+  const inferenceDependencyMounts = checkDependencies?.mounts ?? [];
   const revisionBase = await resolveRevisionBase(sourceRoot, baseRunId, selectedAllowed, normalizedPacket.taskId, {
     protectedPaths: normalizedPacket.protectedPaths,
     inputPaths,
@@ -1853,6 +1892,7 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
     const workspaceCopy = await copyProjectTree(executionSource, workspace, { useGit: !frozenBaseline });
     await assertCopiedInputs(executionSource, workspaceCopy, selectedAllowed, normalizedPacket.protectedPaths, normalizedPacket.preparation ?? [], compiledContext);
     await overlayRevisionBase(revisionBase, workspace);
+    await ensureDependencyMountTargets(workspace, inferenceDependencyMounts);
     await copyRegularTree(workspace, baseline);
     before = await snapshotTree(workspace);
     await copyRegularTree(workspace, beforeArtifact);
@@ -1917,7 +1957,7 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
       let sandboxProfile;
       try {
         inferenceRelay = await startInferenceRelay({ provider: target.provider, model: target.model, env: prepared.env });
-        sandboxProfile = buildMacosSandboxProfile({ workspace, sourceRoot, compactionBundle: compactionBundle?.directory, checkChannel: checkChannel ? { extension: checkChannel.extension, requests: checkChannel.requests, responses: checkChannel.responses } : null, inferencePort: inferenceRelay.port, invocation: invocation.seatbelt });
+        sandboxProfile = buildMacosSandboxProfile({ workspace, sourceRoot, compactionBundle: compactionBundle?.directory, checkChannel: checkChannel ? { extension: checkChannel.extension, requests: checkChannel.requests, responses: checkChannel.responses } : null, inferencePort: inferenceRelay.port, invocation: invocation.seatbelt, dependencyMounts: inferenceDependencyMounts });
       } catch (error) {
         fail(`Cannot prepare macOS sandbox: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -1950,7 +1990,7 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
       // Provider credentials stay with the host relay; the runner gets only the per-run token.
       childEnv = { ...invocation.env, TINYSDD_WORKSPACE: "/work", TINYSDD_INFERENCE_TOKEN: inferenceRelay.token };
       inferenceUrl = inferenceBaseUrl;
-      args = buildBubblewrapArgs({ workspace, invocation, checkChannel, compactionBundle, inference: { forwarder, socketDir, socketName: "relay.sock", port: LINUX_INFERENCE_PORT } });
+      args = buildBubblewrapArgs({ workspace, invocation, checkChannel, compactionBundle, dependencyMounts: inferenceDependencyMounts, inference: { forwarder, socketDir, socketName: "relay.sock", port: LINUX_INFERENCE_PORT } });
       runtimeRecord = { ...runtimeRecord, generatedCredentialReferenceCount: 0, inferenceDestination: inferenceBaseUrl, ...(invocation.procfs === true ? { procfs: true } : {}) };
       await writeJson(join(artifactDir, "runtime.json"), runtimeRecord);
     }
@@ -1962,7 +2002,12 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
       childEnv.TINYSDD_CHECK_CHANNEL = nativePaths ? checkChannel.root : "/tinysdd";
       childEnv.TINYSDD_CHECK_DEADLINE = String(Date.now() + limits.timeoutMs);
     }
-    capture = await captureProcess({ runner, checkChannel, expectedTools: runtimeRecord.capabilities.tools, command, args, cwd: nativePaths ? workspace : sourceRoot, env: childEnv, stdoutPath: join(artifactDir, "stdout.jsonl"), stderrPath: join(artifactDir, "stderr.txt"), timeoutMs: limits.timeoutMs, maxToolCalls: limits.maxToolCalls, firstWriteMs: limits.firstWriteMs, direct: runtimeChoice.test, pipeOutput: runtimeChoice.sandbox === "seatbelt" || (runtimeChoice.test && runtime?.pipeOutput === true), signal });
+    const restoreDependencyLinks = sandbox !== "bubblewrap" && inferenceDependencyMounts.length > 0 ? await linkDependencyMounts(workspace, inferenceDependencyMounts) : null;
+    try {
+      capture = await captureProcess({ runner, checkChannel, expectedTools: runtimeRecord.capabilities.tools, command, args, cwd: nativePaths ? workspace : sourceRoot, env: childEnv, stdoutPath: join(artifactDir, "stdout.jsonl"), stderrPath: join(artifactDir, "stderr.txt"), timeoutMs: limits.timeoutMs, maxToolCalls: limits.maxToolCalls, firstWriteMs: limits.firstWriteMs, direct: runtimeChoice.test, pipeOutput: runtimeChoice.sandbox === "seatbelt" || (runtimeChoice.test && runtime?.pipeOutput === true), signal });
+    } finally {
+      if (restoreDependencyLinks) await restoreDependencyLinks();
+    }
     if (inferenceRelay) await inferenceRelay.close();
     inferenceRelay = null;
     if (compactionBundle) {

@@ -25,7 +25,7 @@ host aliases before scratch directories are created. An explicit
 The macOS adapter uses Seatbelt with read access to system libraries, the Node
 executable and the installed Pi package. The candidate and temporary Pi state
 are writable. The source project, original Pi state and other home files are
-inaccessible, including through symlinks. Pi receives read/write/edit; process
+inaccessible, including through symlinks. Pi receives read/grep/find/ls/write/edit; process
 forks and shell execution are denied. Declared checks run outside that sandbox
 in TinySDD's separate Seatbelt check runner (no network, only a scratch copy of
 the candidate writable), so a checks-bearing packet gets `run_checks` and
@@ -1000,7 +1000,11 @@ point anywhere inside the project, so npm workspace links such as
 When a mount cannot be fingerprinted (a symlink that leaves the project, a
 limit exceeded, a special file), the run starts without `run_checks` and
 `runtime.json.runChecks.reason` starts with `dependency mount identity
-unavailable:`.
+unavailable:`. When available, the same mounts are also exposed read-only in the
+worker's inference workspace (a bubblewrap read-only bind on Linux; Seatbelt
+read access plus a temporary workspace symlink on macOS), so the worker can read
+their types and contracts without copying `node_modules`. Writes under a mount
+are denied or reported as a scope violation.
 
 Pi 1.5.2 silently drops an unregistered name from `--tools`, so the worker
 checks the tool list Pi announces before the first turn against
@@ -1358,7 +1362,7 @@ so Pi does not discover extensions, MCP servers, skills, prompt templates
 or context files, and ignores trust-gated project-local configuration. `--no-extensions` also suppresses
 the built-in extensions; `--no-mcp` is an explicit guard against MCP servers.
 Available checks-bearing packets explicitly load only TinySDD’s read-only check
-client, with `read,write,edit,run_checks` as the tool allowlist. Unavailable
+client, with `read,grep,find,ls,write,edit,run_checks` as the tool allowlist. Unavailable
 hosts keep the existing no-check extension and tool arguments. Codemode, MCP,
 tool-search and llama.cpp built-ins are not enabled.
 
@@ -1687,7 +1691,7 @@ recorded identity; an older parent without that identity remains `unknown`.
 
 ## Review the result
 
-The worker edits a disposable copy using read/write/edit. Available declared
+The worker edits a disposable copy using read/grep/find/ls/write/edit. Available declared
 checks add the fixed `run_checks` client. Its check results are worker feedback
 and point to local evidence and a patch under `.tinysdd/runs/`; the operator
 still owns independent verification. The worker does not apply the patch,

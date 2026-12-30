@@ -45,6 +45,18 @@ test("Seatbelt grants only disposable writes, trusted runtime reads and one loop
   assert.deepEqual(writes, ['(allow file-read* file-write* (subpath "/private/tmp/candidate"))', '(allow file-read* file-write* (subpath "/private/tmp/pi-state"))']);
 });
 
+test("Seatbelt allows declared dependency mounts inside the source tree read-only", () => {
+  const dependencyMounts = [{ source: "/Users/operator/project/node_modules", target: "node_modules" }];
+  const profile = buildProfile({ ...sandbox, dependencyMounts, invocation: piSeatbeltInvocation(sandbox) });
+  const deny = profile.indexOf('(deny file-read* file-write*');
+  const allow = profile.indexOf('(allow file-read* (subpath "/Users/operator/project/node_modules"))');
+  assert.ok(deny >= 0 && allow > deny, "the dependency allow rule must follow the source deny rule");
+  assert.doesNotMatch(profile, /\(allow file-read\* file-write\* \(subpath "\/Users\/operator\/project\/node_modules"\)\)/u);
+  for (const source of ["/Users/operator/project", "/Users/operator"]) {
+    assert.throws(() => buildProfile({ ...sandbox, dependencyMounts: [{ source, target: "node_modules" }], invocation: piSeatbeltInvocation(sandbox) }), /overlap/u);
+  }
+});
+
 test("Seatbelt refuses paths that expose the source or original Pi configuration", () => {
   for (const override of [{ stateDir: "/Users/operator/project/state" }, { workspace: "/Users/operator/.pi/agent/candidate" }, { piRoot: "/Users", piExecutable: "/Users/pi.js" }, { sourceRoot: "/usr/share/project" }, { stateDir: "/private/tmp/candidate/state" }]) {
     assert.throws(() => buildMacosSandboxProfile({ ...sandbox, ...override }), /overlap|separate/u);

@@ -764,7 +764,7 @@ worker also needs Pi in
 the same installation as the CLI's Node executable, and the exact model in Pi's
 configured models. The exact Pi pin is 1.5.2 (1.0.0 and 1.4.0 are refused), which requires
 Node >=22.19.0; its fixed check-client integration still needs live qualification. Missing sandbox support fails closed. It uses
-read/write/edit tools in a disposable copy. The copy keeps a symlink only when
+read/grep/find/ls/write/edit tools in a disposable copy. The copy keeps a symlink only when
 its relative target is a regular file in the same copy (`AGENTS.md -> CLAUDE.md`);
 changing that link is a scope violation. Other symlinks are skipped and listed in
 `workspaceCopy.skippedSymlinks`. An allowed, protected, preparation or context path
@@ -1258,8 +1258,12 @@ means all checks in order). It uses the separate host sandbox runner
 An unavailable host records the reason and
 keeps the no-check tool surface. `worker start` and `worker run` repeat the
 same `run_checks unavailable: ...` warning on stderr; `--json` keeps stdout to
-A declared dependency mount that is not a directory in the project (for example
-`node_modules` when the dependencies were never installed) makes `worker start`
+Available declared dependency mounts are also mounted read-only in the worker's
+inference workspace (bubblewrap read-only bind on Linux; Seatbelt read access
+plus a temporary workspace symlink on macOS), so the model can read dependency
+types without a copy. A declared dependency mount that is not a directory in
+the project (for example `node_modules` when the dependencies were never
+installed) makes `worker start`
 and `worker run` refuse before anything is written or any model is called, with
 `DEPENDENCY_MOUNT_MISSING` ("The project's dependencies are not installed: the
 folder node_modules is missing. Install them in the project, for example with
@@ -1280,7 +1284,7 @@ OpenCode 2.1.4 has no such order: both calls of `[write, run_checks]` or
 `[run_checks, write]` start concurrently, and the check waits until the
 message's writes are done, so it usually sees both.
 Keep extension discovery and built-ins disabled (`--no-extensions`, `--no-mcp`),
-loading only the read-only check client with `read,write,edit,run_checks`. Do not enable codemode, MCP,
+loading only the read-only check client with `read,grep,find,ls,write,edit,run_checks`. Do not enable codemode, MCP,
 tool-search or llama.cpp built-ins. Check time
 counts toward the worker deadline; checks are cancelled when the worker ends.
 A worker whose Pi tool loadout (announced before the first turn) lacks a
