@@ -783,12 +783,10 @@ With `docker` declared:
   or changing it makes an earlier proof stale, and the proof records
   `dockerAccess.granted` with the socket the runner bound.
 
-On Linux the check runs under an 8 GiB address-space limit, which V8's
-WebAssembly guard regions exceed in vitest (`WebAssembly.instantiate(): Out of
-memory`). Add `--disable-wasm-trap-handler` after `node` in `argv` and run the
-workers as forks with the same flag (`pool: 'forks'`,
-`poolOptions.forks.execArgv: ['--disable-wasm-trap-handler']`). macOS does not
-apply that limit.
+On Linux the check runs under a 32 GiB address-space limit, because Node 24's
+V8 reserves more than 24 GiB of virtual address space for WebAssembly guard
+regions (vitest otherwise fails with `WebAssembly.instantiate(): Out of
+memory`). macOS does not apply that limit.
 
 ```sh
 tinysdd feature accept --feature reservations --by ivo --reason 'Reviewed the complete feature window'

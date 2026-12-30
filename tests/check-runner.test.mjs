@@ -1609,7 +1609,7 @@ describe('check runner', { skip: SKIP }, () => {
         else process.env.TINYSDD_SECRET_PROBE = previous;
       }
       const args = (await readFile(dump, 'utf8')).split('\n').slice(0, -1);
-      assert.deepEqual(args.slice(0, 5), [`--as=${8 * 1024 * MIB}`, `--nproc=${sandbox.processBaseline + 512}`, `--fsize=${256 * MIB}`, '--', '/usr/bin/bwrap']);
+      assert.deepEqual(args.slice(0, 5), [`--as=${32 * 1024 * MIB}`, `--nproc=${sandbox.processBaseline + 512}`, `--fsize=${256 * MIB}`, '--', '/usr/bin/bwrap']);
       const bwrapArgs = args.slice(5);
       for (const flag of ['--clearenv', '--die-with-parent', '--unshare-all', '--new-session']) assert.ok(bwrapArgs.includes(flag), flag);
       assert.ok(!bwrapArgs.includes('--share-net'));
