@@ -1,6 +1,6 @@
 // The worker rows without a DOM: what a draft changes, which field a refusal belongs to, what the profile line says
 // and how a saved change is described. Everything the page says about a profile comes from the CLI's answers.
-import type { ProfileChoice, ProfileOptionsData, ProfileState, WorkerChange, WorkerEntry } from '../../src/api/settings-contract.js';
+import type { ProfileCatalogData, ProfileCatalogEntry, ProfileChoice, ProfileOptionsData, ProfileState, WorkerChange, WorkerEntry } from '../../src/api/settings-contract.js';
 import type { Failure } from './api.js';
 import { limitsBody, limitsDraftOf, type LimitsDraft } from './workers-limits.js';
 
@@ -25,8 +25,16 @@ export interface WorkerDraft extends LimitsDraft {
 
 export type WorkerField = 'name' | 'type' | 'opencodeConfig' | 'provider' | 'model' | 'profile' | 'timeoutMinutes' | 'maxToolCalls' | 'row';
 
+function workerType(entry: WorkerEntry | null): WorkerType {
+  return entry?.type === 'opencode' ? 'opencode' : 'pi';
+}
+
+function textOf(value: string | null | undefined): string {
+  return value ?? '';
+}
+
 export function draftOf(entry: WorkerEntry | null): WorkerDraft {
-  return { type: entry?.type === 'opencode' ? 'opencode' : 'pi', opencodeConfig: entry?.opencodeConfig ?? '', provider: entry?.provider ?? '', model: entry?.model ?? '', profile: '', ...limitsDraftOf(entry) };
+  return { type: workerType(entry), opencodeConfig: textOf(entry?.opencodeConfig), provider: textOf(entry?.provider), model: textOf(entry?.model), profile: textOf(entry?.profile?.id), ...limitsDraftOf(entry) };
 }
 
 function kindBody(saved: WorkerEntry | null, draft: WorkerDraft): Record<string, string> {
@@ -139,22 +147,60 @@ export interface ProfileInput {
   readonly draft: WorkerDraft;
   /** What the CLI listed for the draft's model, null before the answer. */
   readonly options: ProfileOptionsData | null;
+  /** Every profile the page can offer, so a profile picked outside the route matches still gets a line. */
+  readonly catalog?: ProfileCatalogData | null;
 }
 
-/** Which profile the worker will use, for the model in the draft: the saved one while the model is unchanged, else what the CLI lists. */
-export function profileLine(input: ProfileInput): ProfileLine {
-  const { saved, draft, options } = input;
-  const model = draft.model.trim();
-  if (saved !== null && model === saved.model) {
-    return savedLine(saved);
+function pickedLine(entry: ProfileCatalogEntry): ProfileLine {
+  return { state: entry.state, text: `Will use profile ${describeProfile(entry.id, entry.state, entry.status)}.`, choose: [] };
+}
+
+function chosenLine(picked: string, input: ProfileInput): ProfileLine {
+  const entry = input.catalog?.profiles.find((candidate) => candidate.id === picked && !candidate.conflict);
+  if (entry !== undefined) {
+    return pickedLine(entry);
   }
+  const options = input.options;
+  if (options?.model === input.draft.model.trim()) {
+    const line = optionsLine(options, picked);
+    if (line.text.startsWith('Will use profile')) {
+      return line;
+    }
+  }
+  return { state: 'unknown', text: `Will use profile ${picked}; the CLI will check whether it fits this model.`, choose: [] };
+}
+
+function savedApplies(saved: WorkerEntry | null, model: string, picked: string): boolean {
+  const savedId = saved?.profile?.id ?? '';
+  if (model !== saved?.model) {
+    return false;
+  }
+  return picked === '' || picked === savedId;
+}
+
+function autoLine(model: string, options: ProfileOptionsData | null, picked: string): ProfileLine {
   if (model === '') {
     return { state: 'unknown', text: 'Choose a model to see which profile fits it.', choose: [] };
   }
   if (options?.model !== model) {
     return { state: 'unknown', text: 'Looking for a profile for this model…', choose: [] };
   }
-  return optionsLine(options, draft.profile);
+  return optionsLine(options, picked);
+}
+
+/** Which profile the worker will use, for the model in the draft: the saved one while the model is unchanged, else what the CLI lists. */
+export function profileLine(input: ProfileInput): ProfileLine {
+  const { saved, draft, options } = input;
+  const model = draft.model.trim();
+  const savedId = saved?.profile?.id ?? '';
+  const picked = draft.profile.trim();
+  if (savedApplies(saved, model, picked) && saved !== null) {
+    return savedLine(saved);
+  }
+  if (picked !== '' && picked !== savedId) {
+    return chosenLine(picked, input);
+  }
+  return autoLine(model, options, picked);
 }
 
 const LATER = 'It takes effect at the next worker start; a launch that is already running keeps its old settings.';

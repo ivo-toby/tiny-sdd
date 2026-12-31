@@ -1,6 +1,6 @@
 // Provider, model and profile controls of one worker: Pi's lists when they could be read, typed names when not.
 import type { PiModelsData } from '../../../src/api/contract.js';
-import type { ProfileChoice } from '../../../src/api/settings-contract.js';
+import type { ProfileCatalogEntry } from '../../../src/api/settings-contract.js';
 import { el } from '../dom.js';
 import { fieldBox, HINT_CLASS, selectOf, withCurrent, type Box } from './settings-fields.js';
 import { SOURCE_SENTENCE } from './setup-picker.js';
@@ -78,28 +78,49 @@ export function createPair(options: PairOptions): Pair {
   return listed(options, pi);
 }
 
-/** The profiles that fit a model, when there are several; empty options hide the control. */
+export const NEW_PROFILE = '__new__';
+
+/** The profile picker: automatic, every local or repository profile, and "New profile" at the top. */
 export interface ProfilePicker extends Picker {
-  readonly show: (choices: readonly ProfileChoice[]) => void;
+  readonly show: (entries: readonly ProfileCatalogEntry[], value: string) => void;
 }
 
-export function createProfilePicker(id: string, onEdit: () => void): ProfilePicker {
+function profileLabel(entry: ProfileCatalogEntry): string {
+  const route = entry.route ?? 'any route';
+  const source = entry.source === 'github' ? 'GitHub' : entry.source;
+  return `${entry.id} (${entry.state}, ${route}, ${source})`;
+}
+
+export function createProfilePicker(id: string, onEdit: () => void, onNew: () => void): ProfilePicker {
   const select = el('select', { id });
   const box = fieldBox({ id, label: 'Profile', control: select });
-  box.node.hidden = true;
-  select.addEventListener('change', onEdit);
+  let current = '';
+  select.addEventListener('change', () => {
+    if (select.value === NEW_PROFILE) {
+      select.value = current;
+      onNew();
+      return;
+    }
+    current = select.value;
+    onEdit();
+  });
   return {
     box,
-    get: () => select.value,
+    get: () => current,
     set(value) {
+      current = value;
       select.value = value;
     },
     focus: () => { select.focus(); },
-    show(choices) {
-      const keep = select.value;
-      select.replaceChildren(choose('Choose a profile'), ...choices.map((choice) => el('option', { value: choice.id }, `${choice.id} (${choice.state})`)));
-      select.value = choices.some((choice) => choice.id === keep) ? keep : '';
-      box.node.hidden = choices.length === 0;
+    show(entries, value) {
+      current = value;
+      const options = [
+        el('option', { value: NEW_PROFILE }, 'New profile…'),
+        el('option', { value: '' }, 'Automatic (best matching profile)'),
+        ...entries.filter((entry) => !entry.conflict).map((entry) => el('option', { value: entry.id }, profileLabel(entry))),
+      ];
+      select.replaceChildren(...withCurrent(options, value));
+      select.value = value;
     },
   };
 }

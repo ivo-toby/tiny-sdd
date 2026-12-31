@@ -1,5 +1,5 @@
 import { fail, ok, type Result } from '../result.js';
-import type { WorkerEditData, WorkerSetData, WorkersData } from '../api/settings-contract.js';
+import type { ProfileCatalogData, ProfileCreateRequest, ProfileCreatedData, WorkerEditData, WorkerSetData, WorkersData } from '../api/settings-contract.js';
 import type { HubProject } from '../projects/hub.js';
 import type { WorkerSetRequest } from '../tinysdd/worker-client.js';
 import { unsupportedWorkers } from './support.js';
@@ -44,6 +44,12 @@ export async function setWorker(deps: WorkerDeps, project: Available, request: W
   if (!limits.ok) {
     return limits;
   }
+  if (request.profile !== undefined) {
+    const known = await deps.catalog.ensureLocal(project.ref.path, request.profile);
+    if (!known.ok) {
+      return known;
+    }
+  }
   const change = await deps.client.workerSet(project.ref.path, request);
   if (!change.ok) {
     return change;
@@ -67,4 +73,16 @@ export async function chooseDefaultWorker(deps: WorkerDeps, project: Available, 
   }
   const done = await deps.client.workerDefault(project.ref.path, name);
   return done.ok ? afterChange(deps, project, (workers) => ({ worker: done.value, workers })) : done;
+}
+
+/** The local profiles plus the repository catalog, with the local list still usable when GitHub cannot be read. */
+export async function profileCatalog(deps: WorkerDeps, project: Available): Promise<Result<ProfileCatalogData>> {
+  const allowed = await supported(deps, project);
+  return allowed.ok ? deps.catalog.list(project.ref.path) : allowed;
+}
+
+/** Creates a local profile with the CLI and returns the refreshed catalog. */
+export async function createProfile(deps: WorkerDeps, project: Available, request: ProfileCreateRequest): Promise<Result<ProfileCreatedData>> {
+  const allowed = await supported(deps, project);
+  return allowed.ok ? deps.catalog.create(project.ref.path, request) : allowed;
 }

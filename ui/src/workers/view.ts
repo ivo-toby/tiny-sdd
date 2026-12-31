@@ -3,6 +3,7 @@ import type { ProfileOptionsData, WorkerEntry, WorkerLaunch, WorkersData } from 
 import type { HubProject } from '../projects/hub.js';
 import type { TinysddClient } from '../tinysdd/client.js';
 import type { ConfiguredWorker } from '../tinysdd/parse-worker.js';
+import type { ProfileCatalogService } from './catalog.js';
 import type { WorkerSupportProbe } from './support.js';
 
 type Available = Extract<HubProject, { available: true }>;
@@ -10,6 +11,7 @@ type Available = Extract<HubProject, { available: true }>;
 export interface WorkerDeps {
   readonly client: TinysddClient;
   readonly support: WorkerSupportProbe;
+  readonly catalog: ProfileCatalogService;
 }
 
 const ACTIVE = ['starting', 'running', 'stopping'];

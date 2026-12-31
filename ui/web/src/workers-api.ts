@@ -1,4 +1,4 @@
-import type { OpenCodeModelsData, ProfileOptionsData, WorkerEditData, WorkerSetData, WorkersData } from '../../src/api/settings-contract.js';
+import type { OpenCodeModelsData, ProfileCatalogData, ProfileCreatedData, ProfileCreateRequest, ProfileOptionsData, WorkerEditData, WorkerSetData, WorkersData } from '../../src/api/settings-contract.js';
 import { call, GET, hasKeys, isRecord, narrow, post, projectUrl, type Reply } from './api.js';
 
 function isWorkers(value: unknown): value is WorkersData {
@@ -17,6 +17,14 @@ function isOptions(value: unknown): value is ProfileOptionsData {
   return hasKeys(value, ['model', 'candidates', 'warnings']) && Array.isArray(value['candidates']);
 }
 
+function isProfileCatalog(value: unknown): value is ProfileCatalogData {
+  return hasKeys(value, ['profiles', 'remote']) && Array.isArray(value['profiles']) && isRecord(value['remote']);
+}
+
+function isProfileCreated(value: unknown): value is ProfileCreatedData {
+  return hasKeys(value, ['id', 'path', 'catalog']) && typeof value['id'] === 'string' && typeof value['path'] === 'string' && isProfileCatalog(value['catalog']);
+}
+
 function isOpenCodeModels(value: unknown): value is OpenCodeModelsData {
   return hasKeys(value, ['providers', 'skipped', 'unavailable']) && Array.isArray(value['providers']);
 }
@@ -33,6 +41,16 @@ function workersUrl(projectId: string): string {
 
 export async function getWorkers(projectId: string): Promise<Reply<WorkersData>> {
   return narrow(await call(workersUrl(projectId), GET), isWorkers, WHAT);
+}
+
+/** Every profile the page can offer: the CLI's local ones plus the repository catalog. */
+export async function getProfiles(projectId: string): Promise<Reply<ProfileCatalogData>> {
+  return narrow(await call(`${projectUrl(projectId)}/profiles`, GET), isProfileCatalog, 'the profile catalog');
+}
+
+/** Creates a local profile with the CLI; the answer carries the refreshed catalog. */
+export async function createProfile(projectId: string, request: ProfileCreateRequest): Promise<Reply<ProfileCreatedData>> {
+  return narrow(await call(`${projectUrl(projectId)}/profiles`, post(request)), isProfileCreated, 'the created profile');
 }
 
 /** What `worker set` would find for a model; only the model is sent. */

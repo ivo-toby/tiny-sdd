@@ -3122,6 +3122,47 @@ a.run-row:hover {
   border-left-color: var(--bad);
 }
 
+.profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+
+.profile-form[hidden] {
+  display: none;
+}
+
+.profile-form-title {
+  margin: 0;
+  font-size: 14px;
+}
+
+.profile-field input,
+.profile-field select {
+  width: 100%;
+  min-width: 0;
+}
+
+.profile-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-check input {
+  width: auto;
+}
+
+.profile-check .hint {
+  flex: 1 1 100%;
+}
+
 .worker-add {
   display: flex;
   flex-direction: column;

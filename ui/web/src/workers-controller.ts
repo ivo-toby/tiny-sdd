@@ -1,4 +1,4 @@
-import type { OpenCodeModelsData, ProfileOptionsData, WorkerChange, WorkersData } from '../../src/api/settings-contract.js';
+import type { OpenCodeModelsData, ProfileCatalogData, ProfileCreatedData, ProfileCreateRequest, ProfileOptionsData, WorkerChange, WorkersData } from '../../src/api/settings-contract.js';
 import type { Failure, Reply } from './api.js';
 import { refreshOpenProject, sessionLost } from './settings-controller.js';
 import { notify } from './store.js';
@@ -13,14 +13,33 @@ function take(data: WorkersData): void {
   workers.version += 1;
 }
 
-/** Reads the workers of a project; rows with unsaved text keep it (the panel decides), the data behind them is replaced. */
+function takeCatalog(data: ProfileCatalogData | null, error: Failure | null): void {
+  workers.profiles = data;
+  workers.profilesError = error;
+  workers.catalogVersion += 1;
+}
+
+async function readCatalog(projectId: string): Promise<void> {
+  const reply = await workersApi.getProfiles(projectId);
+  if (workers.projectId !== projectId) {
+    return;
+  }
+  if (reply.ok) {
+    takeCatalog(reply.data, null);
+  } else if (!sessionLost(reply.error)) {
+    takeCatalog(null, reply.error);
+  }
+}
+
+/** Reads the workers and the profile catalog of a project; rows with unsaved text keep it (the panel decides), the data behind them is replaced. */
 export async function loadWorkers(projectId: string): Promise<void> {
   if (workers.projectId !== projectId) {
     workers.projectId = projectId;
     workers.data = null;
     workers.error = null;
+    takeCatalog(null, null);
   }
-  const reply = await workersApi.getWorkers(projectId);
+  const [reply] = await Promise.all([workersApi.getWorkers(projectId), readCatalog(projectId)]);
   if (workers.projectId !== projectId) {
     return;
   }
@@ -48,13 +67,32 @@ function noProject(): Done<never> {
   return { ok: false, error: { code: 'NOT_OPEN', message: 'No project is open.', retryAfter: null } };
 }
 
-/** Creates or changes one worker; the answer replaces the stored workers. */
+/** Creates or changes one worker; the answer replaces the stored workers and refreshes the profile catalog. */
 export async function saveWorker(name: string, body: object): Promise<Done<WorkerChange>> {
   if (workers.projectId === null) {
     return noProject();
   }
-  const done = finish(await workersApi.putWorker(workers.projectId, name, body), (value) => value.workers);
+  const projectId = workers.projectId;
+  const done = finish(await workersApi.putWorker(projectId, name, body), (value) => value.workers);
+  if (done.ok) {
+    void readCatalog(projectId).then(() => { notify(); });
+  }
   return done.ok ? { ok: true, value: done.value.change } : done;
+}
+
+/** Creates a local profile and takes the refreshed catalog from the answer. */
+export async function createProfile(request: ProfileCreateRequest): Promise<Done<ProfileCreatedData>> {
+  if (workers.projectId === null) {
+    return noProject();
+  }
+  const reply = await workersApi.createProfile(workers.projectId, request);
+  if (!reply.ok) {
+    sessionLost(reply.error);
+    return { ok: false, error: reply.error };
+  }
+  takeCatalog(reply.data.catalog, null);
+  notify();
+  return { ok: true, value: reply.data };
 }
 
 export async function dropWorker(name: string): Promise<Done<string>> {

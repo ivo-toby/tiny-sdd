@@ -6,7 +6,7 @@ import type { Failure } from '../api.js';
 import { el } from '../dom.js';
 import { settings } from '../settings-store.js';
 import { workers } from '../workers-store.js';
-import { groupHead } from './settings-fields.js';
+import { groupHead, HINT_CLASS } from './settings-fields.js';
 import { WorkerEditor, type Tone } from './settings-worker-row.js';
 
 const ABOUT = 'The worker writes the code of a task. Changes here apply at once; a running worker keeps its old setting until it starts again. An approval is never changed: it binds the name of the worker a task asks for, not its model.';
@@ -23,18 +23,20 @@ class Panel implements WorkersPanel {
   private readonly list = el('ul', { class: 'worker-rows' });
   private readonly notice = el('p', { class: 'settings-notice', role: 'status', hidden: '' });
   private readonly problem = el('p', { class: 'file-error', hidden: '' });
+  private readonly catalogProblem = el('p', { class: HINT_CLASS, hidden: '' });
   private readonly empty = el('p', { class: 'muted', hidden: '' });
   private readonly status = el('p', { class: 'settings-status mono', role: 'status', 'aria-live': 'polite' });
   private readonly adder: WorkerEditor;
   private readonly addBox: HTMLElement;
   private shown = -1;
+  private shownCatalog = -1;
   private shownFor: string | null = null;
 
   constructor(private readonly pi: PiModelsData | null) {
     this.adder = new WorkerEditor({ mode: 'add', idPrefix: 'worker-new', pi, announce: (text, tone) => { this.say(text, tone); } });
     const head = groupHead({ id: 'workers-title', title: 'Workers', about: ABOUT, live: true });
     this.addBox = el('div', { class: 'worker-add' }, el('h3', { class: 'worker-add-title' }, 'Add a worker'), this.adder.root);
-    this.root = el('div', { class: 'settings-form worker-panel' }, el('section', { class: 'panel settings-card settings-live', 'aria-labelledby': 'workers-title', 'data-workers': '' }, head, this.notice, this.problem, this.empty, this.list, this.status, this.addBox));
+    this.root = el('div', { class: 'settings-form worker-panel' }, el('section', { class: 'panel settings-card settings-live', 'aria-labelledby': 'workers-title', 'data-workers': '' }, head, this.notice, this.problem, this.catalogProblem, this.empty, this.list, this.status, this.addBox));
   }
 
   private say(text: string, tone: Tone): void {
@@ -48,10 +50,33 @@ class Panel implements WorkersPanel {
     const data = mine?.data ?? null;
     const error = mine?.error ?? null;
     this.drawProblem(error);
+    this.drawCatalogProblem(mine);
     this.root.hidden = data === null && error === null;
-    if (data !== null && this.changed(projectFor)) {
-      this.show(data);
+    if (data !== null) {
+      this.apply(data, projectFor);
     }
+  }
+
+  private apply(data: WorkersData, projectFor: string | null): void {
+    const catalogChanged = this.shownCatalog !== workers.catalogVersion;
+    if (this.changed(projectFor)) {
+      this.shownCatalog = workers.catalogVersion;
+      this.show(data);
+      return;
+    }
+    if (catalogChanged) {
+      this.shownCatalog = workers.catalogVersion;
+      for (const row of this.rows.values()) {
+        row.refreshCatalog();
+      }
+      this.adder.refreshCatalog();
+    }
+  }
+
+  private drawCatalogProblem(mine: typeof workers | null): void {
+    const message = mine?.profilesError?.message ?? mine?.profiles?.remote.message ?? null;
+    this.catalogProblem.hidden = message === null;
+    this.catalogProblem.textContent = message ?? '';
   }
 
   /** True when the stored workers differ from what the rows show; records what is shown now. */

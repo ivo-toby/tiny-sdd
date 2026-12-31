@@ -48,6 +48,10 @@ export interface ApiServices {
   readonly features: FeatureEngine;
   /** The settings routes are served only when this is present. */
   readonly settings?: SettingsService;
+  /** The GitHub profile list read by the Settings worker page; absent leaves it local only. */
+  readonly profileCatalogUrl?: string | null;
+  /** Injected fetch for the profile list, for tests with a fake repository. */
+  readonly profileCatalogFetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
 const RUN_CLIENT_TIMEOUT_MS = 30_000;
@@ -82,6 +86,6 @@ export function createRoutes(services: ApiServices): Route[] {
     ...reviewRoutes(hub, services.review, services.heartbeatMs),
     ...featureRoutes(hub, services.features, services.heartbeatMs),
     ...(services.settings === undefined ? [] : [...settingsRoutes(hub, services.settings), ...mcpRoutes(createMcpService({ agentDir: services.piAgentDir ?? piAgentDir(process.env), settings: services.settings }))]),
-    ...workerRoutes(hub, client, { path: services.binaryPath, version: services.binaryVersion ?? 'unknown' }),
+    ...workerRoutes(hub, client, { path: services.binaryPath, version: services.binaryVersion ?? 'unknown' }, { ...(services.profileCatalogUrl === undefined ? {} : { remoteUrl: services.profileCatalogUrl }), ...(services.profileCatalogFetch === undefined ? {} : { fetchImpl: services.profileCatalogFetch }) }),
   ];
 }

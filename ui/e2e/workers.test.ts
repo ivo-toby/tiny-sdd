@@ -55,7 +55,12 @@ function setEnv(registry: string, bundled: string): () => void {
   };
 }
 
-async function startRig(real: boolean): Promise<Rig> {
+interface RigServer {
+  readonly profileCatalogUrl?: string | null;
+  readonly profileCatalogFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+}
+
+async function startRig(real: boolean, extra: RigServer = {}): Promise<Rig> {
   const settingsRig = createSettingsRig();
   const piDir = join(makeTempDir(), 'pi');
   mkdirSync(piDir, { recursive: true });
@@ -63,7 +68,7 @@ async function startRig(real: boolean): Promise<Rig> {
   const harness = await startHarness({
     projects: [{ name: 'alpha', initialised: !real }],
     ...(real ? { hub: { binaryPath: REAL_CLI } } : {}),
-    server: { staticRoot: WEB_ROOT, piAgentDir: piDir, ...(real ? { tinysdd: { version: 'test', path: REAL_CLI } } : {}) },
+    server: { staticRoot: WEB_ROOT, piAgentDir: piDir, ...(real ? { tinysdd: { version: 'test', path: REAL_CLI } } : {}), ...extra },
     settings: settingsRig.settings,
     review: settingsRig.review,
   });
@@ -410,6 +415,85 @@ describe('the workers in the settings view of a browser', () => {
     assert.equal(await page.locator('.worker-panel input:visible, .worker-panel select:visible').count(), 0, 'no field is shown');
     await page.locator('.worker-panel').screenshot({ path: join(SHOTS, 'settings-workers-readonly-dark-desktop.png') });
     await context.close();
+  });
+
+  it('puts New profile at the top, creates a profile with sane defaults and the edited values, and selects it for the worker', async () => {
+    const configDir = process.env['TINYSDD_CONFIG_DIR'] ?? '';
+    const profilePath = join(configDir, 'profiles', 'tiny-local-v1.json');
+    rmSync(profilePath, { force: true });
+    const { context, page, problems } = await open(browser, rig);
+    const third = row(page, 'third');
+    await third.waitFor();
+    await third.getByLabel('Profile').locator('option').first().waitFor({ state: 'attached' });
+    const options = await third.getByLabel('Profile').locator('option').allTextContents();
+    assert.equal(options[0], 'New profile…');
+    await third.getByLabel('Profile').selectOption('__new__');
+    const form = third.locator('.profile-form');
+    await form.waitFor();
+    assert.equal(await form.getByLabel('Route').inputValue(), 'tiny', 'the route starts with the worker model');
+    assert.equal(await form.getByLabel('Max response tokens').inputValue(), '32768');
+    assert.equal(await form.getByLabel('Context window (tokens)').inputValue(), '128000');
+    assert.equal(await form.getByLabel('Parallel slots').inputValue(), '2');
+    assert.equal(await form.getByLabel('Thinking level').inputValue(), 'medium');
+    assert.equal(await form.getByLabel('Reasoning').isChecked(), true);
+    await form.getByLabel('Max response tokens').fill('24576');
+    await form.getByLabel('Thinking level').selectOption('low');
+    await form.getByLabel('Reasoning').uncheck();
+    await form.getByRole('button', { name: 'Create profile' }).click();
+    await form.waitFor({ state: 'hidden' });
+    assert.equal(await third.getByLabel('Profile').inputValue(), 'tiny-local-v1');
+    const parsed: unknown = JSON.parse(readFileSync(profilePath, 'utf8'));
+    assert.ok(isRecord(parsed));
+    const saved = parsed;
+    assert.ok(isRecord(saved['model']) && isRecord(saved['runtime']) && isRecord(saved['responseBudget']) && isRecord(saved['limits']));
+    assert.deepEqual(saved['model'], { route: 'tiny', contextWindow: 128000, parallel: 2 });
+    assert.equal(saved['runtime']['thinking'], 'low');
+    assert.equal(saved['runtime']['reasoning'], false);
+    assert.deepEqual(saved['responseBudget'], { maxTokens: 24576 });
+    assert.deepEqual(saved['limits'], { timeoutMs: 600000 });
+    await third.locator('.worker-profile-line', { hasText: 'Will use profile tiny-local-v1, proposed' }).waitFor();
+    await third.getByRole('button', { name: 'Save' }).click();
+    await third.locator('.settings-status').getByText(/^Saved worker third\./u).waitFor();
+    assert.equal(configOf(rig).workers['third']?.['profile'], 'tiny-local-v1');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  it('lists repository profiles from GitHub and installs the one the operator picks through the CLI before saving', async () => {
+    const configDir = process.env['TINYSDD_CONFIG_DIR'] ?? '';
+    const profilePath = join(configDir, 'profiles', 'remote-v1.json');
+    rmSync(profilePath, { force: true });
+    const remote = profile('remote-v1', 'qwen3-coder-30b', 'proposed');
+    const pages: Record<string, unknown> = {
+      'https://profiles.test/profiles': [{ name: 'remote-v1.json', download_url: 'https://profiles.test/remote-v1.json' }],
+      'https://profiles.test/remote-v1.json': remote,
+    };
+    const remoteRig = await startRig(true, {
+      profileCatalogUrl: 'https://profiles.test/profiles',
+      profileCatalogFetch: (input) => {
+        const body = pages[input];
+        return Promise.resolve(body === undefined ? new Response('not found', { status: 404 }) : new Response(JSON.stringify(body), { status: 200 }));
+      },
+    });
+    try {
+      writeFileSync(remoteRig.config, `${JSON.stringify(START, null, 2)}\n`);
+      rmSync(remoteRig.launches, { recursive: true, force: true });
+      await eventually(() => remoteRig.harness.hub.get('alpha')?.available === true, 20_000);
+      const { context, page, problems } = await open(browser, remoteRig);
+      const second = row(page, 'second');
+      await second.getByLabel('Profile').selectOption('remote-v1');
+      await second.locator('.worker-profile-line', { hasText: 'Will use profile remote-v1, proposed' }).waitFor();
+      await second.getByRole('button', { name: 'Save' }).click();
+      await second.locator('.settings-status').getByText(/^Saved worker second\./u).waitFor();
+      assert.equal(configOf(remoteRig).workers['second']?.['profile'], 'remote-v1');
+      const imported: unknown = JSON.parse(readFileSync(profilePath, 'utf8'));
+      assert.ok(isRecord(imported));
+      assert.equal(imported['id'], 'remote-v1');
+      assert.deepEqual(problems, []);
+      await context.close();
+    } finally {
+      await remoteRig.harness.close();
+    }
   });
 
   it('looks right in both themes on a desktop and a phone', async () => {

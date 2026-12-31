@@ -1,7 +1,8 @@
 import { fail, type Result } from '../result.js';
-import type { ProfileChoice, WorkerChange, WorkerProfile } from '../api/settings-contract.js';
+import type { ProfileChoice, ProfileCreateRequest, WorkerChange, WorkerProfile } from '../api/settings-contract.js';
 import { parseChangeHelp } from './parse-change.js';
 import { parseFlagHelp, parseRouteProfiles, parseSelectedProfile, parseWorkerAck, parseWorkerChange, parseWorkerConfig, type WorkerConfig } from './parse-worker.js';
+import { parseProfileCatalog, parseProfileCreated, profileNewArgs, type LocalProfileCatalog, type ProfileCreated } from './parse-profile.js';
 
 /** What `worker set` is asked: only the keys the operator changed. */
 export interface WorkerSetRequest {
@@ -35,6 +36,12 @@ export interface WorkerCommands {
   workerSet(projectPath: string, request: WorkerSetRequest): Promise<Result<WorkerChange>>;
   workerRemove(projectPath: string, name: string): Promise<Result<string>>;
   workerDefault(projectPath: string, name: string): Promise<Result<string>>;
+  /** `models`: every profile the CLI can see, with the settings the profile picker shows. */
+  profileCatalog(projectPath: string): Promise<Result<LocalProfileCatalog>>;
+  /** `profiles new`: writes a configuration-only profile to the user's profile directory. */
+  profilesNew(projectPath: string, request: ProfileCreateRequest): Promise<Result<ProfileCreated>>;
+  /** `profiles import --file`: writes a full profile JSON file after the CLI's validation. */
+  profilesImport(projectPath: string, file: string): Promise<Result<ProfileCreated>>;
 }
 
 type Typed = <T>(projectPath: string, args: readonly string[], parse: (data: unknown) => Result<T>) => Promise<Result<T>>;
@@ -66,5 +73,8 @@ export function workerCommands(typed: Typed): WorkerCommands {
     workerSet: (projectPath, request) => typed(projectPath, setArgs(request), parseWorkerChange),
     workerRemove: (projectPath, name) => typed(projectPath, ['worker', 'remove', `--worker=${name}`], parseWorkerAck),
     workerDefault: (projectPath, name) => typed(projectPath, ['worker', 'default', `--worker=${name}`], parseWorkerAck),
+    profileCatalog: (projectPath) => typed(projectPath, ['models'], parseProfileCatalog),
+    profilesNew: (projectPath, request) => typed(projectPath, profileNewArgs(request), parseProfileCreated),
+    profilesImport: (projectPath, file) => typed(projectPath, ['profiles', 'import', `--file=${file}`], parseProfileCreated),
   };
 }

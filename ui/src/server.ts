@@ -41,6 +41,10 @@ export interface ServerOptions {
   readonly features?: FeatureEngine;
   /** The settings routes. Without it the daemon does not serve them. */
   readonly settings?: SettingsService;
+  /** The GitHub profile list for the workers page; default local only until the daemon names the repository URL. */
+  readonly profileCatalogUrl?: string | null;
+  /** Injected fetch for the profile list, for tests with a fake repository. */
+  readonly profileCatalogFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Gets the error behind a 500; the message never holds request headers. */
   readonly onError?: (message: string) => void;
 }
@@ -65,6 +69,13 @@ function isApi(path: string): boolean {
   return path === '/api' || path.startsWith('/api/');
 }
 
+function profileOptions(options: ServerOptions): Pick<ApiServices, 'profileCatalogUrl' | 'profileCatalogFetch'> {
+  return {
+    ...(options.profileCatalogUrl === undefined ? {} : { profileCatalogUrl: options.profileCatalogUrl }),
+    ...(options.profileCatalogFetch === undefined ? {} : { profileCatalogFetch: options.profileCatalogFetch }),
+  };
+}
+
 class App {
   private readonly auth: AuthService;
   private readonly routes: Route[];
@@ -85,6 +96,7 @@ class App {
       review: options.review ?? createReviewService({ hub: options.hub, dataDir: options.dataDir, binaryPath: options.tinysdd.path, promptFile: '' }),
       features: options.features ?? createFeatureService({ hub: options.hub, dataDir: options.dataDir, binary: options.tinysdd, config: { controller: () => undefined, documentReviewer: {}, review: {} }, writerPromptFile: '', reviewerPromptFile: '' }),
       ...(options.settings === undefined ? {} : { settings: options.settings }),
+      ...profileOptions(options),
       conversations: options.conversations ?? createConversationManager({ dataDir: options.dataDir, controller: undefined, promptFile: '' }),
     };
     this.routes = createRoutes(services);

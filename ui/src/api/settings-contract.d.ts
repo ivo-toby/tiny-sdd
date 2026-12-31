@@ -209,6 +209,66 @@ export interface ProfileOptionsData {
   readonly warnings: readonly string[];
 }
 
+
+/** One profile of the catalog the Settings page lists: from the local CLI or from the GitHub repository. */
+export interface ProfileCatalogEntry {
+  readonly id: string;
+  readonly status: string | null;
+  readonly state: Exclude<ProfileState, 'absent'>;
+  /** The model route the profile is measured on; null when it names none. */
+  readonly route: string | null;
+  readonly location: string;
+  /** `github` for a repository profile not installed locally; `bundled` or `local` for one the CLI can already see. */
+  readonly source: 'github' | 'bundled' | 'local';
+  /** True when the CLI found the same id with different content; such a profile cannot be selected. */
+  readonly conflict: boolean;
+  readonly contextWindow: number | null;
+  readonly parallel: number | null;
+  readonly maxTokens: number | null;
+  readonly timeoutMs: number | null;
+  readonly thinking: string | null;
+  readonly reasoning: boolean | null;
+}
+
+/** `GET /api/projects/:id/profiles`: the profiles the page can offer, local ones first. */
+export interface ProfileCatalogData {
+  readonly profiles: readonly ProfileCatalogEntry[];
+  readonly remote: {
+    /** True when the GitHub profile list was read. A failed read leaves the local list usable. */
+    readonly reachable: boolean;
+    /** The one sentence that says why the remote list is missing; null when there is nothing to warn about. */
+    readonly message: string | null;
+  };
+}
+
+/** `POST /api/projects/:id/profiles`: a new local profile; defaults are filled by the page. */
+export interface ProfileCreateRequest {
+  readonly route: string;
+  readonly id?: string;
+  readonly contextWindow?: number;
+  readonly parallel?: number;
+  readonly maxTokens?: number;
+  readonly timeoutMs?: number;
+  readonly thinking?: string;
+  readonly reasoning?: boolean;
+  readonly thinkingFormat?: string;
+  readonly supportsDeveloperRole?: boolean;
+  readonly thinkingTokenBudgetField?: string;
+  readonly thinkingBudgets?: {
+    readonly minimal?: number;
+    readonly low?: number;
+    readonly medium?: number;
+    readonly high?: number;
+  };
+}
+
+/** The answer of `POST /api/projects/:id/profiles`. */
+export interface ProfileCreatedData {
+  readonly id: string;
+  readonly path: string;
+  readonly catalog: ProfileCatalogData;
+}
+
 /** What `worker set` did, as it printed it. */
 export interface WorkerChange {
   readonly worker: string;

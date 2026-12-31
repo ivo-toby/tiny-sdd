@@ -1,8 +1,9 @@
 // One worker as an editor: provider, model, the profile the CLI would use, Save, Make default and Remove. The editor owns its
 // inputs, so unsaved text survives every redraw around it; the panel only tells it what is saved.
 import type { PiModelsData } from '../../../src/api/contract.js';
-import type { ProfileOptionsData, WorkerEntry, WorkerSupport } from '../../../src/api/settings-contract.js';
+import type { ProfileCatalogEntry, ProfileOptionsData, WorkerEntry, WorkerSupport } from '../../../src/api/settings-contract.js';
 import { el } from '../dom.js';
+import { workers } from '../workers-store.js';
 import { dropWorker, lookupProfiles, makeDefault, saveWorker, type Done } from '../workers-controller.js';
 import { buildBody, defaultMessage, draftOf, isChanged, launchNote, removedMessage, profileLine, readOnlyReason, refusalField, refusalText, savedMessage, typeLabel, type WorkerDraft, type WorkerField } from '../workers-model.js';
 import { ERROR_CLASS, fieldBox, HINT_CLASS, type Box } from './settings-fields.js';
@@ -10,6 +11,7 @@ import { limitsProblem } from '../workers-limits.js';
 import { WorkerKind } from './settings-worker-kind.js';
 import { LimitsControls } from './settings-worker-limits.js';
 import { createProfilePicker, type Picker } from './settings-worker-pickers.js';
+import { ProfileForm } from './settings-profile-form.js';
 
 export type Tone = 'ok' | 'bad';
 
@@ -43,6 +45,8 @@ export class WorkerEditor {
   private readonly kind: WorkerKind;
   private readonly limits: LimitsControls;
   private readonly profile: ReturnType<typeof createProfilePicker>;
+  private readonly profileForm: ProfileForm;
+  private profileChosen = false;
   private readonly boxes = new Map<WorkerField, Box>();
   private readonly pickers = new Map<WorkerField, Picker>();
   private readonly title = el('span', { class: 'worker-name mono' });
@@ -65,7 +69,8 @@ export class WorkerEditor {
     };
     this.kind = new WorkerKind(config.idPrefix, config.pi, edited);
     this.limits = new LimitsControls(config.idPrefix, edited);
-    this.profile = createProfilePicker(`${config.idPrefix}-profile`, edited);
+    this.profile = createProfilePicker(`${config.idPrefix}-profile`, () => { this.profileEdited(); }, () => { this.openProfileForm(); });
+    this.profileForm = new ProfileForm({ idPrefix: config.idPrefix, onCreated: (id) => { this.profileCreated(id); } });
     this.name = config.mode === 'add' ? this.nameField(edited) : null;
     this.boxes.set('profile', this.profile.box);
     this.pickers.set('profile', this.profile);
@@ -73,7 +78,7 @@ export class WorkerEditor {
       this.boxes.set(field, picker.box);
       this.pickers.set(field, picker);
     }
-    this.controls = el('div', { class: 'worker-controls' }, this.kind.node, this.profileText, this.profile.box.node, this.limits.node, this.problem, this.actions());
+    this.controls = el('div', { class: 'worker-controls' }, this.kind.node, this.profileText, this.profile.box.node, this.profileForm.root, this.limits.node, this.problem, this.actions());
     const head = el('div', { class: 'worker-head' }, this.name === null ? this.title : this.name.box.node, this.badges);
     this.root = el(config.mode === 'add' ? 'div' : 'li', { class: 'worker-row', ...(config.mode === 'edit' ? {} : { 'data-add': '' }) }, head, this.note, this.reason, this.summary, this.controls);
     this.wire();
@@ -130,15 +135,23 @@ export class WorkerEditor {
     return isChanged(this.saved, this.draft()) || (this.name !== null && this.name.get().trim() !== '');
   }
 
+  /** A new profile catalog arrived: redraw the profile line and picker without touching the saved row or its status. */
+  refreshCatalog(): void {
+    this.drawProfile();
+  }
+
   private draft(): WorkerDraft {
     return { ...this.kind.get(), ...this.limits.get(), profile: this.profile.get() };
   }
 
   private reset(): void {
-    this.kind.reset(draftOf(this.saved));
+    const draft = draftOf(this.saved);
+    this.kind.reset(draft);
     this.name?.set('');
-    this.profile.set('');
-    this.limits.reset(draftOf(this.saved));
+    this.profile.set(draft.profile);
+    this.profileChosen = false;
+    this.profileForm.close();
+    this.limits.reset(draft);
     this.options = null;
     this.clearErrors();
   }
@@ -151,7 +164,17 @@ export class WorkerEditor {
     this.status.replaceChildren();
   }
 
+  private profileEdited(): void { this.profileChosen = true; this.edited(); }
+
+  private openProfileForm(): void { this.profileForm.open(this.kind.get().model.trim()); }
+
+  private profileCreated(id: string): void { this.profile.set(id); this.profileChosen = true; this.edited(); }
+
   private edited(): void {
+    const model = this.kind.get().model.trim();
+    if (this.saved !== null && model !== this.saved.model && !this.profileChosen) {
+      this.profile.set('');
+    }
     this.clearErrors();
     this.lookup();
     this.draw();
@@ -214,12 +237,25 @@ export class WorkerEditor {
     this.summary.textContent = `${typeLabel(saved.type)} · ${saved.provider} · ${saved.model} · ${saved.profile === null ? 'no profile' : `${saved.profile.id} (${saved.profile.state})`}`;
   }
 
+  private catalogEntries(): ProfileCatalogEntry[] {
+    const model = this.kind.get().model.trim();
+    const rank = (entry: ProfileCatalogEntry): string => {
+      if (entry.route === model && model !== '') {
+        return '0';
+      }
+      return entry.route === null ? '1' : '2';
+    };
+    return [...(workers.profiles?.profiles ?? [])]
+      .filter((entry) => !entry.conflict)
+      .sort((left, right) => (rank(left) === rank(right) ? left.id.localeCompare(right.id) : rank(left).localeCompare(rank(right))));
+  }
+
   private drawProfile(): void {
-    const line = profileLine({ saved: this.saved, draft: this.draft(), options: this.options });
+    const line = profileLine({ saved: this.saved, draft: this.draft(), options: this.options, catalog: workers.profiles });
     const failed = this.lookupFailed && line.state === 'unknown';
     this.profileText.textContent = failed ? 'The CLI could not say which profile fits this model. Saving asks it again and shows what it says.' : line.text;
     this.profileText.setAttribute('data-state', failed ? 'unknown' : line.state);
-    this.profile.show(line.choose);
+    this.profile.show(this.catalogEntries(), this.draft().profile);
   }
 
   private async submit(): Promise<void> {

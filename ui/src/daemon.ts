@@ -25,6 +25,7 @@ import { createProjectHub, type ProjectHub } from './projects/hub.js';
 import { closeServer, createServer, listen, type ServerOptions } from './server.js';
 import { connectHost, isRecordedDaemon } from './daemon-verify.js';
 import { requireMinimumVersion, resolveBinary, type TinysddBinary } from './tinysdd-binary.js';
+import { PROFILE_CATALOG_URL } from './workers/catalog.js';
 
 export interface StartContext {
   readonly locations: Locations;
@@ -108,6 +109,7 @@ function serverOptions(prepared: Prepared, version: string, services: { readonly
   return {
     version,
     tinysdd: { version: tinysdd.version, path: tinysdd.path },
+    profileCatalogUrl: PROFILE_CATALOG_URL,
     host: config.host,
     allowedHosts: config.allowedHosts ?? [],
     trustProxy: config.trustProxy ?? false,
