@@ -72,6 +72,8 @@ export interface TurnUsage {
   readonly output: number;
   readonly cacheRead: number;
   readonly cacheWrite: number;
+  /** Whether any message of the turn reported cache activity. A backend that never reports it (for example llama.cpp) leaves this false: its zeros are unknown, not a measured zero. */
+  readonly cacheObserved: boolean;
   readonly reasoning: number | null;
   /** The model's own estimate in US dollars; not a bill. */
   readonly costUsd: number | null;

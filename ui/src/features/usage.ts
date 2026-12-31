@@ -17,6 +17,8 @@ export interface StoredTokens {
   readonly output: number;
   readonly cacheRead: number;
   readonly cacheWrite: number;
+  /** Absent in records written before cache reporting was tracked: unknown, not a measured zero. */
+  readonly cacheObserved?: boolean;
   readonly reasoning: number | null;
 }
 
@@ -70,7 +72,7 @@ export function usageEntry(facts: TurnFacts): StoredUsage | undefined {
   if (usage === null && facts.outcome !== 'done') {
     return undefined;
   }
-  const tokens = usage === null ? null : { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, reasoning: usage.reasoning };
+  const tokens = usage === null ? null : { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, cacheObserved: usage.cacheObserved, reasoning: usage.reasoning };
   return { id: facts.id, at: facts.at, step: facts.step, doc: facts.doc, round: facts.round, phase: phaseOf(facts.step, facts.doc), model: facts.model, outcome: facts.outcome, tokens, costUsd: usage?.costUsd ?? null, ledger: tokens === null ? 'skipped' : 'pending', ledgerNote: null };
 }
 
@@ -86,6 +88,8 @@ export interface UsageTotal {
   readonly output: number;
   readonly cacheRead: number;
   readonly cacheWrite: number;
+  /** True only when every turn in the sum reported cache activity; false means at least one backend left its cache unreported. */
+  readonly cacheObserved: boolean;
   /** Cost of the turns whose model reported one; null when none did. */
   readonly costUsd: number | null;
   /** Turns that reported tokens, and turns that did not. */
@@ -94,14 +98,14 @@ export interface UsageTotal {
 }
 
 export function totalOf(entries: readonly StoredUsage[]): UsageTotal {
-  let total: UsageTotal = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: null, known: 0, unknown: 0 };
+  let total: UsageTotal = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheObserved: true, costUsd: null, known: 0, unknown: 0 };
   for (const entry of entries) {
     const { tokens } = entry;
     if (tokens === null) {
       total = { ...total, unknown: total.unknown + 1 };
       continue;
     }
-    total = { input: total.input + tokens.input, output: total.output + tokens.output, cacheRead: total.cacheRead + tokens.cacheRead, cacheWrite: total.cacheWrite + tokens.cacheWrite, costUsd: entry.costUsd === null ? total.costUsd : (total.costUsd ?? 0) + entry.costUsd, known: total.known + 1, unknown: total.unknown };
+    total = { input: total.input + tokens.input, output: total.output + tokens.output, cacheRead: total.cacheRead + tokens.cacheRead, cacheWrite: total.cacheWrite + tokens.cacheWrite, cacheObserved: total.cacheObserved && tokens.cacheObserved === true, costUsd: entry.costUsd === null ? total.costUsd : (total.costUsd ?? 0) + entry.costUsd, known: total.known + 1, unknown: total.unknown };
   }
   return total;
 }

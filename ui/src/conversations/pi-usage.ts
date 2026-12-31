@@ -56,6 +56,6 @@ export class PiUsageMeter {
     if (this.input + this.output + this.cacheRead + this.cacheWrite === 0) {
       return null;
     }
-    return { input: this.input, output: this.output, cacheRead: this.cacheRead, cacheWrite: this.cacheWrite, reasoning: null, costUsd: this.cost > 0 ? this.cost : null };
+    return { input: this.input, output: this.output, cacheRead: this.cacheRead, cacheWrite: this.cacheWrite, cacheObserved: this.cacheRead > 0 || this.cacheWrite > 0, reasoning: null, costUsd: this.cost > 0 ? this.cost : null };
   }
 }

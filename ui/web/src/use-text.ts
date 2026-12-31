@@ -14,7 +14,12 @@ export function formatCost(costUsd: number): string {
 }
 
 function numbers(figures: UseFigures, word: string): string {
-  const cached = figures.cacheRead > 0 ? `, ${count(figures.cacheRead)} read from cache` : '';
+  let cached = '';
+  if (figures.cacheRead > 0) {
+    cached = `, ${count(figures.cacheRead)} read from cache`;
+  } else if (!figures.cacheObserved) {
+    cached = ', cache use not reported';
+  }
   const cost = figures.costUsd === null ? '' : `, ${formatCost(figures.costUsd)}`;
   return `${count(figures.input)} ${word}in, ${count(figures.output)} out${cached}${cost}`;
 }

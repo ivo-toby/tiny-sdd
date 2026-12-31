@@ -148,14 +148,14 @@ describe('the product stage in a browser', () => {
     }));
     const { page, problems } = await cleanBrief(rig, PHONE);
     const head = visibleFeature(page).locator('.feature-use');
-    await head.getByText('Model use so far: 96,520 in, 7,210 out, about $0.41').waitFor();
+    await head.getByText('Model use so far: 96,520 in, 7,210 out, cache use not reported, about $0.41').waitFor();
     assert.ok(await head.isVisible());
     const view = visibleDocument(page);
     await view.locator('.doc-technical > summary').click();
     const technical = view.locator('.doc-technical');
-    await technical.locator('.step-use', { hasText: 'This step used 96,520 tokens in, 7,210 out, about $0.41.' }).waitFor();
-    await technical.locator('.round-use', { hasText: 'Writer: 84,120 tokens in, 6,310 out, about $0.41 · Reviewer: 12,400 in, 900 out' }).waitFor();
-    assert.equal(await technical.locator('.round-use').innerText(), 'Writer: 84,120 tokens in, 6,310 out, about $0.41 · Reviewer: 12,400 in, 900 out', 'the reviewer priced nothing, so no cost is shown for it');
+    await technical.locator('.step-use', { hasText: 'This step used 96,520 tokens in, 7,210 out, cache use not reported, about $0.41.' }).waitFor();
+    await technical.locator('.round-use', { hasText: 'Writer: 84,120 tokens in, 6,310 out, cache use not reported, about $0.41 · Reviewer: 12,400 in, 900 out, cache use not reported' }).waitFor();
+    assert.equal(await technical.locator('.round-use').innerText(), 'Writer: 84,120 tokens in, 6,310 out, cache use not reported, about $0.41 · Reviewer: 12,400 in, 900 out, cache use not reported', 'the reviewer priced nothing, so no cost is shown for it');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 0, `the page scrolls sideways by ${String(overflow)}px on a phone`);
     await page.screenshot({ path: join(SHOTS, 'feature-use-phone.png'), fullPage: true });

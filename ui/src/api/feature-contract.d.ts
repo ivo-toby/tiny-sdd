@@ -77,6 +77,8 @@ export interface UseFigures {
   readonly output: number;
   readonly cacheRead: number;
   readonly cacheWrite: number;
+  /** False when at least one turn in the sum came from a backend that does not report cache activity; its cache figures are unknown, not zero. */
+  readonly cacheObserved: boolean;
   readonly costUsd: number | null;
   readonly known: number;
   readonly unknown: number;

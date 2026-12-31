@@ -59,7 +59,7 @@ export function turnUsageOf(usage: ClaudeTurnUsage | null): TurnUsage | null {
   if (usage === null || usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheCreationTokens === 0) {
     return null;
   }
-  return { input: usage.inputTokens, output: usage.outputTokens, cacheRead: usage.cacheReadTokens, cacheWrite: usage.cacheCreationTokens, reasoning: null, costUsd: usage.turnCostUsd !== null && usage.turnCostUsd > 0 ? usage.turnCostUsd : null };
+  return { input: usage.inputTokens, output: usage.outputTokens, cacheRead: usage.cacheReadTokens, cacheWrite: usage.cacheCreationTokens, cacheObserved: true, reasoning: null, costUsd: usage.turnCostUsd !== null && usage.turnCostUsd > 0 ? usage.turnCostUsd : null };
 }
 
 function failureText(result: Record<string, unknown>, cause: string | undefined): string {

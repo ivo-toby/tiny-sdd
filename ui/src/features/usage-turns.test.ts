@@ -61,7 +61,7 @@ async function cleanBrief(options: Parameters<typeof makeFeatureRig>[0] = {}): P
   return rig;
 }
 
-function figures(found: UseFigures | null | undefined): Omit<UseFigures, 'cacheRead' | 'cacheWrite'> | null {
+function figures(found: UseFigures | null | undefined): Omit<UseFigures, 'cacheRead' | 'cacheWrite' | 'cacheObserved'> | null {
   return found === null || found === undefined ? null : { input: found.input, output: found.output, costUsd: found.costUsd, known: found.known, unknown: found.unknown };
 }
 
@@ -79,7 +79,7 @@ describe('the phase of a turn', () => {
     assert.equal(usageEntry({ ...base, outcome: 'stopped', usage: null }), undefined);
     const silent = usageEntry({ ...base, outcome: 'done', usage: null });
     assert.deepEqual([silent?.tokens, silent?.ledger], [null, 'skipped']);
-    const failed = usageEntry({ ...base, outcome: 'failed', usage: { input: 5, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: null, costUsd: null } });
+    const failed = usageEntry({ ...base, outcome: 'failed', usage: { input: 5, output: 0, cacheRead: 0, cacheWrite: 0, cacheObserved: false, reasoning: null, costUsd: null } });
     assert.deepEqual([failed?.outcome, failed?.ledger], ['failed', 'pending']);
   });
 });
@@ -92,7 +92,7 @@ describe('the use of a writer and a reviewer round', () => {
       ['writer', 'specify', 1, 'done', 'recorded', 'writer-provider/writer-model'],
       ['reviewer', 'review', 1, 'done', 'recorded', 'reviewer-provider/reviewer-model'],
     ]);
-    assert.deepEqual(entries[0]?.tokens, { input: 120, output: 30, cacheRead: 0, cacheWrite: 0, reasoning: null });
+    assert.deepEqual(entries[0]?.tokens, { input: 120, output: 30, cacheRead: 0, cacheWrite: 0, cacheObserved: false, reasoning: null });
     assert.equal(entries[0].costUsd, 0.0021);
     const lines = ledger(rig);
     assert.deepEqual(lines.map((line) => [line.feature, line.phase, line.model, line.input, line.output, line.cacheRead, line.cacheWrite, line.totalTokens]), [

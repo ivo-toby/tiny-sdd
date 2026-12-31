@@ -13,7 +13,7 @@ export function figuresOf(entries: readonly StoredUsage[]): UseFigures | null {
     return null;
   }
   const total = totalOf(entries);
-  return { input: total.input, output: total.output, cacheRead: total.cacheRead, cacheWrite: total.cacheWrite, costUsd: total.costUsd, known: total.known, unknown: total.unknown };
+  return { input: total.input, output: total.output, cacheRead: total.cacheRead, cacheWrite: total.cacheWrite, cacheObserved: total.cacheObserved, costUsd: total.costUsd, known: total.known, unknown: total.unknown };
 }
 
 /** Everything the feature's model turns used, interviews and comment answers included. */

@@ -39,7 +39,7 @@ async function piTurn(start: HarnessStartOptions, text: string): Promise<TurnUsa
   return usage.value;
 }
 
-const ONE_CALL: TurnUsage = { input: 120, output: 30, cacheRead: 0, cacheWrite: 0, reasoning: null, costUsd: 0.0021 };
+const ONE_CALL: TurnUsage = { input: 120, output: 30, cacheRead: 0, cacheWrite: 0, cacheObserved: false, reasoning: null, costUsd: 0.0021 };
 
 describe('the use of one turn, read from Pi', () => {
   it('sums what the turn reported: the first turn of a session', async () => {
@@ -57,17 +57,17 @@ describe('the use of one turn, read from Pi', () => {
 
   it('counts a model call that Pi retried inside the turn, each call that reported tokens', async () => {
     const usage = await piTurn(piOptions(makeFixture(), 'retried'), 'please retry');
-    assert.deepEqual(usage, { input: 170, output: 30, cacheRead: 0, cacheWrite: 0, reasoning: null, costUsd: 0.0042 });
+    assert.deepEqual(usage, { input: 170, output: 30, cacheRead: 0, cacheWrite: 0, cacheObserved: false, reasoning: null, costUsd: 0.0042 });
   });
 
   it('adds the calls of a turn that used a tool', async () => {
     const usage = await piTurn(piOptions(makeFixture(), 'tool'), 'use the tool');
-    assert.deepEqual(usage, { input: 240, output: 60, cacheRead: 0, cacheWrite: 0, reasoning: null, costUsd: 0.0042 });
+    assert.deepEqual(usage, { input: 240, output: 60, cacheRead: 0, cacheWrite: 0, cacheObserved: false, reasoning: null, costUsd: 0.0042 });
   });
 
   it('reports what a failed turn used until it failed', async () => {
     const usage = await piTurn(piOptions(makeFixture(), 'failed'), 'this will error');
-    assert.deepEqual(usage, { input: 40, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: null, costUsd: 0.0021 });
+    assert.deepEqual(usage, { input: 40, output: 0, cacheRead: 0, cacheWrite: 0, cacheObserved: false, reasoning: null, costUsd: 0.0021 });
   });
 
   it('is unknown, not zero, when the model reported no usage', async () => {
@@ -82,7 +82,7 @@ describe('the Pi usage meter', () => {
     meter.see({ type: 'message_end', message: { role: 'user', usage: { input: 999, output: 999 } } });
     meter.see({ type: 'message_update', message: { role: 'assistant', usage: { input: 999, output: 999 } } });
     meter.see({ type: 'message_end', message: { role: 'assistant', usage: { input: 10, output: 2, cacheRead: 5, cacheWrite: 1, cost: { total: 0 } } } });
-    assert.deepEqual(meter.usage(), { input: 10, output: 2, cacheRead: 5, cacheWrite: 1, reasoning: null, costUsd: null });
+    assert.deepEqual(meter.usage(), { input: 10, output: 2, cacheRead: 5, cacheWrite: 1, cacheObserved: true, reasoning: null, costUsd: null });
     meter.reset();
     assert.equal(meter.usage(), null);
   });
@@ -117,11 +117,11 @@ describe('the use of one turn, read from Claude', () => {
   }
 
   it('comes from the result message: input, output, both cache counts and the cost the SDK estimated', async () => {
-    assert.deepEqual(await claudeTurn('hello'), { input: 10, output: 5, cacheRead: 3, cacheWrite: 2, reasoning: null, costUsd: 0.0123 });
+    assert.deepEqual(await claudeTurn('hello'), { input: 10, output: 5, cacheRead: 3, cacheWrite: 2, cacheObserved: true, reasoning: null, costUsd: 0.0123 });
   });
 
   it('keeps what a failed call used', async () => {
-    assert.deepEqual(await claudeTurn('error'), { input: 10, output: 5, cacheRead: 3, cacheWrite: 2, reasoning: null, costUsd: 0.0123 });
+    assert.deepEqual(await claudeTurn('error'), { input: 10, output: 5, cacheRead: 3, cacheWrite: 2, cacheObserved: true, reasoning: null, costUsd: 0.0123 });
   });
 
   it('is unknown after a turn that was cut off and reported nothing', async () => {
