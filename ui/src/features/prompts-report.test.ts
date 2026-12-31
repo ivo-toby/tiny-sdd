@@ -29,6 +29,8 @@ describe('document prompts', () => {
     assert.match(message, /\(sent by the operator\)/u);
     assert.match(message, /design-skipped-placeholder/u);
     assert.match(message, /Shorter\./u);
+    assert.match(message, /Read only the parts the findings and the operator name/u);
+    assert.doesNotMatch(message, /Read them first/u);
   });
 
   it('asks the feedback question as read-only with the exact proposal block', () => {
