@@ -1,7 +1,8 @@
-import { fieldLabel } from '../actions.js';
+import { fieldLabel, type ActionPlan } from '../actions.js';
 import type { CardSpec } from '../card-spec.js';
 import { entryOf, runCard, setCardValue, setPanel, valuesOf } from '../card-state.js';
 import { commandBlock, el } from '../dom.js';
+import { workerPickEl } from './worker-pick.js';
 import { taskPath } from '../routes.js';
 
 /** Details the operator opened stay open when the card is drawn again. */
@@ -28,6 +29,13 @@ export function detailsEl(projectId: string, spec: CardSpec): HTMLDetailsElement
   return details;
 }
 
+function sendBackWorker(projectId: string, cardKey: string, spec: CardSpec, plan: ActionPlan): HTMLElement | null {
+  const value = valuesOf(projectId, cardKey, plan).worker ?? '';
+  return workerPickEl(plan, value, `${cardKey}:send-back-worker`, (next) => {
+    setCardValue({ projectId, cardKey, taskId: spec.taskId }, 'worker', next);
+  });
+}
+
 /** "Send it back with a remark": the remark, who sends it, and what happens to it. */
 export function sendBackEl(projectId: string, cardKey: string, spec: CardSpec): HTMLElement | null {
   const plan = spec.sendBack;
@@ -48,10 +56,12 @@ export function sendBackEl(projectId: string, cardKey: string, spec: CardSpec): 
   cancel.addEventListener('click', () => {
     setPanel(projectId, cardKey, spec.taskId, 'none');
   });
+  const worker = sendBackWorker(projectId, cardKey, spec, plan);
   const form = el(
     'form',
     { class: 'send-back', 'aria-label': 'Send it back with a remark' },
     el('label', { class: 'action-field' }, el('span', { class: 'field-label' }, fieldLabel('remark')), remark),
+    worker,
     el('p', { class: 'action-error', role: 'alert' }, entry.error ?? ''),
     el('p', { class: 'muted small-note' }, 'The worker reads this together with the brief. It is saved as a file under docs/reviews/ in your project, and your name goes with it. Then the worker builds the part again on top of what it built.'),
     el('div', { class: 'card-buttons' }, send, cancel),

@@ -4,6 +4,7 @@ import { entryOf, runCard, setCardValue, setEditing, setPanel, setParked, values
 import { el } from '../dom.js';
 import { attachSuggestions } from './suggest-list.js';
 import { runPlanOf } from './card-run.js';
+import { workerPickEl as workerSelect } from './worker-pick.js';
 
 /** After a failure between the two steps the main button says what it does now: the second step only. */
 const RETRY_LABELS: Readonly<Record<PartialCode, string>> = {
@@ -53,6 +54,18 @@ function buttonEl(projectId: string, cardKey: string, spec: CardSpec, button: Bu
 /** The buttons of a card: the first one is what the card is about, the others are the smaller choices. */
 export function buttonsEl(projectId: string, cardKey: string, spec: CardSpec): HTMLElement {
   return el('div', { class: 'card-buttons' }, ...spec.buttons.map((button) => buttonEl(projectId, cardKey, spec, button)));
+}
+
+/** The worker picker of the card's first plan that starts a worker (Go or Start). */
+export function workerPickEl(projectId: string, cardKey: string, spec: CardSpec): HTMLElement | null {
+  const plan = spec.buttons.find((button): button is Extract<ButtonSpec, { type: 'plan' }> => button.type === 'plan' && button.plan.workerChoice !== undefined)?.plan;
+  if (plan === undefined) {
+    return null;
+  }
+  const value = valuesOf(projectId, cardKey, plan).worker ?? '';
+  return workerSelect(plan, value, `${cardKey}:worker`, (next) => {
+    setCardValue({ projectId, cardKey, taskId: spec.taskId }, 'worker', next);
+  });
 }
 
 interface FieldTarget {

@@ -1519,6 +1519,28 @@ a.button {
   gap: 4px;
 }
 
+.worker-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.action-row .worker-choice select,
+.card-actions > .worker-choice select {
+  width: auto;
+  min-width: 10rem;
+}
+
+.action-form .worker-choice,
+.send-back .worker-choice {
+  display: grid;
+}
+
+.action-form .worker-choice select,
+.send-back .worker-choice select {
+  width: 100%;
+}
+
 .action-field input,
 .action-field select {
   font: inherit;

@@ -71,11 +71,25 @@ function ensure(projectId: string, cardKey: string, taskId: string | null): Card
 }
 
 /** What the plan sends: the typed value, else the remembered name and the plan's own note. Nothing is invented. */
-export function valuesOf(projectId: string, cardKey: string, plan: ActionPlan): Values {
-  const typed = entryOf(projectId, cardKey)?.values ?? {};
+function withDefaults(typed: Values, plan: ActionPlan): Values {
+  const defaults: { by?: string; reason?: string; worker?: string } = {};
   const by = typed.by ?? rememberedOperator();
   const reason = typed.reason ?? plan.note ?? '';
-  return { ...typed, ...(by === '' ? {} : { by }), ...(reason === '' ? {} : { reason }) };
+  const worker = typed.worker ?? plan.workerChoice?.value ?? '';
+  if (by !== '') {
+    defaults.by = by;
+  }
+  if (reason !== '') {
+    defaults.reason = reason;
+  }
+  if (worker !== '') {
+    defaults.worker = worker;
+  }
+  return { ...typed, ...defaults };
+}
+
+export function valuesOf(projectId: string, cardKey: string, plan: ActionPlan): Values {
+  return withDefaults(entryOf(projectId, cardKey)?.values ?? {}, plan);
 }
 
 /** True when the plan can run now without asking for more. */

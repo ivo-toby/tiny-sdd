@@ -302,7 +302,8 @@ by keyboard and fits a phone.
       code after it.
     - **What gets built** and **Done when**, from the brief (see below), and on
       the right **what happens when you say go / OK**: only facts the page
-      has (the worker and its model, the reviewer's model and the most rounds,
+      has (the worker and its model, or that you choose the worker when the
+      project has several, the reviewer's model and the most rounds,
       whether the result returns to you or is accepted by itself, which parts can
       start afterwards). A duration appears only when earlier completed runs of
       the same worker in this project give a basis ("last time it took 3 min",
@@ -481,6 +482,11 @@ request, and serialises requests of the same task.
   file as evidence, then `worker start --base-run RUN` so the worker builds on
   top of what it built.
 
+When the project has more than one worker (see Settings), the start actions
+show a **Worker** picker next to their button or in their form: Go, Send back
+and Start worker preselect the task's worker, else the project's default. The
+chosen name goes to `worker start --worker NAME`.
+
 **A failure between the two steps** is shown as exactly that, never as a plain
 error: `APPROVED_NOT_STARTED` ("Approved, but the worker did not start"),
 `APPLIED_NOT_ACCEPTED` ("The files are in your project, but your OK was not
@@ -492,11 +498,11 @@ before it decides, would skip the done step on a repeated request as well.
 
 | Button | Where | CLI command | Asks for |
 | --- | --- | --- | --- |
-| Go: build this part | Inbox card | `task approve`, then `worker start --task` | name (kept in this browser); the note is filled in |
+| Go: build this part | Inbox card | `task approve`, then `worker start --task --worker` | name (kept in this browser); the note is filled in; worker when the project has more than one |
 | OK: take it into the project | Inbox card | `task apply --id --run --by`, then `task review --verdict accepted --evidence --by` | name; optional notes file (newest report or a short generated note when blank) |
-| Send it back with a remark | Inbox card | `task review --verdict revision --evidence FILE`, then `worker start --base-run` | name, remark |
+| Send it back with a remark | Inbox card | `task review --verdict revision --evidence FILE`, then `worker start --base-run --worker` | name, remark; worker when the project has more than one |
 | Approve / Approve again | Task view, "approve without starting" | `task approve --id --by --reason` | name, reason |
-| Start worker | Inbox card, task view | `worker start --task [--worker]` | nothing; the worker the task prefers, else the CLI's default |
+| Start worker | Inbox card, task view | `worker start --task [--worker]` | worker when the project has more than one; otherwise the task's worker, else the CLI's default |
 | Stop worker | Task view, run view | `worker stop --id LAUNCH --wait-ms 15000` | confirmation |
 | Verify / Verify again | Run table, task view | `task verify --id --run` | nothing; runs the task's approved checks on the run's candidate, records a result and no verdict |
 | Apply run | Task view | `task apply --id --run --by` | name |

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { doneMessage, missingField, planFor, stopPlan, type ActionPlan } from './actions.js';
+import { doneMessage, goPlan, missingField, planFor, sendBackPlan, startPlan, stopPlan, type ActionPlan } from './actions.js';
 import { first, launch, task, view } from './test-fixtures.js';
 import { lastLaunchNote, turnItems } from './turn.js';
 
@@ -66,6 +66,27 @@ describe('action plans', () => {
     assert.deepEqual([preferred.kind, preferred.confirm, preferred.fields, preferred.label], ['start', false, [], 'Start worker qwen']);
     assert.deepEqual(preferred.body({}), { worker: 'qwen' });
     assert.deepEqual(planOf(v(null)).body({}), {});
+  });
+
+  it('offers the configured workers on start, go and send-back, with the task or default worker selected', () => {
+    const workers = {
+      qwen: { provider: 'p', model: 'qwen3' },
+      muse: { provider: 'p', model: 'muse', isDefault: true },
+    };
+    const v = view({ workers });
+    const started = startPlan(task('T'), null, v);
+    assert.deepEqual(started.workerChoice?.options.map((option) => option.value), ['qwen', 'muse']);
+    assert.equal(started.workerChoice.value, 'muse');
+    assert.equal(missingField(started, {}), null);
+    assert.deepEqual(started.body({}), { worker: 'muse' });
+    assert.deepEqual(started.body({ worker: 'qwen' }), { worker: 'qwen' });
+    assert.equal(startPlan(task('T', { worker: 'qwen' }), null, v).workerChoice?.value, 'qwen');
+    assert.deepEqual(goPlan(task('T', { status: 'pending_approval' }), false, v).body({ by: 'ivo', reason: 'ok', worker: 'qwen' }), { by: 'ivo', reason: 'ok', worker: 'qwen' });
+    assert.deepEqual(sendBackPlan(task('T'), 'worker-1', v).body({ by: 'ivo', remark: 'fix', worker: 'qwen' }), { runId: 'worker-1', by: 'ivo', remark: 'fix', worker: 'qwen' });
+    const noDefault = startPlan(task('T'), null, view({ workers: { qwen: workers.qwen, muse: { provider: 'p', model: 'muse' } } }));
+    assert.equal(noDefault.workerChoice?.value, '');
+    assert.equal(missingField(noDefault, {}), 'Choose a worker.');
+    assert.deepEqual(noDefault.body({}), {});
   });
 
   it('accepting a feature lists the accepted tasks and needs a name and a reason', () => {

@@ -3,6 +3,7 @@ import { fieldLabel, VERDICTS, type ActionPlan, type FieldName } from '../action
 import { el } from '../dom.js';
 import { helpButton } from '../help.js';
 import { attachSuggestions } from './suggest-list.js';
+import { workerPickEl } from './worker-pick.js';
 
 const WORKING = 'Working…';
 
@@ -17,6 +18,7 @@ function fieldHelp(field: FieldName): string | null {
     case 'remark':
       return 'The worker reads this together with the brief. Say what to change, in your own words.';
     case 'verdict':
+    case 'worker':
       return null;
   }
 }
@@ -78,12 +80,16 @@ function confirmForm(projectId: string, plan: ActionPlan, entry: ActionEntry): H
   cancel.addEventListener('click', () => {
     cancelAction(projectId, plan);
   });
+  const worker = workerPickEl(plan, entry.values.worker ?? plan.workerChoice?.value ?? '', `${plan.key}:worker`, (value) => {
+    setValue(projectId, plan, 'worker', value);
+  });
   const form = el(
     'form',
     { class: 'action-form', 'aria-label': plan.confirmLabel },
     el('p', { class: 'action-binds-title' }, 'This will: ', helpButton(plan.kind)),
     el('ul', { class: 'action-binds' }, ...plan.binds.map((line) => el('li', {}, line))),
     ...plan.fields.map((field) => input(projectId, plan, entry, field)),
+    worker,
     errorLine(entry),
     el('div', { class: 'action-buttons' }, submit, cancel),
   );
@@ -98,7 +104,10 @@ function confirmForm(projectId: string, plan: ActionPlan, entry: ActionEntry): H
 export function actionControl(projectId: string, plan: ActionPlan): HTMLElement {
   const entry = entryOf(projectId, plan);
   const open = entry !== undefined && entry.phase !== 'closed';
-  return el('div', { class: 'action', 'data-action': plan.kind }, open ? confirmForm(projectId, plan, entry) : el('div', { class: 'action-row' }, runButton(projectId, plan, entry), helpButton(plan.kind), errorLine(entry)));
+  const worker = workerPickEl(plan, entry?.values.worker ?? plan.workerChoice?.value ?? '', `${plan.key}:worker`, (value) => {
+    setValue(projectId, plan, 'worker', value);
+  });
+  return el('div', { class: 'action', 'data-action': plan.kind }, open ? confirmForm(projectId, plan, entry) : el('div', { class: 'action-row' }, runButton(projectId, plan, entry), worker, helpButton(plan.kind), errorLine(entry)));
 }
 
 /** The notice whose technical notes the operator opened; a redraw of the page keeps them open. */

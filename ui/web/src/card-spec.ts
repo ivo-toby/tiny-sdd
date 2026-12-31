@@ -1,5 +1,5 @@
 import type { Task } from '../../src/api/contract.js';
-import { featurePlan, goPlan, okPlan, reportOf, revisionBaseRun, sendBackPlan, startPlan, type ActionPlan } from './actions.js';
+import { approvePlan, featurePlan, goPlan, okPlan, reportOf, revisionBaseRun, sendBackPlan, startPlan, type ActionPlan } from './actions.js';
 import { changeOf } from './change-summary.js';
 import { changesPath } from './diff/paths.js';
 import { goFacts, okFacts, outcomeLines, runToAccept, type FactLine, type OutcomeLine } from './facts-model.js';
@@ -190,8 +190,8 @@ function base(parts: Parts, tag: string, heading: string): Pick<CardSpec, 'key' 
 
 function goCard(parts: Parts, again: boolean): CardSpec {
   const { view, task, projectId } = parts;
-  const plan = goPlan(task, again);
-  const approveOnly: ActionPlan = { ...plan, key: `approve:${task.id}`, kind: 'approve', label: 'Approve without starting', confirmLabel: 'Approve task', path: `tasks/${encodeURIComponent(task.id)}/approve` };
+  const plan = goPlan(task, again, view);
+  const approveOnly: ActionPlan = { ...approvePlan(task, false), label: 'Approve without starting', confirm: false };
   return {
     ...base(parts, 'YOUR TURN', headingOf(view, task)),
     subject: null,
@@ -209,7 +209,7 @@ function startIntro(task: Task): string {
 
 function startCard(parts: Parts): CardSpec {
   const { view, task, projectId } = parts;
-  const plan = startPlan(task, revisionBaseRun(view, task));
+  const plan = startPlan(task, revisionBaseRun(view, task), view);
   const failed = parts.stage.problem !== null;
   return {
     ...base(parts, 'YOUR TURN', headingOf(view, task)),
@@ -225,7 +225,7 @@ function okButtons(parts: Parts, run: string | null, primary: boolean): { button
   const { view, task, projectId } = parts;
   const report = reportOf(view, task);
   const plan = okPlan(task, run, report);
-  const sendBack = run === null ? null : sendBackPlan(task, run);
+  const sendBack = run === null ? null : sendBackPlan(task, run, view);
   const ok: ButtonSpec = { type: 'plan', plan, label: primary ? plan.label : 'OK anyway: take it into the project', primary };
   const back: ButtonSpec[] = sendBack === null ? [] : [{ type: 'panel', label: sendBack.label, primary: !primary }];
   return { buttons: primary ? [ok, ...changesLink(projectId, run), ...back] : [...back, ok, ...changesLink(projectId, run)], identity: { plan, evidence: report, note: null }, sendBack };
@@ -273,7 +273,7 @@ function blockedCard(parts: Parts): CardSpec {
       buttons: waiting.map((id): ButtonSpec => ({ type: 'link', label: `Open ${id}`, href: taskPath(projectId, id) })),
     };
   }
-  const plan = goPlan(task, true);
+  const plan = goPlan(task, true, view);
   return {
     ...base(parts, 'WAITING', headingOf(view, task)),
     subject: null,

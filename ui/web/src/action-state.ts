@@ -49,7 +49,8 @@ function changed(): void {
 /** Opens the form; the name field starts with the one remembered in this browser, never with a guess. */
 export function openAction(projectId: string, plan: ActionPlan): void {
   const by = rememberedOperator();
-  actionState.entries.set(entryKey(projectId, plan), { phase: 'confirm', values: { ...(by === '' ? {} : { by }), ...(plan.note === undefined ? {} : { reason: plan.note }) }, error: null });
+  const worker = plan.workerChoice?.value ?? '';
+  actionState.entries.set(entryKey(projectId, plan), { phase: 'confirm', values: { ...(by === '' ? {} : { by }), ...(plan.note === undefined ? {} : { reason: plan.note }), ...(worker === '' ? {} : { worker }) }, error: null });
   changed();
   if (plan.fields.includes('evidence') && plan.taskId !== null) {
     void prefillEvidence(projectId, plan, plan.taskId);
@@ -74,10 +75,10 @@ export function cancelAction(projectId: string, plan: ActionPlan): void {
 
 /** Typing changes no view, so it does not redraw. */
 export function setValue(projectId: string, plan: ActionPlan, field: FieldName, value: string): void {
-  const entry = actionState.entries.get(entryKey(projectId, plan));
-  if (entry !== undefined) {
-    entry.values[field] = value;
-  }
+  const key = entryKey(projectId, plan);
+  const entry = actionState.entries.get(key) ?? { phase: 'closed' as const, values: {}, error: null };
+  entry.values[field] = value;
+  actionState.entries.set(key, entry);
 }
 
 export function dismissNotice(): void {

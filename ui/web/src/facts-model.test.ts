@@ -6,7 +6,8 @@ import { goFacts, lineText, okFacts, outcomeLines, roughDuration, startsAfter, t
 import { launch, reviewed, reviewLoop, reviewSettings, task, view } from './test-fixtures.js';
 
 const text = (lines: readonly FactLine[]): string[] => lines.map((line) => line.map((segment) => segment.text).join(''));
-const WORKERS = { coder: { provider: 'p', model: 'inkling-2-mini' }, spare: { provider: 'p', model: 'other' } };
+const WORKERS = { coder: { provider: 'p', model: 'inkling-2-mini' } };
+const MANY = { coder: WORKERS.coder, spare: { provider: 'p', model: 'other' } };
 
 function ran(worker: string, minutes: number, startedAt: string, outcome = 'completed'): Launch {
   const start = Date.parse(startedAt);
@@ -81,15 +82,16 @@ describe('goFacts: what happens when you say go', () => {
     const plain = task('P');
     const named = { coder: { provider: 'p', model: 'inkling-2-mini' }, spare: { provider: 'p', model: 'other', isDefault: true } };
     assert.deepEqual(workerOf(view({ workers: named }), plain), { name: 'spare', model: 'other' });
-    assert.equal(text(goFacts(view({ tasks: [plain], workers: named }), plain))[0], '→ spare (other) builds it');
+    assert.equal(text(goFacts(view({ tasks: [plain], workers: named }), plain))[0], '→ the worker you choose builds it');
     assert.deepEqual(workerOf(view({ workers: named }), task('Q', { worker: 'coder' })), { name: 'coder', model: 'inkling-2-mini' });
   });
 
-  it('falls back to the only worker of the project, and to "the default worker" when the project has several', () => {
+  it('names the only worker, and leaves the line open when the project has several workers to choose from', () => {
     const plain = task('P');
-    assert.deepEqual(workerOf(view({ workers: { coder: WORKERS.coder } }), plain), { name: 'coder', model: 'inkling-2-mini' });
-    assert.deepEqual(workerOf(view({ workers: WORKERS }), plain), { name: null, model: null });
-    assert.equal(text(goFacts(view({ tasks: [plain], workers: WORKERS }), plain))[0], '→ the default worker builds it');
+    assert.deepEqual(workerOf(view({ workers: WORKERS }), plain), { name: 'coder', model: 'inkling-2-mini' });
+    assert.deepEqual(workerOf(view({ workers: MANY }), plain), { name: null, model: null });
+    assert.equal(text(goFacts(view({ tasks: [plain], workers: WORKERS }), plain))[0], '→ coder (inkling-2-mini) builds it');
+    assert.equal(text(goFacts(view({ tasks: [plain], workers: MANY }), plain))[0], '→ the worker you choose builds it');
   });
 
   it('lists a dependent only when this task is the last thing it waits for', () => {

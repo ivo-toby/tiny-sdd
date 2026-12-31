@@ -1,7 +1,7 @@
 import type { CardSpec } from '../card-spec.js';
 import { entryOf, isParked, setParked } from '../card-state.js';
 import { el } from '../dom.js';
-import { buttonsEl, identityEl } from './card-controls.js';
+import { buttonsEl, identityEl, workerPickEl } from './card-controls.js';
 import { detailsEl, sendBackEl } from './card-extras.js';
 import { factsEl, sectionEl } from './card-sections.js';
 import { stepsEl } from './steps.js';
@@ -40,7 +40,7 @@ function bodyEl(projectId: string, cardKey: string, spec: CardSpec): HTMLElement
 }
 
 function actionsEl(projectId: string, cardKey: string, spec: CardSpec): HTMLElement | null {
-  return spec.buttons.length === 0 ? null : el('div', { class: 'card-actions' }, buttonsEl(projectId, cardKey, spec), identityEl(projectId, cardKey, spec));
+  return spec.buttons.length === 0 ? null : el('div', { class: 'card-actions' }, buttonsEl(projectId, cardKey, spec), workerPickEl(projectId, cardKey, spec), identityEl(projectId, cardKey, spec));
 }
 
 function introEls(spec: CardSpec): (HTMLElement | null)[] {

@@ -149,7 +149,7 @@ describe('task actions in a browser', () => {
     await page.locator('.action-notice', { hasText: 'Approved and started the worker for T-001.' }).waitFor();
     harness.stub.set({ delayMs: 0 });
     assert.deepEqual(commands('task approve').at(-1), 'task approve --id=T-001 --by=ivo --reason=Brief, checks and allowed paths read and agreed.');
-    assert.equal(commands('worker start').at(-1), 'worker start --task=T-001');
+    assert.equal(commands('worker start').at(-1), 'worker start --task=T-001 --worker=qwen');
     // The CLI's warnings are behind a closed disclosure, not in the operator's face.
     const notes = page.locator('.action-notice details');
     assert.equal(await notes.getByText('run_checks unavailable: no sandbox').isVisible(), false);
@@ -183,7 +183,7 @@ describe('task actions in a browser', () => {
     await retry.click();
     await page.locator('.action-notice', { hasText: 'Started a worker for T-001.' }).waitFor();
     assert.equal(commands('task approve').length, before + 1, 'the repeat did not approve again');
-    assert.equal(commands('worker start').at(-1), 'worker start --task=T-001');
+    assert.equal(commands('worker start').at(-1), 'worker start --task=T-001 --worker=qwen');
     await card.locator('[data-problem="partial"]').waitFor({ state: 'detached' });
     assert.deepEqual(noise(problems), []);
     await close();
@@ -206,6 +206,20 @@ describe('task actions in a browser', () => {
     assert.equal(commands('task approve').length, approvesBefore + 1);
     await page.getByRole('button', { name: 'Bring back' }).click();
     await card.getByRole('button', { name: 'Go: build this part' }).waitFor();
+    assert.deepEqual(noise(problems), []);
+    await close();
+  });
+
+  it('lets the operator pick another configured worker before starting', async () => {
+    projectBecomes('waiting');
+    const { page, card, problems, close } = await openCard();
+    const picker = card.getByLabel('Worker');
+    await picker.waitFor();
+    assert.deepEqual(await picker.locator('option').allInnerTexts(), ['qwen (qwen3-coder-30b) - default', 'glm (glm-4.6)']);
+    await picker.selectOption('glm');
+    await card.getByRole('button', { name: 'Go: build this part' }).click();
+    await page.locator('.action-notice', { hasText: 'Approved and started the worker for T-001.' }).waitFor();
+    assert.equal(commands('worker start').at(-1), 'worker start --task=T-001 --worker=glm');
     assert.deepEqual(noise(problems), []);
     await close();
   });
@@ -271,7 +285,7 @@ describe('task actions in a browser', () => {
     assert.match(readFileSync(join(folder, files[0] ?? ''), 'utf8'), /Please keep the old error codes\./u);
     assert.equal(existsSync(join(project(), '.tinysdd', 'docs')), false, 'nothing is written under .tinysdd by the daemon');
     assert.equal(commands('task review').at(-1), `task review --id=T-001 --verdict=revision --evidence=docs/reviews/T-001/${files[0] ?? ''} --by=ivo`);
-    assert.equal(commands('worker start').at(-1), `worker start --task=T-001 --base-run=${RUN}`);
+    assert.equal(commands('worker start').at(-1), `worker start --task=T-001 --worker=qwen --base-run=${RUN}`);
     assert.deepEqual(noise(problems), []);
     await close();
   });

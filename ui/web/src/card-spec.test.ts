@@ -36,6 +36,16 @@ describe('the card of a part that waits for your go', () => {
     assert.equal(spec.identity?.note, 'Brief, checks and allowed paths read and agreed.');
   });
 
+  it('offers a worker picker when the project has several workers', () => {
+    const workers = { coder: { provider: 'p', model: 'inkling-2-mini' }, spare: { provider: 'p', model: 'other', isDefault: true } };
+    const many = cardFor(view({ tasks: [task('T', { status: 'pending_approval' })], workers }));
+    const [go] = many.buttons;
+    assert.ok(go?.type === 'plan' && go.plan.kind === 'go');
+    assert.deepEqual(go.plan.workerChoice?.options.map((option) => option.value), ['coder', 'spare']);
+    assert.equal(go.plan.workerChoice.value, 'spare');
+    assert.equal(many.right?.lines[0]?.[0]?.text, '→ the worker you choose builds it');
+  });
+
   it('keeps files, manifests and the command in the technical details', () => {
     assert.ok(spec.details.some((row) => row.term === 'Brief' && row.value === 'briefs/T.md'));
     assert.ok(spec.details.some((row) => row.term === 'Protected paths'));

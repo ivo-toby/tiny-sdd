@@ -1,10 +1,15 @@
 import type { ActionName, Launch, Task } from '../../src/api/contract.js';
+import { pick, taskPath } from './action-fields.js';
 import { appliableLaunchOf, launchesOf, type ProjectView } from './model.js';
 import { loopOf } from './review-model.js';
 import type { TurnItem, TurnKind } from './turn.js';
+import { chosenWorker, workerChoiceOf, type WorkerChoice } from './worker-choice.js';
+
+export { fieldLabel, missingField } from './action-fields.js';
+export type { WorkerChoice } from './worker-choice.js';
 
 /** What the operator types into an action's form. */
-export type FieldName = 'by' | 'reason' | 'evidence' | 'verdict' | 'remark';
+export type FieldName = 'by' | 'reason' | 'evidence' | 'verdict' | 'remark' | 'worker';
 
 export type Values = Readonly<Partial<Record<FieldName, string>>>;
 
@@ -30,38 +35,12 @@ export interface ActionPlan {
   readonly binds: readonly string[];
   /** False runs the action at the click, without a form. */
   readonly confirm: boolean;
+  /** When the project has several workers, the picker shown with this action. */
+  readonly workerChoice?: WorkerChoice;
   /** The JSON body for the route. */
   body(values: Values): Record<string, string>;
 }
 
-const FIELD_NAMES: Readonly<Record<FieldName, string>> = {
-  by: 'Your name',
-  reason: 'Note for the record',
-  evidence: 'Review notes file',
-  verdict: 'Verdict',
-  remark: 'Your remark for the worker',
-};
-
-export function fieldLabel(field: FieldName): string {
-  return FIELD_NAMES[field];
-}
-
-/** The first required field that is blank, as a sentence; null when the form is complete. */
-export function missingField(plan: ActionPlan, values: Values): string | null {
-  const field = plan.fields.find((name) => !(plan.optional?.includes(name) ?? false) && (values[name] ?? '').trim() === '');
-  if (field === undefined) {
-    return null;
-  }
-  return field === 'verdict' ? 'Choose a verdict.' : `${fieldLabel(field)} is required.`;
-}
-
-function pick(values: Values, ...names: FieldName[]): Record<string, string> {
-  return Object.fromEntries(names.map((name) => [name, (values[name] ?? '').trim()]));
-}
-
-function taskPath(taskId: string, action: string): string {
-  return `tasks/${encodeURIComponent(taskId)}/${action}`;
-}
 
 function listOf(paths: readonly string[]): string {
   return paths.length === 0 ? 'none' : paths.join(', ');
@@ -89,7 +68,7 @@ function approveBinds(task: Task): string[] {
 /** The note an approval starts with; TinySDD wants one for every approval, and the operator can change it. */
 export const APPROVAL_NOTE = 'Brief, checks and allowed paths read and agreed.';
 
-function approvePlan(task: Task, again: boolean): ActionPlan {
+export function approvePlan(task: Task, again: boolean): ActionPlan {
   return {
     key: `${again ? 'reapprove' : 'approve'}:${task.id}`,
     kind: 'approve',
@@ -172,23 +151,29 @@ export function revisionBaseRun(view: ProjectView, task: Task): string | null {
   return task.review?.verdict === 'revision' ? (launchesOf(view, task.id).find((launch) => launch.state === 'finished' && launch.outcome === 'completed' && launch.runId !== null)?.runId ?? null) : null;
 }
 
-export function startPlan(task: Task, baseRun: string | null = null): ActionPlan {
+
+export function startPlan(task: Task, baseRun: string | null = null, view?: ProjectView): ActionPlan {
+  const workerChoice = workerChoiceOf(view, task);
+  const label = workerChoice === undefined && task.worker !== null ? `Start worker ${task.worker}` : 'Start worker';
+  const preferred = workerChoice === undefined && task.worker !== null ? { worker: task.worker } : {};
   return {
     key: `start:${task.id}`,
     kind: 'start',
     taskId: task.id,
-    label: task.worker === null ? 'Start worker' : `Start worker ${task.worker}`,
+    label,
     confirmLabel: 'Start worker',
     path: taskPath(task.id, 'start'),
     fields: [],
     binds: [],
     confirm: false,
-    body: () => ({ ...(task.worker === null ? {} : { worker: task.worker }), ...(baseRun === null ? {} : { baseRun }) }),
+    ...(workerChoice === undefined ? {} : { workerChoice }),
+    body: (values) => ({ ...preferred, ...chosenWorker(workerChoice, values.worker), ...(baseRun === null ? {} : { baseRun }) }),
   };
 }
 
 /** "Go: build this part": approve, then start the worker. */
-export function goPlan(task: Task, again: boolean): ActionPlan {
+export function goPlan(task: Task, again: boolean, view?: ProjectView): ActionPlan {
+  const workerChoice = workerChoiceOf(view, task);
   return {
     key: `go:${task.id}`,
     kind: 'go',
@@ -200,7 +185,8 @@ export function goPlan(task: Task, again: boolean): ActionPlan {
     note: APPROVAL_NOTE,
     binds: approveBinds(task),
     confirm: false,
-    body: (values) => pick(values, 'by', 'reason'),
+    ...(workerChoice === undefined ? {} : { workerChoice }),
+    body: (values) => ({ ...pick(values, 'by', 'reason'), ...chosenWorker(workerChoice, values.worker) }),
   };
 }
 
@@ -231,7 +217,8 @@ export function okPlan(task: Task, runId: string | null, report: string | null):
 }
 
 /** "Send it back with a remark": the daemon writes the remark as a file, the CLI records a revision with it, the worker starts again. */
-export function sendBackPlan(task: Task, runId: string): ActionPlan {
+export function sendBackPlan(task: Task, runId: string, view?: ProjectView): ActionPlan {
+  const workerChoice = workerChoiceOf(view, task);
   return {
     key: `send-back:${task.id}:${runId}`,
     kind: 'send-back',
@@ -242,7 +229,8 @@ export function sendBackPlan(task: Task, runId: string): ActionPlan {
     fields: ['by', 'remark'],
     binds: [],
     confirm: true,
-    body: (values) => ({ runId, ...pick(values, 'by', 'remark') }),
+    ...(workerChoice === undefined ? {} : { workerChoice }),
+    body: (values) => ({ runId, ...pick(values, 'by', 'remark'), ...chosenWorker(workerChoice, values.worker) }),
   };
 }
 
@@ -306,7 +294,7 @@ const BUILDERS: Readonly<Record<TurnKind, Builder>> = {
   }),
   review: withTask((task) => reviewPlan(task, false)),
   stale: withTask((task) => reviewPlan(task, true)),
-  start: withTask((task, view) => startPlan(task, revisionBaseRun(view, task))),
+  start: withTask((task, view) => startPlan(task, revisionBaseRun(view, task), view)),
   'accept-feature': (view, item) => (item.feature === null ? null : featurePlan(item.feature, view.tasks)),
   // A blocked task with no unaccepted dependency lost its approval; with one, there is nothing to confirm.
   blocked: withTask((task) => (task.blockedBy.length === 0 ? approvePlan(task, true) : null)),

@@ -300,7 +300,7 @@ describe('the review loop in a browser', () => {
     await card.getByRole('button', { name: 'Go: build this part' }).click();
     await page.locator('.action-notice', { hasText: 'Approved and started the worker for T-001.' }).waitFor();
     assert.equal(rig.commands('task approve').length, 1);
-    assert.deepEqual(rig.commands('worker start'), ['worker start --task=T-001']);
+    assert.deepEqual(rig.commands('worker start'), ['worker start --task=T-001 --worker=qwen']);
     await page.locator('.board-build .chip', { hasText: 'T-001' }).waitFor();
     // 2. The worker builds, 3. the reviewer checks without being asked: the board follows. The recorded project holds launch 1.
     rig.startedRunFinishes(2);

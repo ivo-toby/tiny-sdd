@@ -81,6 +81,9 @@ function tookText(time: ReturnType<typeof typicalRunTime>): string {
 }
 
 function workerLine(view: ProjectView, task: Task): FactLine {
+  if (Object.keys(view.workers).length > 1) {
+    return [plain('→ the worker you choose builds it')];
+  }
   const worker = workerOf(view, task);
   const time = typicalRunTime(view, worker.name);
   const who = worker.name === null ? [plain('the default worker')] : [name(worker.name), ...(worker.model === null ? [] : [plain(` (${worker.model})`)])];
