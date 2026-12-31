@@ -1,5 +1,6 @@
 import { el } from '../dom.js';
 import { atBottom, followStep } from '../run-rows.js';
+import { bindUpwardScroll } from './follow-input.js';
 
 export interface Follow {
   readonly jump: HTMLButtonElement;
@@ -36,6 +37,12 @@ export function bindFollow(root: HTMLElement, rowCount: () => number): Follow {
     state.following = true;
     jump.hidden = true;
     scrollToEnd();
+  });
+  bindUpwardScroll(window, () => {
+    if (state.following) {
+      state.following = false;
+      jump.hidden = rowCount() === 0;
+    }
   });
   return {
     jump,

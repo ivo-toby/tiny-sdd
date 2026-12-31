@@ -1,4 +1,5 @@
 import { atBottom } from '../run-rows.js';
+import { bindUpwardScroll } from './follow-input.js';
 
 /**
  * A box with its own scrollbar that follows the newest line while the reader is at the bottom of it.
@@ -14,6 +15,9 @@ export function followBox(box: HTMLElement): () => void {
     if (box.clientHeight > 0) {
       following = atBottom({ top: box.scrollTop, height: box.clientHeight, content: box.scrollHeight });
     }
+  });
+  bindUpwardScroll(box, () => {
+    following = false;
   });
   const observer = new MutationObserver(() => {
     if (following) {
