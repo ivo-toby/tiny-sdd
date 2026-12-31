@@ -5,7 +5,7 @@ import { isRunId } from '../tinysdd/client.js';
 
 const MAX_BRIEF_BYTES = 65_536;
 const MAX_PATCH_BYTES = 262_144;
-const MAX_JSON_BYTES = 8_388_608;
+const MAX_JSON_BYTES = 67_108_864;
 const MAX_LISTED = 200;
 
 export interface ObservedCheck {

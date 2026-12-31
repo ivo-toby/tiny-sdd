@@ -93,7 +93,7 @@ export async function readRunBytes(dir: RunDir, name: string, limit: number): Pr
   return inside(dir.real, target) ? readHead(target, limit) : fail('FILE_OUTSIDE_PROJECT', `${name} is not a file inside the run.`);
 }
 
-const MAX_JSON_BYTES = 8_388_608;
+const MAX_JSON_BYTES = 67_108_864;
 
 /** A JSON object file of the run; null when absent, unreadable, too big or not an object. */
 export async function readRunJson(dir: RunDir, name: string): Promise<Json | null> {

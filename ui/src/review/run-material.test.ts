@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { makeTempDir } from '../testing.js';
@@ -51,6 +51,17 @@ describe('run material', () => {
     assert.equal(material.value.patch?.truncated, true);
     const message = buildReviewMessage({ taskId: 'T-1', round: 1, maxRounds: 3, threshold: 'P2', material: material.value, previous: [] });
     assert.match(message, /The diff was cut here/u);
+  });
+
+  it('reads a result.json over 8 MiB, as a run with many observed check entries writes', async () => {
+    const repo = project();
+    writeRun(repo, RUN, 'T-1');
+    const path = join(repo, runFolder(RUN), 'result.json');
+    const text = readFileSync(path, 'utf8').trimEnd();
+    writeFileSync(path, `${text.slice(0, -1)},"padding":"${'x'.repeat(9 * 1024 * 1024)}"}`);
+    const material = await loadRunMaterial(repo, RUN);
+    assert.ok(material.ok);
+    assert.equal(material.value.taskId, 'T-1');
   });
 
   it('does not follow a patch that is a link out of the run folder', async () => {
