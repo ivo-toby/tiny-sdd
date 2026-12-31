@@ -1063,13 +1063,32 @@ function formatContext(resource) {
   return `\n--- ${resource.path} (sha256:${resource.sha256}) ---\n${resource.text}`;
 }
 
-function buildPrompt({ packet, profile, review, compiledContext, agents, skills, instructions, builtInPrompt, checkAvailability, checkManifest, maxCheckRuns }) {
+async function missingExpectedPaths(paths, roots) {
+  const missing = [];
+  for (const path of paths) {
+    let exists = false;
+    for (const root of roots) {
+      try {
+        await lstat(join(root, path));
+        exists = true;
+        break;
+      } catch (error) {
+        if (error?.code !== "ENOENT" && error?.code !== "ENOTDIR") throw error;
+      }
+    }
+    if (!exists) missing.push(path);
+  }
+  return missing;
+}
+
+function buildPrompt({ packet, profile, review, compiledContext, agents, skills, instructions, builtInPrompt, checkAvailability, checkManifest, maxCheckRuns, newPaths = [] }) {
   const systemSections = [builtInPrompt?.text || DEFAULT_WORKER_GUIDANCE];
   const runChecksAvailable = checkAvailability?.available === true && checkManifest !== null && checkManifest !== undefined;
   const contract = runChecksAvailable
     ? "You are operating in a disposable candidate workspace. Read, search, write and edit only, plus the named `run_checks` host tool for the declared checks. Do not run commands, shells, package managers, network clients or services, or use any other execution tool. Do not inspect outside the workspace or invent missing requirements. Implement only this approved packet and preserve unrelated files and assertions. Ordinary project file creation and modification is permitted by default when it stays within the protected boundaries below. Do not delete files or replace filesystem types. After each written or edited allowed file, call `run_checks`; do the same after each other ordinary file edit, fix reported failures within the approved scope, and do not simulate checks in reasoning. Stop and report when the declared check budget is exhausted or the next fix needs missing information or permission. Tool output is worker-observed host-check evidence, never operator verification or acceptance. In the final handoff, name observed checks separately from checks still unrun."
     : "You are operating in a disposable candidate workspace. Read, search, write and edit only. Do not run commands, tests, shells, package managers, network clients or services. Do not inspect outside the workspace or invent missing requirements. Implement only this approved packet and preserve unrelated files and assertions. Ordinary project file creation and modification is permitted by default when it stays within the protected boundaries below. Do not delete files or replace filesystem types. The caller performs all verification separately; report checks as unrun unless the packet itself supplies observed evidence.";
-  systemSections.push(`\n\n## TinySDD worker contract\n${contract}\n\nRuntime file scope (fixed): ${packet.runtimeScope.mode}; ordinaryCreateModify=${packet.runtimeScope.ordinaryCreateModify}; deletions=${packet.runtimeScope.deletions}.\nExpected paths (advisory context only):\n${packet.allowedPaths.map((path) => `- ${path}`).join("\n")}`);
+  const newSet = new Set(newPaths);
+  systemSections.push(`\n\n## TinySDD worker contract\n${contract}\n\nRuntime file scope (fixed): ${packet.runtimeScope.mode}; ordinaryCreateModify=${packet.runtimeScope.ordinaryCreateModify}; deletions=${packet.runtimeScope.deletions}.\nExpected paths (advisory context only; "new file" means it does not exist yet and may be created):\n${packet.allowedPaths.map((path) => `- ${path}${newSet.has(path) ? " (new file, does not exist yet; create it if the task requires it, do not search for it first)" : ""}`).join("\n")}`);
   if (runChecksAvailable) systemSections.push(`\n\n## Declared checks (run_checks)\nEach declared check has an id, an argv and a timeout; the run_checks tool runs one by id or all of them in declaration order and reports each result by id. Each executed check consumes one run from a budget of ${maxCheckRuns}; calling run_checks without an id runs and charges all ${checkManifest.checks.length} checks, so while fixing a failure re-run only the failing check by id. Declared checks:\n${checkManifest.checks.map((check) => `- ${check.id} (timeout ${check.timeoutMs} ms): ${check.argv.map((argument) => JSON.stringify(argument)).join(" ")}`).join("\n")}`);
   if (packet.protectedPaths.length > 0) systemSections.push(`\n\n## Protected contract files (read-only)\nRead these files; never write, edit, create, delete or rename them. A change is reported as a scope violation.\n${packet.protectedPaths.map((path) => `- ${path}`).join("\n")}`);
   if ((packet.preparation ?? []).length > 0) systemSections.push(`\n\n## Immutable preparation inputs (read-only)\nDo not create, write, edit, delete or rename these approved preparation paths. A change is reported as a scope violation.\n${packet.preparation.map((entry) => `- ${entry.path}${entry.exists === false ? " (approved absent)" : ""}`).join("\n")}`);
@@ -1831,7 +1850,9 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
   const instructions = [];
   for (const path of instructionPaths) instructions.push(await readTextResource(sourceRoot, path, "worker instruction"));
   const builtInPrompt = await optionalProductPrompt();
-  const prompt = buildPrompt({ packet: { ...normalizedPacket, briefText: brief.text }, profile: resolvedProfile.value, review, compiledContext, agents, skills, instructions, builtInPrompt, checkAvailability, checkManifest, maxCheckRuns: limits.maxCheckRuns });
+  const expectedRoots = [executionSource, ...(revisionBase?.chain.map((entry) => entry.candidateRoot) ?? [])];
+  const newPaths = await missingExpectedPaths(selectedAllowed, expectedRoots);
+  const prompt = buildPrompt({ packet: { ...normalizedPacket, briefText: brief.text }, profile: resolvedProfile.value, review, compiledContext, agents, skills, instructions, builtInPrompt, checkAvailability, checkManifest, maxCheckRuns: limits.maxCheckRuns, newPaths });
   const inlineProfileResource = resolvedProfile.resource || (resolvedProfile.value ? { path: "<inline-profile>", text: JSON.stringify(resolvedProfile.value) } : null);
   const contextResources = [brief.resource, inlineProfileResource, builtInPrompt, review?.evidence, ...agents, ...skills, ...instructions].filter(Boolean).map(({ text, ...digest }) => ({ ...digest, sha256: digest.sha256 ?? createHash("sha256").update(text).digest("hex"), bytes: digest.bytes ?? Buffer.byteLength(text) }));
   const prepared = await runner.prepareEnvironment({ worker: effectiveWorker, profile: resolvedProfile.value, sourceAgentDir: runtimeChoice.sourceAgentDir, sourceEnv: runtimeChoice.sourceEnv });
