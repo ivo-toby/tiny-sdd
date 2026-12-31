@@ -128,6 +128,7 @@ test('models lists profiles with their newest baseline numbers and flags conflic
     const gemma = result.data.profiles.find((entry) => entry.id === 'gemma-v1');
     assert.deepEqual(gemma.headline, { suite: 'aider-polyglot@7e0611e', date: '2026-10-22', exercises: 207, pass1: 0.75, pass2: 0.88, minutesPerTask: 5.7 });
     assert.equal(gemma.maxTokens, 16384);
+    assert.equal(gemma.reasoning, true);
     assert.equal(gemma.conflict, false);
     const dups = result.data.profiles.filter((entry) => entry.id === 'dup-v1');
     assert.deepEqual(dups.map((entry) => [entry.location, entry.conflict]), [['user', true], ['bundled', true]]);
@@ -196,6 +197,53 @@ test('profiles new writes a configuration-only local profile', async () => {
     assert.equal(badThinking.error.code, 'INVALID_ARGUMENT');
     const badNumber = await box.cli('profiles', 'new', '--route', 'x/y', '--max-tokens', '12k');
     assert.equal(badNumber.error.code, 'INVALID_ARGUMENT');
+  } finally {
+    await box.cleanup();
+  }
+});
+
+test('profiles new writes the thinking capability, compat and budget fields', async () => {
+  const box = await sandbox();
+  try {
+    const result = await box.cli('profiles', 'new', '--route', 'titan/deepseek', '--max-tokens', '32768', '--thinking', 'low', '--reasoning', 'false', '--thinking-format', 'openai', '--supports-developer-role', 'false', '--thinking-token-budget-field', 'thinking_token_budget', '--thinking-budget-low', '2048', '--thinking-budget-high', '8192');
+    assert.equal(result.ok, true);
+    const path = join(box.config, 'profiles', 'titan-deepseek-local-v1.json');
+    assert.equal(result.data.path, path);
+    const written = JSON.parse(await readFile(path, 'utf8'));
+    assert.deepEqual(written.runtime, { thinking: 'low', reasoning: false, compat: { thinkingFormat: 'openai', supportsDeveloperRole: false, thinkingTokenBudgetField: 'thinking_token_budget' }, thinkingBudgets: { low: 2048, high: 8192 } });
+    assert.deepEqual(written.responseBudget, { maxTokens: 32768 });
+    const badBoolean = await box.cli('profiles', 'new', '--route', 'x/y', '--reasoning', 'yes');
+    assert.equal(badBoolean.error.code, 'INVALID_ARGUMENT');
+    const badBudget = await box.cli('profiles', 'new', '--route', 'x/y', '--thinking-budget-low', '0');
+    assert.equal(badBudget.error.code, 'INVALID_ARGUMENT');
+  } finally {
+    await box.cleanup();
+  }
+});
+
+test('profiles import validates a full profile file before writing it to the user directory', async () => {
+  const box = await sandbox([profile('gemma-v1', 'titan/gemma')]);
+  try {
+    const source = join(box.root, 'remote-v1.json');
+    const document = profile('remote-v1', 'titan/qwen', { limitations: ['from the repository catalog'] });
+    await writeFile(source, JSON.stringify(document));
+    const result = await box.cli('profiles', 'import', '--file', source);
+    assert.equal(result.ok, true);
+    const path = join(box.config, 'profiles', 'remote-v1.json');
+    assert.equal(result.data.path, path);
+    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), document);
+    const listed = await box.cli('models', '--route', 'titan/qwen');
+    assert.deepEqual(listed.data.profiles.map((entry) => entry.id), ['remote-v1']);
+    const again = await box.cli('profiles', 'import', '--file', source);
+    assert.equal(again.error.code, 'PROFILE_EXISTS');
+    const broken = join(box.root, 'broken.json');
+    await writeFile(broken, '{');
+    const malformed = await box.cli('profiles', 'import', '--file', broken);
+    assert.equal(malformed.error.code, 'PROFILE_INVALID');
+    const taken = join(box.root, 'taken.json');
+    await writeFile(taken, JSON.stringify(profile('gemma-v1', 'titan/gemma')));
+    const existing = await box.cli('profiles', 'import', '--file', taken);
+    assert.equal(existing.error.code, 'PROFILE_EXISTS');
   } finally {
     await box.cleanup();
   }

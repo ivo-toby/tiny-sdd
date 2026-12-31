@@ -6,6 +6,8 @@ import { digestJson, tinyError } from './fs-utils.mjs';
 import { REGISTRY_MANIFEST, findProfileById, isProfileId, profileLocations, profilesIn, tinysddConfigDir } from './model-registry.mjs';
 
 const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high'];
+const THINKING_BUDGET_LEVELS = ['minimal', 'low', 'medium', 'high'];
+const MAX_PROFILE_BYTES = 1024 * 1024;
 
 // The newest whole-suite baseline card is the headline; candidate cards are
 // holdout-only and describe instructions the profile does not carry.
@@ -36,6 +38,7 @@ function summary(profile) {
     maxTokens: profile.responseBudget?.maxTokens ?? null,
     timeoutMs: profile.limits?.timeoutMs ?? null,
     thinking: profile.runtime?.thinking ?? null,
+    reasoning: profile.runtime?.reasoning ?? null,
     benchmarks: profile.benchmarks?.length ?? 0,
     headline: headline(profile),
   };
@@ -119,6 +122,16 @@ function positiveInteger(value, name) {
 
 // Builds a configuration-only profile (no instructions) and validates it with
 // the same rules as every other profile.
+function booleanAnswer(value, name) {
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false') return false;
+  throw tinyError('INVALID_ARGUMENT', `${name} must be true or false`);
+}
+
+function optionalBoolean(value, name) {
+  return value === undefined || value === '' ? undefined : booleanAnswer(value, name);
+}
+
 export function buildLocalProfile(answers) {
   const route = typeof answers.route === 'string' ? answers.route.trim() : '';
   if (!route) throw tinyError('INVALID_ARGUMENT', 'route is required: the worker model id this profile is for');
@@ -135,12 +148,29 @@ export function buildLocalProfile(answers) {
   if (contextWindow !== undefined) model.contextWindow = contextWindow;
   if (parallel !== undefined) model.parallel = parallel;
   const profile = { schemaVersion: 1, id, status: 'proposed', model };
-  if (answers.thinking) profile.runtime = { thinking: answers.thinking };
+  const runtime = {};
+  if (answers.thinking) runtime.thinking = answers.thinking;
+  const reasoning = optionalBoolean(answers.reasoning, 'reasoning');
+  if (reasoning !== undefined) runtime.reasoning = reasoning;
+  const compat = {};
+  if (answers.thinkingFormat) compat.thinkingFormat = String(answers.thinkingFormat);
+  const supportsDeveloperRole = optionalBoolean(answers.supportsDeveloperRole, 'supports developer role');
+  if (supportsDeveloperRole !== undefined) compat.supportsDeveloperRole = supportsDeveloperRole;
+  if (answers.thinkingTokenBudgetField) compat.thinkingTokenBudgetField = String(answers.thinkingTokenBudgetField);
+  if (Object.keys(compat).length > 0) runtime.compat = compat;
+  const thinkingBudgets = {};
+  for (const level of THINKING_BUDGET_LEVELS) {
+    const key = `thinkingBudget${level[0].toUpperCase()}${level.slice(1)}`;
+    const tokens = positiveInteger(answers[key], `${level} thinking budget`);
+    if (tokens !== undefined) thinkingBudgets[level] = tokens;
+  }
+  if (Object.keys(thinkingBudgets).length > 0) runtime.thinkingBudgets = thinkingBudgets;
+  if (Object.keys(runtime).length > 0) profile.runtime = runtime;
   const maxTokens = positiveInteger(answers.maxTokens, 'max tokens');
   if (maxTokens !== undefined) profile.responseBudget = { maxTokens };
   const timeoutMs = positiveInteger(answers.timeoutMs, 'timeout');
   if (timeoutMs !== undefined) profile.limits = { timeoutMs };
-  profile.instructions = '';
+  profile.instructions = answers.instructions === undefined ? '' : String(answers.instructions);
   profile.evidence = [];
   profile.limitations = ['Created with tinysdd profiles new; not benchmarked.'];
   validateProfileDocument(profile, `new profile ${id}`);
@@ -161,6 +191,21 @@ export async function writeLocalProfile(projectRoot, profile, { env = process.en
   const path = join(dir, `${profile.id}.json`);
   await writeFile(path, `${JSON.stringify(profile, null, 2)}\n`, { flag: 'wx', mode: 0o644 });
   return { path, profile };
+}
+
+// Imports a full profile document (for example one fetched from the repository catalog) after
+// the same validation every other profile gets. An existing id anywhere is refused.
+export async function importLocalProfile(projectRoot, filePath, { env = process.env } = {}) {
+  const bytes = await readFile(filePath);
+  if (bytes.length > MAX_PROFILE_BYTES) throw tinyError('INVALID_FILE', `profile file is larger than ${MAX_PROFILE_BYTES} bytes`);
+  let raw;
+  try {
+    raw = JSON.parse(bytes.toString('utf8'));
+  } catch (error) {
+    throw tinyError('PROFILE_INVALID', `malformed profile JSON: ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const profile = validateProfileDocument(raw, filePath);
+  return writeLocalProfile(projectRoot, profile, { env });
 }
 
 export { THINKING_LEVELS };

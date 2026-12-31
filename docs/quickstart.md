@@ -1284,12 +1284,15 @@ route fails with `PROFILE_ROUTE_MISMATCH`. To change the profile later, use
 
 For a model without a registry entry, `tinysdd profiles new` asks for the
 route, id, context window, parallel slots, `maxTokens`, timeout, thinking,
-family, quantization and server (empty skips a question), and writes a
+reasoning, family, quantization and server (empty skips a question), and writes a
 `proposed` profile to `~/.config/tiny-sdd/profiles/<id>.json`. Flags such as
-`--route`, `--max-tokens` and `--timeout-ms` answer questions without a
-terminal. Add instructions to its `instructions` field yourself. Contribute a
-benchmarked profile to the shared registry with a PR to the repository's
-`profiles/`.
+`--route`, `--max-tokens`, `--timeout-ms`, `--reasoning true|false`,
+`--thinking-format` and `--thinking-budget-low` answer questions without a
+terminal. `tinysdd profiles import --file PATH` validates and copies a full
+profile JSON file (for example one from the repository's `profiles/` catalog)
+into the same directory. Add instructions to its `instructions` field yourself.
+Contribute a benchmarked profile to the shared registry with a PR to the
+repository's `profiles/`.
 
 Before a launch, TinySDD compares the requested thinking level with what Pi will
 actually send for that model entry (rules read from pi-ai 1.5.2; the thinking-budget,
