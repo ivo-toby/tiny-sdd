@@ -1572,7 +1572,8 @@ the prior candidate. It follows the revision lineage back to the first run and
 applies only the complete paths and before/after identities those runs recorded.
 It refuses with `APPLY_CONFLICT`, writing nothing, when one of those project files
 no longer matches the state the lineage started from, or the state a later run
-of the lineage started from. A file that already equals
+of the lineage started from. This includes files a later run inherited and did
+not change: apply never leaves part of the candidate out silently. A file that already equals
 the candidate (for example applied by hand) is recorded as `already-applied`. It
 refuses missing or tampered snapshot/inventory proof, protected or otherwise
 ineligible changes, a run of another task, a benchmark replay, a run with scope

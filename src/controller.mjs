@@ -1541,8 +1541,13 @@ async function applyTaskWithinState(root, state, task, { id, by, runId, exclude 
     for (const path of applicable) {
       const before = await readRunFile(root, startRun.id, 'workspace-before', path);
       const candidate = after.get(path);
-      if (sameContent(before, candidate)) continue;
       const { absolute, content } = current.get(path);
+      if (sameContent(before, candidate)) {
+        // A later run inherits files from its predecessors without changing them.
+        // The project must already hold those, or this apply would leave them out.
+        if (startRun !== rootRun && !sameContent(content, candidate)) conflicts.push(path);
+        continue;
+      }
       let applyStatus = 'written';
       if (!sameContent(content, before)) {
         if (sameContent(content, candidate)) applyStatus = 'already-applied';
