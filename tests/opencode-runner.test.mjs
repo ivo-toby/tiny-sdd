@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateConfigDocument } from "../src/config.mjs";
+import { validatePiWorker } from "../src/pi-environment.mjs";
 import {
   OPENCODE_CHECK_PERMISSION,
   OPENCODE_ENV_NAMES,
@@ -13,6 +14,7 @@ import {
   OPENCODE_VERSION,
   buildOpenCodeConfig,
   openCodeArguments,
+  validateOpenCodeWorker,
 } from "../src/opencode-environment.mjs";
 import { buildMacosSandboxProfile } from "../src/macos-sandbox.mjs";
 import { openCodeBubblewrapInvocation, openCodeRunner, openCodeSeatbeltInvocation, parseEvents } from "../src/runners/opencode.mjs";
@@ -563,4 +565,14 @@ describe("OpenCode fake-runtime runs", () => {
       await rm(project, { recursive: true, force: true });
     }
   });
+});
+
+test("the idle default is 45 minutes for OpenCode and 15 for Pi, each capped at the run timeout; benchmarks keep none", () => {
+  const worker = (type, limits) => ({ type, provider: "lab", model: "m", opencodeConfig: "/abs/opencode.json", limits });
+  assert.equal(validateOpenCodeWorker(worker("opencode", { timeoutMs: 3_600_000 })).idleMs, 2_700_000);
+  assert.equal(validateOpenCodeWorker(worker("opencode", { timeoutMs: 600_000 })).idleMs, 600_000);
+  assert.equal(validateOpenCodeWorker(worker("opencode", { timeoutMs: 3_600_000, idleMs: 600_000 })).idleMs, 600_000);
+  assert.equal(validateOpenCodeWorker(worker("opencode", { timeoutMs: 3_600_000, idleMs: null })).idleMs, null);
+  assert.equal(validatePiWorker({ type: "pi", provider: "lab", model: "m", limits: { timeoutMs: 3_600_000 } }).idleMs, 900_000);
+  assert.equal(validatePiWorker({ type: "pi", provider: "lab", model: "m", limits: { timeoutMs: 600_000 } }).idleMs, 600_000);
 });

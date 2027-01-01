@@ -416,6 +416,29 @@ test('worker set makes an OpenCode worker, keeps its config file and can change 
   }
 });
 
+test('a worker whose type changes takes the new type\'s idle default, unless it set one', async () => {
+  const box = await sandbox([profile('gemma-v1', 'titan/gemma')]);
+  const file = join(box.root, 'opencode.json');
+  try {
+    await box.cli('init');
+    await box.cli('worker', 'set', '--worker', 'oc', '--type', 'opencode', '--opencode-config', file, '--provider', 'lab', '--model', 'titan/gemma');
+    const oc = await box.cli('config', 'show');
+    assert.equal(oc.data.config.workers.oc.limits.idleMs, 2700000);
+    assert.deepEqual(oc.data.provenance.workers.oc.idleDefault, { type: 'opencode', default: 2700000, effective: 2700000 });
+    await box.cli('worker', 'set', '--worker', 'oc', '--idle-ms', '600000');
+    assert.equal((await box.cli('config', 'show')).data.config.workers.oc.limits.idleMs, 600000);
+    assert.equal((await box.cli('config', 'show')).data.provenance.workers.oc.idleDefault, undefined);
+    await box.cli('worker', 'set', '--worker', 'oc', '--idle-ms', 'default');
+    const toPi = await box.cli('worker', 'set', '--worker', 'oc', '--type', 'pi');
+    assert.equal(toPi.ok, true, JSON.stringify(toPi));
+    const back = await box.cli('config', 'show');
+    assert.equal(back.data.config.workers.oc.limits.idleMs, 900000);
+    assert.deepEqual(back.data.provenance.workers.oc.idleDefault, { type: 'pi', default: 900000, effective: 900000 });
+  } finally {
+    await box.cleanup();
+  }
+});
+
 test('worker set refuses a bad type, a relative config path and a config file on a Pi worker, and writes nothing', async () => {
   const box = await sandbox();
   try {

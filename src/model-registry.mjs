@@ -309,6 +309,8 @@ export function applyProfileLimits(limits, profileLimits, explicitKeys, { worker
   if (explicitKeys.includes('idleMs') && typeof merged.idleMs === 'number' && merged.idleMs > merged.timeoutMs) {
     throw tinyError('PROFILE_LIMIT_CONFLICT', `worker ${worker}: idleMs ${merged.idleMs} must not exceed timeoutMs ${merged.timeoutMs} (profile ${profile})`);
   }
+  // A default idle limit never outlives the timeout a profile sets.
+  if (!explicitKeys.includes('idleMs') && typeof merged.idleMs === 'number' && merged.idleMs > merged.timeoutMs) merged.idleMs = merged.timeoutMs;
   return { limits: merged, provenance };
 }
 

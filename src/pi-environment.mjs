@@ -3,6 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_IDLE_MS, DEFAULT_MAX_TOOL_CALLS, DEFAULT_RUN_MAX_TOOL_CALLS, DEFAULT_RUN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_TOOL_CALLS } from "./config.mjs";
 import { piCompactionSettings, resolveCompactionSettings } from "./compaction-runtime.mjs";
+import { defaultIdleMs } from "./limits.mjs";
 
 /**
  * The worker owns a very small copy of Pi's model configuration.  In
@@ -334,7 +335,7 @@ function validateWorker(worker) {
   const maxCheckRuns = limits.maxCheckRuns === undefined ? 12 : limits.maxCheckRuns;
   if (!Number.isInteger(maxCheckRuns) || maxCheckRuns < 1 || maxCheckRuns > 20) fail("Pi maxCheckRuns must be an integer from 1 to 20");
   // null turns the progress watchdog off (benchmarks only; config never writes it).
-  const idleMs = limits.idleMs === undefined ? DEFAULT_IDLE_MS : limits.idleMs;
+  const idleMs = limits.idleMs === undefined ? defaultIdleMs("pi", timeoutMs) : limits.idleMs;
   if (idleMs !== null && (!Number.isInteger(idleMs) || idleMs <= 0 || idleMs > MAX_TIMEOUT_MS)) fail(`Pi idleMs must be an integer in (0, ${MAX_TIMEOUT_MS}]`);
   return { timeoutMs, maxToolCalls, firstWriteMs, maxCheckRuns, idleMs };
 }

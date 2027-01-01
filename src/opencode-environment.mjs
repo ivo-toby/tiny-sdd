@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
-import { DEFAULT_IDLE_MS, DEFAULT_RUN_MAX_TOOL_CALLS, DEFAULT_RUN_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_TOOL_CALLS } from "./config.mjs";
+import { DEFAULT_RUN_MAX_TOOL_CALLS, DEFAULT_RUN_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_TOOL_CALLS } from "./config.mjs";
+import { defaultIdleMs } from "./limits.mjs";
 import { stripJsonComments } from "./pi-environment.mjs";
 
 /**
@@ -111,7 +112,7 @@ export function validateOpenCodeWorker(worker) {
   const maxCheckRuns = limits.maxCheckRuns === undefined ? 12 : limits.maxCheckRuns;
   if (!Number.isInteger(maxCheckRuns) || maxCheckRuns < 1 || maxCheckRuns > 20) fail("OpenCode maxCheckRuns must be an integer from 1 to 20");
   // null turns the progress watchdog off (benchmarks only; config never writes it).
-  const idleMs = limits.idleMs === undefined ? DEFAULT_IDLE_MS : limits.idleMs;
+  const idleMs = limits.idleMs === undefined ? defaultIdleMs("opencode", timeoutMs) : limits.idleMs;
   if (idleMs !== null && (!Number.isInteger(idleMs) || idleMs <= 0 || idleMs > MAX_TIMEOUT_MS)) fail(`OpenCode idleMs must be an integer in (0, ${MAX_TIMEOUT_MS}]`);
   return { timeoutMs, maxToolCalls, firstWriteMs, maxCheckRuns, idleMs };
 }

@@ -23,11 +23,26 @@ test('a real run defaults to an hour, 400 tool calls and a 15-minute idle stop',
 });
 
 test('an old config with explicit limits stays valid and keeps its values', () => {
-  assert.deepEqual(workerLimits({ timeoutMs: 600_000, maxToolCalls: 100 }), { timeoutMs: 600_000, maxToolCalls: 100, maxCheckRuns: 12, idleMs: 900_000 });
+  assert.deepEqual(workerLimits({ timeoutMs: 600_000, maxToolCalls: 100 }), { timeoutMs: 600_000, maxToolCalls: 100, maxCheckRuns: 12, idleMs: 600_000 });
 });
 
-test('an explicit short timeout keeps the default idle limit valid', () => {
-  assert.equal(workerLimits({ timeoutMs: 60_000 }).idleMs, 900_000);
+test('an explicit short timeout caps the default idle limit at that timeout', () => {
+  assert.equal(workerLimits({ timeoutMs: 60_000 }).idleMs, 60_000);
+});
+
+test('the default idle limit depends on the worker type: 15 minutes for Pi, 45 for OpenCode, never above the timeout', () => {
+  const opencode = (raw) => validateConfigDocument({ schemaVersion: 1, workers: { oc: { type: 'opencode', provider: 'p', model: 'm', opencodeConfig: '/abs/opencode.json', ...(raw === undefined ? {} : { limits: raw }) } } }).workers.oc.limits;
+  assert.equal(workerLimits(undefined).idleMs, 900_000);
+  assert.equal(opencode(undefined).idleMs, 2_700_000);
+  assert.equal(opencode({ timeoutMs: 1_800_000 }).idleMs, 1_800_000);
+  assert.equal(opencode({ idleMs: 600_000 }).idleMs, 600_000);
+  assert.equal(workerLimits({ timeoutMs: 1_200_000 }).idleMs, 900_000);
+});
+
+test('a profile timeout that is shorter than the default idle limit caps that default too', () => {
+  const limits = { timeoutMs: 3_600_000, maxToolCalls: 400, maxCheckRuns: 12, idleMs: 2_700_000 };
+  const applied = applyProfileLimits(limits, { timeoutMs: 600_000 }, [], { worker: 'w', profile: 'p', measured: false });
+  assert.equal(applied.limits.idleMs, 600_000);
 });
 
 test('an explicit idle limit may not exceed an explicit timeout, and both are capped at four hours', () => {

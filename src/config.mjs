@@ -17,6 +17,7 @@ import { WORKER_TYPES } from './runners/types.mjs';
 import { REGISTRY_PROFILE_KEYS, applyProfileLimits, benchmarkLimitsView, findProfileById, isMeasuredProfile, isProfileId, validateRegistryFields } from './model-registry.mjs';
 import {
   DEFAULT_IDLE_MS,
+  DEFAULT_OPENCODE_IDLE_MS,
   DEFAULT_MAX_CHECK_RUNS,
   DEFAULT_MAX_TOOL_CALLS,
   DEFAULT_RUN_MAX_TOOL_CALLS,
@@ -24,9 +25,10 @@ import {
   DEFAULT_TIMEOUT_MS,
   MAX_TIMEOUT_MS,
   MAX_TOOL_CALLS,
+  defaultIdleMs,
 } from './limits.mjs';
 
-export { DEFAULT_IDLE_MS, DEFAULT_MAX_TOOL_CALLS, DEFAULT_RUN_MAX_TOOL_CALLS, DEFAULT_RUN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_TOOL_CALLS };
+export { DEFAULT_IDLE_MS, DEFAULT_OPENCODE_IDLE_MS, DEFAULT_MAX_TOOL_CALLS, DEFAULT_RUN_MAX_TOOL_CALLS, DEFAULT_RUN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_TOOL_CALLS };
 
 export const CONFIG_SCHEMA_VERSION = 1;
 
@@ -87,13 +89,14 @@ function validateStringArray(value, label, suffix = undefined) {
   });
 }
 
-function validateLimits(value, label) {
-  if (value === undefined) return { timeoutMs: DEFAULT_RUN_TIMEOUT_MS, maxToolCalls: DEFAULT_RUN_MAX_TOOL_CALLS, maxCheckRuns: DEFAULT_MAX_CHECK_RUNS, idleMs: DEFAULT_IDLE_MS };
+// The idle default depends on the worker type and never exceeds the run's timeoutMs.
+function validateLimits(value, label, type = 'pi') {
+  if (value === undefined) return { timeoutMs: DEFAULT_RUN_TIMEOUT_MS, maxToolCalls: DEFAULT_RUN_MAX_TOOL_CALLS, maxCheckRuns: DEFAULT_MAX_CHECK_RUNS, idleMs: defaultIdleMs(type, DEFAULT_RUN_TIMEOUT_MS) };
   assertPlainObject(value, 'CONFIG_INVALID', label);
   assertExactKeys(value, LIMIT_KEYS, 'CONFIG_INVALID', label);
   const timeoutMs = value.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
   const maxToolCalls = value.maxToolCalls ?? DEFAULT_RUN_MAX_TOOL_CALLS;
-  const idleMs = value.idleMs ?? DEFAULT_IDLE_MS;
+  const idleMs = value.idleMs ?? defaultIdleMs(type, timeoutMs);
   if (value.timeoutMs === null || value.maxToolCalls === null || value.idleMs === null) {
     throw tinyError('CONFIG_INVALID', `${label} values may not be null`);
   }
@@ -159,7 +162,7 @@ function validateWorker(raw, name, label = `workers.${name}`) {
     type: raw.type,
     provider: assertString(raw.provider, `${label}.provider`),
     model: assertString(raw.model, `${label}.model`),
-    limits: validateLimits(raw.limits, `${label}.limits`),
+    limits: validateLimits(raw.limits, `${label}.limits`, raw.type),
   };
   // The OpenCode runner reads its provider from this explicitly named file; no other host config is read.
   if (raw.type === 'opencode') {
@@ -529,6 +532,8 @@ export async function resolveConfig(projectRoot, options = {}) {
     workers: Object.fromEntries(Object.keys(effectiveWorkers).map((name) => [name, {
       source: workerSources[name] ?? 'config.local.json',
       limitSources: limitSources(effectiveWorkers[name], explicitLimits[name] ?? []),
+      // Names the idle limit's default for this worker type, when the default is what applies.
+      ...(limitSources(effectiveWorkers[name], explicitLimits[name] ?? []).idleMs === 'default' ? { idleDefault: { type: effectiveWorkers[name].type, default: defaultIdleMs(effectiveWorkers[name].type), effective: effectiveWorkers[name].limits.idleMs } } : {}),
       ...(effectiveWorkers[name].profileSource ? {
         profile: { ...effectiveWorkers[name].profileSource, selectedBy: name === selectedWorkerName && options.profile !== undefined ? 'argument' : 'config' },
       } : {}),
