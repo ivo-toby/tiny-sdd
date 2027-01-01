@@ -1131,6 +1131,25 @@ describe("Pi worker capture and scope", () => {
     }
   });
 
+  test("marks expected paths that do not exist yet as new files to create, not search for", async () => {
+    const project = await makeProject();
+    try {
+      const result = await runWorker({
+        projectRoot: project,
+        packet: packet(["src/allowed.txt", "tests/configuration/sources.test.ts"]),
+        worker: worker(),
+        runtime: runtime(undefined, "complete"),
+      });
+      assert.equal(result.outcome, "completed");
+      const prompt = await readFile(result.artifactPaths.prompt, "utf8");
+      assert.match(prompt, /- src\/allowed\.txt\n/u);
+      assert.match(prompt, /- tests\/configuration\/sources\.test\.ts \(new file, does not exist yet; create it if the task requires it, do not search for it first\)/u);
+      assert.match(prompt, /Expected paths marked "new file" do not exist yet/u);
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
   test("retains brief path identity and loads its directory AGENTS guidance", async () => {
     const project = await makeProject();
     try {
