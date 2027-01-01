@@ -125,8 +125,8 @@ ID` show the next one.
    `finished`. Read the result under `data.result`. Read the run's events with
    `tinysdd --json worker events --run RUN_ID`. The run id is
    `data.result.data.runId`.
-4. If the outcome is not `completed`, find the cause before you start again.
-   Do not start the same slice with the same worker and limits unchanged.
+4. If the outcome is not `completed`, go to [Adapting to the
+   worker](#adapting-to-the-worker) before you start again.
 5. If the outcome is `completed`, run review rounds on the unapplied candidate.
    The candidate is `.tinysdd/runs/RUN_ID/workspace-after/`.
 6. When the review is clean, agent: `tinysdd task verify --id SLICE --run RUN_ID`.
@@ -214,3 +214,57 @@ operator's name. Use a `--by` label of the form `AGENT, delegated by OPERATOR`.
 
 The delegation covers steps 3 and 4 only. Never record `accepted`, `task apply`
 or an approval under it. Those stay the operator's decisions.
+
+## Adapting to the worker
+
+There is no fixed size limit for a slice. What is too large depends on the
+worker. Compare a slice with earlier runs of the same worker in this project,
+not with a number.
+
+**Before a start.** Look at the earlier runs of the chosen worker. Each run is a
+folder `.tinysdd/runs/worker-*/`. Its `result.json` gives:
+
+- `outcome`: the result. See the table below.
+- `model.provider` and `model.id`: the model that ran.
+- `workerSelection.workerName`: the worker name, when present.
+- `taskShape.allowedFiles` and `taskShape.compiledContextBytes`: the size of
+  the slice.
+- `limitDetails`: the limit that was hit, with its value.
+
+Note the runs of the same worker with the same slice size. Note how they ended.
+
+**After a run that did not complete.** Find the cause before you start again:
+
+1. `tinysdd worker status --id LAUNCH_ID` for the result.
+2. `tinysdd --json worker events --run RUN_ID` for what the worker did.
+3. The run folder: `result.json`, `stderr.txt`, and `candidateState` (which
+   allowed paths changed and which did not).
+
+**Never repeat the same start unchanged.** A start with the same worker, the same
+limits and the same slice, after a failure, is not a next step.
+
+| Outcome | Cause in the evidence | Next step to propose |
+| --- | --- | --- |
+| `timeout` | The run used its time limit (`limitDetails.timeoutMs`). | Split the slice. Or continue from a clean candidate with `--base-run`. Or the operator raises the time limit with `worker set --timeout-ms`. |
+| `tool_limit` | The run used its tool calls (`limitDetails.maxToolCalls`). | Split the slice. Or narrow the context. Or the operator raises the limit with `worker set --max-tool-calls`. |
+| `response_token_limit` | One model response hit its output cap (`limitDetails`). | Split the slice, so each response is shorter. Or the operator picks a profile with a larger output cap (`profiles new --max-tokens`, then `worker set --profile`). |
+| `raw_output_limit` | The captured output reached TinySDD's cap. | Split the slice or narrow the context. No setting raises this cap. |
+| `no_progress` | No write call came before the first-write limit. | Make the brief say exactly what to edit first. Or narrow the context. |
+| `failed` | The model run or its process failed. | Read `stderr.txt` and the events first. If the worker is the cause, propose a stronger worker. If the environment is the cause, fix it, then start again. |
+| `stopped` | The operator stopped the run. | Ask the operator whether to start again. |
+
+Also check `scopeViolations` and `candidateState`. A change outside the allowed
+files is a reason to make the brief name the files, or to split the slice.
+
+A failed run can show a suggested worker in its message. That is a suggestion
+only. Use it with `worker start --escalated-from RUN_ID` after the operator picks
+the worker.
+
+**What you say to the operator.** Give the evidence in two or three lines: the
+worker, the slice size, the outcome, and what the evidence shows. Then give one
+recommended step from the table. Say why it fits the cause.
+
+**What stays the operator's.** Choosing the worker, the limits, the profile and
+the slice shape. Changing one of them is the operator's decision. Do not change
+the worker or a limit on your own, and do not fall back to another model without
+a decision from the operator. Report every change you make.
