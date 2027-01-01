@@ -779,6 +779,19 @@ test('a cited file that cannot be read is a plan problem: status still succeeds,
   }
 });
 
+test('a feature without a change folder, such as an archived change, has no plan problem', async () => {
+  const root = await registeredScenario();
+  try {
+    await rm(join(root, 'changes', ID), { recursive: true, force: true });
+    const status = await ok(root, 'status');
+    assert.ok(status.tasks.some((task) => task.feature === ID));
+    assert.equal(Object.hasOwn(status, 'planProblems'), false);
+    assert.equal(Object.hasOwn(status, 'planChanges'), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('worker start warns about a ready task that differs from the approved plan, after task approve, and starts its launch', async () => {
   const root = await registeredScenario();
   const agentDir = await mkdtemp(join(CANONICAL_TMP, 'tinysdd-recut-agent-'));

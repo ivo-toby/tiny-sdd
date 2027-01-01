@@ -647,6 +647,8 @@ export async function planDifferences(projectRoot, id, options = {}) {
     const validated = await validateDocument(root, id, 'slices');
     return await planRegistrationDiff(root, state, { feature: id, plan: validated.registrationPlan, sources: plannedSources(validated) });
   } catch (error) {
+    // A feature without a change folder (tasks added one by one, or an archived change) has no plan to compare.
+    if (error?.code === 'CHANGE_NOT_FOUND') return null;
     // The plan cannot be checked: its code, message and slice are shown, and nothing else changes.
     return { problem: await planProblem(root, id, error) };
   }
