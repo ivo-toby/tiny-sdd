@@ -412,7 +412,7 @@ const COMMANDS = [
       { flag: '--type pi|opencode', description: 'worker type; a new worker is pi unless told otherwise, and an existing worker keeps its type' },
       { flag: '--opencode-config PATH', description: 'absolute path to the OpenCode config file that defines the provider; required for an opencode worker, refused for pi' },
       { flag: '--timeout-ms N|default', description: 'time one run may take before it is stopped, 1 to 14400000 (default 3600000); "default" removes the setting' },
-      { flag: '--idle-ms N|default', description: 'silence one run may have before it is stopped: no new model or check output for this long, 1 to 14400000 (default 900000, at most timeoutMs); "default" removes the setting' },
+      { flag: '--idle-ms N|default', description: 'silence one run may have before it is stopped: no new model or check output for this long, 1 to 14400000 (default 900000 for Pi, 2700000 for OpenCode; at most timeoutMs); "default" removes the setting' },
       { flag: '--max-tool-calls N|default', description: 'tool calls one run may make, 1 to 10000 (default 400); "default" removes the setting' },
     ],
     example: 'tinysdd worker set --worker coder --provider pi --model qwen3-30b',
