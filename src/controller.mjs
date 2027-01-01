@@ -2960,8 +2960,13 @@ export function suggestEscalation(workerTiers, workerName, taskId, runId) {
 
 // The continue command for a finished run, as the CLI and the launcher print it (#299).
 export async function finishedRunContinuation(projectRoot, { outcome, failureCause, runId, taskId, worker, profile, project, scopeViolations, changedPaths, baseRun }) {
-  const testReviewBlocked = await testReviewBlocksWorker(projectRoot, taskId);
-  return continuationFor({ outcome, failureCause, runId, taskId, worker, profile, project, scopeViolations: scopeViolations ?? [], changedPaths: changedPaths ?? [], baseRun, testReviewBlocked });
+  try {
+    const testReviewBlocked = await testReviewBlocksWorker(projectRoot, taskId);
+    return continuationFor({ outcome, failureCause, runId, taskId, worker, profile, project, scopeViolations: scopeViolations ?? [], changedPaths: changedPaths ?? [], baseRun, testReviewBlocked });
+  } catch (error) {
+    // A config or policy problem must not hide a finished run: the result stays, and only the command is unknown (#299).
+    return { continueWith: null, continueError: { code: error?.code ?? 'INTERNAL_ERROR', message: error?.message ?? String(error) } };
+  }
 }
 
 export async function dispatchWorker(projectRoot, options = {}) {

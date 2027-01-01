@@ -504,6 +504,32 @@ test('worker status and worker stop name the profile and project a finished laun
   }
 });
 
+test('a config problem after a run finished does not hide the run: status and stop keep its result and say the command is unknown (#299)', async () => {
+  const root = await project();
+  const id = 'launch-55555555-6666-7777-8888-999999999999';
+  try {
+    const directory = join(root, '.tinysdd', 'launches', id);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'request.json'), JSON.stringify({ schemaVersion: 1, id, taskId: 'one', worker: 'qwen', status: 'running', pid: 0 }));
+    const data = { outcome: 'timeout', runId: 'worker-2026-01-01T00-00-00-000Z-cfg', changedPaths: [{ path: 'src/a.txt', change: 'modified' }], scopeViolations: [] };
+    await writeFile(join(directory, 'result.json'), JSON.stringify({ ok: false, error: { code: 'WORKER_FAILED', message: 'x' }, data }));
+    await writeFile(join(root, '.tinysdd', 'config.json'), JSON.stringify({ schemaVersion: 1, defaultWorker: 'qwen', workers: { qwen: { type: 'pi', provider: 'titan', model: 'm', limits: { timeoutMs: 0 } } } }));
+    const status = JSON.parse((await exec(process.execPath, [cli.pathname, '--json', '--project', root, 'worker', 'status', '--id', id])).stdout);
+    assert.equal(status.ok, true, JSON.stringify(status));
+    assert.equal(status.data.status, 'finished');
+    assert.equal(status.data.result.data.runId, 'worker-2026-01-01T00-00-00-000Z-cfg');
+    assert.equal(status.data.continueWith, null);
+    assert.equal(status.data.continueError.code, 'CONFIG_INVALID');
+    const stopped = JSON.parse((await exec(process.execPath, [cli.pathname, '--json', '--project', root, 'worker', 'stop', '--id', id])).stdout);
+    assert.equal(stopped.ok, true, JSON.stringify(stopped));
+    assert.equal(stopped.data.result.data.runId, 'worker-2026-01-01T00-00-00-000Z-cfg');
+    const human = (await exec(process.execPath, [cli.pathname, '--project', root, 'worker', 'status', '--id', id])).stdout;
+    assert.match(human, /^The continue command could not be decided: CONFIG_INVALID:/mu);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('worker status of a limit-stopped run with no changes says a fresh start is needed, and gives no command', async () => {
   const root = await project();
   const id = 'launch-33333333-4444-5555-6666-777777777777';

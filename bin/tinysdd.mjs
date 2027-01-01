@@ -1353,6 +1353,7 @@ function writeRunCheckWarnings(result) {
 
 // The command that continues a run from its candidate, or why a fresh start is needed (#299).
 function writeContinuation(data) {
+  if (data.continueError) process.stdout.write(`The continue command could not be decided: ${data.continueError.code}: ${data.continueError.message}. The run's result is unchanged.\n`);
   if (data.continueWith) process.stdout.write(`Continue from the candidate: ${data.continueWith}\n`);
   if (data.continueNote && data.continueWith) process.stdout.write(`Note: ${data.continueNote}.\n`);
   else if (data.continueNote) process.stdout.write(`A fresh start is needed: ${data.continueNote}.\n`);
