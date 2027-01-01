@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -48,11 +48,15 @@ async function sandbox(bundled = []) {
     return { ...JSON.parse(result.stdout), code: result.code, stderr: result.stderr };
   }
   const configPath = join(project, '.tinysdd', 'config.json');
+  const launchers = [];
   return {
-    root, project, cli, run, configPath,
+    root, project, cli, run, configPath, launchers,
     config: async () => JSON.parse(await readFile(configPath, 'utf8')),
     rawConfig: () => readFile(configPath, 'utf8'),
-    cleanup: () => rm(root, { recursive: true, force: true }),
+    cleanup: async () => {
+      for (const child of launchers) child.kill();
+      await rm(root, { recursive: true, force: true });
+    },
   };
 }
 
@@ -68,10 +72,16 @@ async function addApprovedTask(box, id, worker) {
   assert.equal(approved.ok, true, JSON.stringify(approved));
 }
 
+// A launch whose request names a live launcher: a stand-in process whose argv
+// is worker-launcher.mjs <launch directory>, as the real launcher's is.
 async function fakeLaunch(box, worker, extra = {}) {
   const dir = join(box.project, '.tinysdd', 'launches', LAUNCH_ID);
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, 'request.json'), JSON.stringify({ schemaVersion: 1, id: LAUNCH_ID, taskId: 't1', worker, requestedAt: new Date().toISOString(), status: 'running', pid: process.pid, ...extra }));
+  const script = join(box.root, 'worker-launcher.mjs');
+  await writeFile(script, 'setInterval(() => {}, 1000);\n');
+  const child = spawn(process.execPath, [script, dir], { stdio: 'ignore' });
+  box.launchers.push(child);
+  await writeFile(join(dir, 'request.json'), JSON.stringify({ schemaVersion: 1, id: LAUNCH_ID, taskId: 't1', worker, requestedAt: new Date().toISOString(), status: 'running', pid: child.pid, ...extra }));
   return dir;
 }
 
@@ -214,6 +224,17 @@ test('worker set is refused while a launch of that worker runs, not for another 
     assert.equal((await box.cli('worker', 'remove', '--worker', 'coder')).error.code, 'WORKER_LAUNCH_RUNNING');
     assert.equal((await box.cli('worker', 'set', '--worker', 'second', '--model', 'titan/other')).ok, true);
     await writeFile(join(dir, 'result.json'), JSON.stringify({ outcome: 'completed' }));
+    assert.equal((await box.cli('worker', 'set', '--worker', 'coder', '--model', 'titan/other')).ok, true);
+  } finally {
+    await box.cleanup();
+  }
+});
+
+test('a launch whose pid is now an unrelated live process does not block a change', async () => {
+  const box = await sandbox();
+  try {
+    await twoWorkers(box);
+    await fakeLaunch(box, 'coder', { pid: process.pid });
     assert.equal((await box.cli('worker', 'set', '--worker', 'coder', '--model', 'titan/other')).ok, true);
   } finally {
     await box.cleanup();

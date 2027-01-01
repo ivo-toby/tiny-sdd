@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { lstat, readFile, unlink } from 'node:fs/promises';
 
 import {
@@ -42,6 +42,7 @@ import { buildRegistrationPlan } from '../src/change-format.mjs';
 import { exportSliceBundle } from '../src/slice-bundle.mjs';
 import { approveChangeDocument, changeStatus, createChange, listChanges, registerChange, skipChangeDocument } from '../src/change-stages.mjs';
 import { inspectEffectiveModelSettings } from '../src/effective-model-settings.mjs';
+import { isLaunchLauncher } from '../src/launcher-process.mjs';
 import { workerRunner } from '../src/runners/index.mjs';
 import { EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT, readWorkerEvents } from '../src/worker-events.mjs';
 import { inspectBenchmarkIdentity, runBenchmark } from '../src/benchmark-runner.mjs';
@@ -692,19 +693,6 @@ async function workerStatus(project, options) {
   if (result) return { id, status: 'finished', ...stopFields, request, result: result.value };
   if (!pidAlive(pid)) return { id, status: 'interrupted', ...stopFields, request };
   return { id, status: stop ? 'stopping' : 'running', ...stopFields, request };
-}
-
-// request.json's pid can outlive its launcher and be reused, so only signal a
-// process whose argv is this launch's own worker-launcher.mjs invocation.
-async function isLaunchLauncher(pid, directory) {
-  let cmdline;
-  try {
-    cmdline = await readFile(`/proc/${pid}/cmdline`, 'utf8');
-  } catch {
-    return false;
-  }
-  const argv = cmdline.split('\0');
-  return argv.some((arg) => basename(arg) === 'worker-launcher.mjs') && argv.includes(directory);
 }
 
 async function workerStop(project, options) {

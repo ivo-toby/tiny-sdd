@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { dirname, isAbsolute, join } from 'node:path';
-import { constants as fsConstants } from 'node:fs';
+import { constants as fsConstants, existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import {
   assertExactKeys,
@@ -33,6 +33,7 @@ import {
   validateConfigDocument,
   validateProfileReference,
 } from './config.mjs';
+import { isLaunchLauncher } from './launcher-process.mjs';
 import { profilesForRoute } from './profile-catalog.mjs';
 import { WORKER_TYPES } from './runners/types.mjs';
 import { compileContext, contextSizeMetrics, parseContextManifest } from './context-compiler.mjs';
@@ -1064,6 +1065,14 @@ function launchPidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error?.code === 'EPERM'; }
 }
 
+// A pid alone does not prove the launcher lives: the pid may have been reused.
+// Where /proc is missing (macOS), the pid check is all there is.
+async function launchRunning(pid, directory) {
+  if (!launchPidAlive(pid)) return false;
+  if (!existsSync('/proc/self/cmdline')) return true;
+  return isLaunchLauncher(pid, directory);
+}
+
 // Launches of this worker that have no result and whose launcher is still alive.
 async function runningLaunches(root, workerName) {
   const directory = await assertInternalPath(root, ['.tinysdd', 'launches'], { allowMissing: true });
@@ -1081,7 +1090,7 @@ async function runningLaunches(root, workerName) {
     if (await readJsonFile(join(directory, name, 'result.json'), { code: 'LAUNCH_MALFORMED' }).catch(() => null)) continue;
     const { pid, status, requestedAt } = request.value;
     const starting = status === 'starting' && Date.now() - Date.parse(requestedAt) < LAUNCH_STARTING_GRACE_MS;
-    if (launchPidAlive(pid) || starting) running.push({ id: name, taskId: request.value.taskId ?? null });
+    if (starting || await launchRunning(pid, join(directory, name))) running.push({ id: name, taskId: request.value.taskId ?? null });
   }
   return running;
 }
