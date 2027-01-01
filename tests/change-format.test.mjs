@@ -123,6 +123,23 @@ test('known credential paths and UTF-8 BOMs are refused before ordinary reads', 
   }
 });
 
+test('a slice may not allow review evidence or controller state, since task apply would refuse the plan (#301)', async () => {
+  const root = await fixtureProject();
+  try {
+    const slicePath = join(root, 'examples/artifact-format/changes/broker-recut/slices/s1/slice.json');
+    const original = JSON.parse(await readFile(slicePath, 'utf8'));
+    const changePath = 'examples/artifact-format/changes/broker-recut/change.json';
+    for (const path of ['docs/reviews/s1.md', 'Docs/Reviews/s1.md', '.tinysdd/tasks/s1.md']) {
+      await writeFile(slicePath, JSON.stringify({ ...original, implementationFiles: [...original.implementationFiles, path] }));
+      await assert.rejects(validateChange(root, changePath), { code: 'ARTIFACT_FORMAT_INVALID', message: /review evidence|may not enter/u }, path);
+    }
+    await writeFile(slicePath, JSON.stringify(original));
+    await validateChange(root, changePath);
+  } finally {
+    await cleanup(root);
+  }
+});
+
 test('fixture validates with a topological plan and ordinary create-modify runtime scope', async () => {
   const root = await fixtureProject();
   try {

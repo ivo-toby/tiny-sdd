@@ -1751,6 +1751,7 @@ export async function addTask(projectRoot, options = {}) {
   const id = validateTaskId(options.id);
   const feature = options.feature === undefined ? undefined : validateFeature(options.feature);
   const { brief, context, checks, dependsOn, allow, protect, preparation: requestedPreparation, worker, workerReason } = normalizeTaskShape(options);
+  assertNoNewReviewAllow(allow);
   const root = await canonicalProjectRoot(projectRoot);
   const validated = await validateTaskInputs(root, { brief, context, checks, allow, protect, preparation: requestedPreparation });
   const { compiled, preparation, checks: parsedChecks } = validated;
@@ -1799,6 +1800,7 @@ export async function updateTask(projectRoot, options = {}) {
     }
     if (updated.worker === undefined) delete updated.workerReason;
     const shape = normalizeTaskShape(updated);
+    assertNoNewReviewAllow(shape.allow, previous.allow);
     assertDependenciesExist(state, id, shape.dependsOn);
     const validated = await validateTaskInputs(root, shape, { refreshPreparation: true });
     const compiled = validated.compiled;
@@ -2254,6 +2256,15 @@ async function missingDirectories(root, absolute) {
 
 function shellWord(value) {
   return /^[\w./@:-]+$/u.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+// A new allow entry may not name review evidence, because task apply would
+// refuse the plan (#301). An entry the task already holds stays valid.
+function assertNoNewReviewAllow(allow, previous = []) {
+  const refused = allow.filter((path) => isReviewEvidencePath(path) && !previous.includes(path));
+  if (refused.length > 0) {
+    throw tinyError('REVIEW_PATH_NOT_ALLOWED', `allowed paths may not name review evidence under docs/reviews/, which task apply never writes: ${refused.join(', ')}`, { paths: refused });
+  }
 }
 
 async function applyTaskWithinState(root, state, task, { id, by, runId, exclude = [], onAbort = () => {} }) {

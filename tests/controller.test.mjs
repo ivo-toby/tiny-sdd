@@ -2676,6 +2676,25 @@ test('an old state file whose task allows review evidence still reads and stays 
   }
 });
 
+test('task add and task update refuse a new allow entry under docs/reviews and keep one the task already holds (#301)', async () => {
+  const root = await project();
+  try {
+    await assert.rejects(addTask(root, { id: 'one', brief: 'docs/brief.md', allow: [REVIEW] }), { code: 'REVIEW_PATH_NOT_ALLOWED', message: /docs\/reviews\/review\.md/u });
+    await assert.rejects(addTask(root, { id: 'one', brief: 'docs/brief.md', allow: ['.tinysdd/tasks/x.md'] }), { code: 'INVALID_PATH' });
+    await addOpenTask(root, 'one', { allow: ['src/a.ts'] });
+    await assert.rejects(updateTask(root, { id: 'one', allow: ['src/a.ts', 'docs/reviews/other.md'], by: 'operator', reason: 'scope' }), { code: 'REVIEW_PATH_NOT_ALLOWED' });
+    assert.deepEqual((await rawState(root)).tasks.one.allow, ['src/a.ts']);
+    const statePath = join(root, '.tinysdd', 'runs', 'controller.json');
+    const state = await rawState(root);
+    state.tasks.one.allow = [REVIEW, 'src/a.ts'];
+    await writeFile(statePath, JSON.stringify(state));
+    const updated = await updateTask(root, { id: 'one', allow: [REVIEW, 'src/b.ts'], by: 'operator', reason: 'scope' });
+    assert.deepEqual(updated.task.allow, [REVIEW, 'src/b.ts']);
+  } finally {
+    await cleanup(root);
+  }
+});
+
 test('CLI task apply refusal for review evidence has the --json error shape (#301)', async () => {
   const root = await applyProject({ 'src/a.ts': 'v0\n' }, ['src/a.ts']);
   try {

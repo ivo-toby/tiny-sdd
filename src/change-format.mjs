@@ -13,7 +13,7 @@ import {
   stableStringify,
   tinyError,
 } from './fs-utils.mjs';
-import { DEFAULT_RUNTIME_SCOPE } from './file-scope.mjs';
+import { DEFAULT_RUNTIME_SCOPE, isReviewEvidencePath } from './file-scope.mjs';
 import { constitutionContextCoverage, parseConstitutionReference, validateConstitution } from './constitution.mjs';
 
 export const ARTIFACT_SCHEMA_VERSION = 1;
@@ -245,6 +245,10 @@ export function parseSliceDocument(text) {
   const sliceTests = uniquePaths(value.sliceTests, 'slice.sliceTests', { nonempty: true });
   if (implementationFiles.some((item) => sliceTests.includes(item))) {
     invalid('slice.implementationFiles and slice.sliceTests must be disjoint');
+  }
+  // A worker may not own review evidence; task apply would refuse the plan (#301).
+  for (const item of [...implementationFiles, ...sliceTests]) {
+    if (isReviewEvidencePath(item)) invalid(`slice allowed path may not name review evidence under docs/reviews/: ${item}`);
   }
   if (value.workerReason !== undefined && value.worker === undefined) invalid('slice.workerReason needs slice.worker');
   return {
