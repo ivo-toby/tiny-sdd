@@ -1,0 +1,326 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+
+import { addTask, approveTask, initProject, mutateControllerState } from '../src/controller.mjs';
+import { sha256 } from '../src/fs-utils.mjs';
+import { EVIDENCE, accept, rawState, statusOf, taskOf, writeFiles } from './helpers/acceptance-run.mjs';
+
+const exec = promisify(execFile);
+const cli = fileURLToPath(new URL('../bin/tinysdd.mjs', import.meta.url));
+const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
+const FIXTURE = join(REPO, 'examples', 'artifact-format');
+const CANONICAL_TMP = await realpath(tmpdir());
+const FEATURE = 'feat';
+const CHANGE = `changes/${FEATURE}`;
+const BASE_PREPARATION = [`${CHANGE}/change.json`, `${CHANGE}/proposal.md`, `${CHANGE}/design.md`, `${CHANGE}/feature-checks.json`, `${CHANGE}/deltas/d.json`];
+const FEATURE_TEST = 'tests/feature.test.ts';
+const CONTRACT = 'src/contract.ts';
+const CONSTITUTION = 'docs/constitution.md';
+
+// A feature with one folder per slice id. `folders` maps each id to its folder name.
+async function featureProject(folders = { a: 'a', b: 'b', c: 'c' }) {
+  const root = await mkdtemp(join(CANONICAL_TMP, 'tinysdd-binding-'));
+  await initProject(root);
+  const files = {
+    [`${CHANGE}/change.json`]: `${JSON.stringify({ id: FEATURE })}\n`,
+    [`${CHANGE}/proposal.md`]: '# Proposal\n',
+    [`${CHANGE}/design.md`]: '# Design\n',
+    [`${CHANGE}/feature-checks.json`]: '{"schemaVersion":1,"checks":[]}\n',
+    [`${CHANGE}/deltas/d.json`]: '{}\n',
+    [FEATURE_TEST]: 'feature test\n',
+    [CONTRACT]: 'contract\n',
+    [CONSTITUTION]: 'constitution\n',
+    [EVIDENCE]: 'observed evidence\n',
+  };
+  for (const [id, folder] of Object.entries(folders)) files[`${CHANGE}/slices/${folder}/brief.md`] = `# Slice ${id}\n`;
+  await writeFiles(root, files);
+  return root;
+}
+
+// The preparation a registered slice binds: the change documents, every slice
+// brief, the feature test, a protected contract and the constitution.
+function preparationFor(folders, extra = []) {
+  return [...BASE_PREPARATION, ...Object.values(folders).map((folder) => `${CHANGE}/slices/${folder}/brief.md`), FEATURE_TEST, CONTRACT, CONSTITUTION, ...extra];
+}
+
+async function register(root, folders, id, { dependsOn = [], extra = [] } = {}) {
+  const preparation = preparationFor(folders, extra);
+  await addTask(root, {
+    id,
+    feature: FEATURE,
+    brief: `${CHANGE}/slices/${folders[id]}/brief.md`,
+    allow: [`src/${id}.ts`],
+    dependsOn,
+    protect: [FEATURE_TEST, CONTRACT, ...preparation],
+    preparation: preparation.map((path) => ({ path })),
+  });
+}
+
+async function cleanup(root) {
+  await rm(root, { recursive: true, force: true });
+}
+
+test('an edit to a sibling slice folder keeps an accepted slice accepted, and a dependent keeps its dependency binding', async () => {
+  const folders = { a: 'a', b: 'b', c: 'c', d: 'd' };
+  const root = await featureProject(folders);
+  try {
+    for (const id of ['a', 'b', 'c']) await register(root, folders, id);
+    await accept(root, 'a');
+    const acceptance = (await rawState(root)).tasks.a.review.acceptanceDigest;
+    await register(root, folders, 'd', { dependsOn: ['a'] });
+    await approveTask(root, { id: 'd', by: 'operator', reason: 'scope' });
+    assert.equal(await statusOf(root, 'd'), 'ready');
+
+    const sibling = `${CHANGE}/slices/b/brief.md`;
+    const original = await readFile(join(root, sibling), 'utf8');
+    await writeFile(join(root, sibling), '# Slice b, re-cut\n');
+    assert.equal(await statusOf(root, 'a'), 'accepted');
+    assert.equal((await rawState(root)).tasks.a.review.acceptanceDigest, acceptance);
+    // The dependent is open and its approval binds b's brief, so it is stale; its dependency binding holds.
+    const dependent = await taskOf(root, 'd');
+    assert.equal(dependent.status, 'stale_approval');
+    assert.deepEqual(dependent.blockedBy, []);
+    assert.equal((await rawState(root)).tasks.d.approval.dependencyAcceptances.a, acceptance);
+
+    // Deleting a sibling's bound file is a sibling change too.
+    await rm(join(root, sibling));
+    assert.equal(await statusOf(root, 'a'), 'accepted');
+    await writeFile(join(root, sibling), original);
+    assert.equal(await statusOf(root, 'a'), 'accepted');
+    assert.equal((await taskOf(root, 'a')).staleAcceptance, undefined);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('an open approved task still gets stale_approval for the same sibling edit', async () => {
+  const folders = { a: 'a', b: 'b', c: 'c' };
+  const root = await featureProject(folders);
+  try {
+    for (const id of ['a', 'b', 'c']) await register(root, folders, id);
+    await accept(root, 'a');
+    await approveTask(root, { id: 'b', by: 'operator', reason: 'scope' });
+    assert.equal(await statusOf(root, 'b'), 'ready');
+    // c is a sibling of both a and b: a's acceptance holds, b's approval does not.
+    await writeFile(join(root, `${CHANGE}/slices/c/brief.md`), '# Slice c, re-cut\n');
+    assert.equal(await statusOf(root, 'a'), 'accepted');
+    assert.equal(await statusOf(root, 'b'), 'stale_approval');
+    assert.equal(await statusOf(root, 'c'), 'pending_approval');
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('every shared document makes an accepted slice stale and confirmable, and a further edit makes it stale again', async () => {
+  const folders = { a: 'a', b: 'b' };
+  const root = await featureProject(folders);
+  try {
+    for (const id of ['a', 'b']) await register(root, folders, id);
+    await accept(root, 'a');
+    await approveTask(root, { id: 'b', by: 'operator', reason: 'scope' });
+    await writeFile(join(root, `${CHANGE}/design.md`), '# Design, revised\n');
+    let task = await taskOf(root, 'a');
+    assert.equal(task.status, 'stale');
+    assert.deepEqual(task.staleAcceptance, { confirmable: true, files: [{ path: `${CHANGE}/design.md`, kind: 'shared', confirmed: false }] });
+    // The open approval of b binds the design too, so it is stale as well.
+    assert.equal((await taskOf(root, 'b')).status, 'stale_approval');
+
+    // What `change confirm` records: the exact bytes the operator confirmed.
+    const revised = Buffer.from('# Design, revised\n');
+    const designRecord = { path: `${CHANGE}/design.md`, exists: true, bytes: revised.byteLength, sha256: sha256(revised) };
+    await mutateControllerState(root, (state) => {
+      state.tasks.a.review.documentConfirmation = { by: 'operator', confirmedAt: '2027-01-01T00:00:00.000Z', documents: { [designRecord.path]: designRecord } };
+    });
+    task = await taskOf(root, 'a');
+    assert.equal(task.status, 'accepted');
+    assert.equal(task.staleAcceptance, undefined);
+    assert.deepEqual(task.review.documentConfirmation, { by: 'operator', confirmedAt: '2027-01-01T00:00:00.000Z', paths: [designRecord.path] });
+
+    await writeFile(join(root, `${CHANGE}/design.md`), '# Design, revised again\n');
+    task = await taskOf(root, 'a');
+    assert.equal(task.status, 'stale');
+    assert.equal(task.staleAcceptance.confirmable, true);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('a deleted shared document is stale and not confirmable', async () => {
+  const folders = { a: 'a' };
+  const root = await featureProject(folders);
+  try {
+    await register(root, folders, 'a');
+    await accept(root, 'a');
+    await rm(join(root, `${CHANGE}/design.md`));
+    const task = await taskOf(root, 'a');
+    assert.equal(task.status, 'stale');
+    assert.deepEqual(task.staleAcceptance, { confirmable: false, files: [{ path: `${CHANGE}/design.md`, kind: 'other' }] });
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('changes that are never confirmable stale an accepted slice, alone or beside a shared document', async () => {
+  const folders = { a: 'a', b: 'b' };
+  const root = await featureProject(folders);
+  try {
+    for (const id of ['a', 'b']) await register(root, folders, id);
+    await accept(root, 'a');
+    const cases = [
+      ['changed candidate file', 'src/a.ts', 'a edited\n'],
+      ['own slice brief', `${CHANGE}/slices/a/brief.md`, '# Slice a, edited\n'],
+      ['feature test', FEATURE_TEST, 'feature test, edited\n'],
+      ['protected contract', CONTRACT, 'contract, edited\n'],
+      ['constitution', CONSTITUTION, 'constitution, edited\n'],
+    ];
+    for (const [label, path, content] of cases) {
+      const original = await readFile(join(root, path), 'utf8');
+      await writeFile(join(root, path), content);
+      const task = await taskOf(root, 'a');
+      assert.equal(task.status, 'stale', label);
+      assert.equal(task.staleAcceptance.confirmable, false, label);
+      await writeFile(join(root, path), original);
+      assert.equal(await statusOf(root, 'a'), 'accepted', `${label} restored`);
+    }
+    // A confirmable shared change does not make a candidate change confirmable.
+    await writeFile(join(root, `${CHANGE}/design.md`), '# Design, revised\n');
+    await writeFile(join(root, 'src/a.ts'), 'a edited\n');
+    const combined = await taskOf(root, 'a');
+    assert.equal(combined.status, 'stale');
+    assert.equal(combined.staleAcceptance.confirmable, false);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('an ambiguous own folder (two siblings with identical briefs) keeps the strict rule', async () => {
+  const folders = { a: 'x', b: 'y' };
+  const root = await featureProject(folders);
+  try {
+    const same = '# Same brief\n';
+    await writeFile(join(root, `${CHANGE}/slices/x/brief.md`), same);
+    await writeFile(join(root, `${CHANGE}/slices/y/brief.md`), same);
+    await register(root, folders, 'a');
+    await register(root, folders, 'b');
+    await accept(root, 'a');
+    await writeFile(join(root, `${CHANGE}/slices/y/brief.md`), '# Slice b, re-cut\n');
+    const task = await taskOf(root, 'a');
+    assert.equal(task.status, 'stale');
+    assert.equal(task.staleAcceptance.confirmable, false);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('folder names that share a prefix, nested folders and a folder name that differs from the id', async () => {
+  // Task a lives in folder alpha; alpha-two is a sibling whose name starts with alpha.
+  const folders = { a: 'alpha', b: 'alpha-two' };
+  const root = await featureProject(folders);
+  try {
+    const nested = `${CHANGE}/slices/alpha-two/sub/notes.md`;
+    const stray = `${CHANGE}/slices/stray.md`;
+    const otherChange = 'changes/feat-two/design.md';
+    await writeFiles(root, { [nested]: 'nested note\n', [stray]: 'stray\n', [otherChange]: 'other change\n' });
+    await register(root, folders, 'a', { extra: [nested, stray, otherChange] });
+    await register(root, folders, 'b');
+    await accept(root, 'a');
+
+    // A nested file inside a sibling folder is the sibling's change.
+    await writeFile(join(root, nested), 'nested note, edited\n');
+    assert.equal(await statusOf(root, 'a'), 'accepted', 'nested file in a sibling folder');
+    await writeFile(join(root, nested), 'nested note\n');
+
+    // The sibling's brief changed; its folder name shares a prefix with the own folder.
+    await writeFile(join(root, `${CHANGE}/slices/alpha-two/brief.md`), '# Slice b, re-cut\n');
+    assert.equal(await statusOf(root, 'a'), 'accepted', 'sibling whose name shares a prefix with the own folder');
+    await writeFile(join(root, `${CHANGE}/slices/alpha-two/brief.md`), '# Slice b\n');
+
+    // A bound file directly under slices/ belongs to no slice folder: strict.
+    await writeFile(join(root, stray), 'stray, edited\n');
+    assert.equal((await taskOf(root, 'a')).staleAcceptance.confirmable, false, 'a file directly under slices/');
+    await writeFile(join(root, stray), 'stray\n');
+
+    // A bound document of changes/feat-two is not a document of changes/feat.
+    await writeFile(join(root, otherChange), 'other change, edited\n');
+    assert.equal((await taskOf(root, 'a')).staleAcceptance.confirmable, false, 'a document of changes/feat-two');
+    await writeFile(join(root, otherChange), 'other change\n');
+    assert.equal(await statusOf(root, 'a'), 'accepted', 'restored');
+
+    // The own folder is the one whose brief matched, whatever its name: alpha/brief.md is the own change.
+    await writeFile(join(root, `${CHANGE}/slices/alpha/brief.md`), '# Slice a, edited\n');
+    const own = await taskOf(root, 'a');
+    assert.equal(own.status, 'stale');
+    assert.equal(own.staleAcceptance.confirmable, false);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('a task without a feature keeps the strict rule', async () => {
+  const folders = { a: 'a', b: 'b' };
+  const root = await featureProject(folders);
+  try {
+    const preparation = preparationFor(folders);
+    await addTask(root, {
+      id: 'a',
+      brief: `${CHANGE}/slices/a/brief.md`,
+      allow: ['src/a.ts'],
+      protect: [FEATURE_TEST, CONTRACT, ...preparation],
+      preparation: preparation.map((path) => ({ path })),
+    });
+    await accept(root, 'a');
+    await writeFile(join(root, `${CHANGE}/slices/b/brief.md`), '# Slice b, re-cut\n');
+    assert.equal(await statusOf(root, 'a'), 'stale');
+    assert.equal((await taskOf(root, 'a')).staleAcceptance.confirmable, false);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('a state file written before this change reads an accepted task the same way', async () => {
+  const folders = { a: 'a', b: 'b' };
+  const root = await featureProject(folders);
+  try {
+    await register(root, folders, 'a');
+    await accept(root, 'a');
+    // An acceptance from before this change has none of the new fields.
+    const state = await rawState(root);
+    assert.equal(state.tasks.a.review.documentConfirmation, undefined);
+    assert.equal(state.tasks.a.review.verdict, 'accepted');
+    await writeFile(join(root, '.tinysdd', 'runs', 'controller.json'), JSON.stringify(state));
+    const task = await taskOf(root, 'a');
+    assert.equal(task.status, 'accepted');
+    assert.equal(task.staleAcceptance, undefined);
+    assert.equal(task.review.current, true);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('a malformed documentConfirmation is refused in state', async () => {
+  const folders = { a: 'a' };
+  const root = await featureProject(folders);
+  try {
+    await register(root, folders, 'a');
+    await accept(root, 'a');
+    const design = `${CHANGE}/design.md`;
+    // A confirmation records only files that existed when confirmed.
+    await assert.rejects(mutateControllerState(root, (state) => {
+      state.tasks.a.review.documentConfirmation = { by: 'operator', confirmedAt: '2027-01-01T00:00:00.000Z', documents: { [design]: { path: design, exists: false } } };
+    }), { code: 'STATE_MALFORMED' });
+    // A confirmation on a review that is not an acceptance is refused too.
+    await assert.rejects(mutateControllerState(root, (state) => {
+      state.tasks.a.review.verdict = 'revision';
+      state.tasks.a.review.documentConfirmation = { by: 'operator', confirmedAt: '2027-01-01T00:00:00.000Z', documents: { [design]: { path: design, exists: true, bytes: 1, sha256: '0'.repeat(64) } } };
+    }), { code: 'STATE_MALFORMED' });
+  } finally {
+    await cleanup(root);
+  }
+});
+
