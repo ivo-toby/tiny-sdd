@@ -92,7 +92,7 @@ test('change validate prints the read-only registration plan as one JSON object'
     assert.equal(parseSingleJson(missing).error.code, 'INVALID_ARGUMENT');
     const unknown = await invoke(root, 'change', 'bogus');
     assert.equal(unknown.status, 1);
-    assert.match(parseSingleJson(unknown).error.message, /change requires validate or export/u);
+    assert.match(parseSingleJson(unknown).error.message, /change requires validate, export, new, list, status, approve, skip, or register/u);
   } finally {
     await cleanup(root);
   }
