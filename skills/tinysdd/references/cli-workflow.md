@@ -1222,7 +1222,9 @@ project, more than 250,000 entries or 512 MiB) starts the worker without
 
 A declared dependency mount that is not a directory in the project (for example
 `node_modules` when the dependencies were never installed) makes `worker start`
-and `worker run` refuse before anything is written or any model is called, with
+and `worker run` refuse before anything is written or any model is called, but
+only when `run_checks` can be used on this host; on an unavailable host the
+worker runs without the tool, as above. The refusal is the same, with
 `DEPENDENCY_MOUNT_MISSING` ("The project's dependencies are not installed: the
 folder node_modules is missing. Install them in the project, for example with
 npm ci, then start again."). `change register` registers the task anyway and adds

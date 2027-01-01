@@ -1088,7 +1088,7 @@ async function chooseRuntime(runtime, runner) {
   return { test: false, executable, bwrap, sourceAgentDir: undefined, sourceEnv: undefined };
 }
 
-function probeCheckRunner(runtimeChoice, runtime, runner) {
+export function probeCheckRunner(runtimeChoice, runtime, runner) {
   // A runner without a TinySDD check tool reports declared checks unavailable,
   // even when a test injects a check runner.
   if (!Object.hasOwn(CHECK_TOOLS, runner.checkTool ?? "")) {
@@ -1102,6 +1102,14 @@ function probeCheckRunner(runtimeChoice, runtime, runner) {
       : { ...availability, testInjected: false };
   }
   return { ...checkRunnerAvailable(), testInjected: false };
+}
+
+// `worker start` calls this before it writes a launch. It applies the same
+// condition as runWorker: a declared manifest that run_checks can use.
+export async function refuseMissingDependencyMounts({ projectRoot, checks, availability }) {
+  if (!checks || !availability.available) return;
+  const missing = await missingDependencyMounts(parseChecksManifest(checks.text), projectRoot);
+  if (missing.length > 0) throw tinyError("DEPENDENCY_MOUNT_MISSING", dependencyMountMissingMessage(missing), { missing });
 }
 
 function compareRunChecks(baseline, current) {

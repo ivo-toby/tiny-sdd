@@ -10,7 +10,7 @@ import { compileContext } from "../src/context-compiler.mjs";
 import { checkRunnerAvailable } from "../src/check-runner.mjs";
 import { piRuntimePreflight, preparePiEnvironment } from "../src/pi-environment.mjs";
 import { piBubblewrapInvocation } from "../src/runners/pi.mjs";
-import { buildBubblewrapArgs, copyProjectTree, runWorker } from "../src/worker.mjs";
+import { buildBubblewrapArgs, copyProjectTree, refuseMissingDependencyMounts, runWorker } from "../src/worker.mjs";
 import { buildSessionContext } from "./pi100-session-projection.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -1516,6 +1516,24 @@ describe("Pi worker capture and scope", () => {
         runWorker({ projectRoot: project, packet: { ...packet(), checks }, worker: worker(), runtime: checkRuntime }),
         { code: "DEPENDENCY_MOUNT_MISSING" },
       );
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
+  test("the launch refusal applies only when run_checks can use the declared mount", async () => {
+    const project = await realpath(await makeProject());
+    try {
+      const checksText = JSON.stringify({ schemaVersion: 1, dependencyMounts: ["node_modules"], checks: [{ id: "unit", argv: ["node", "-e", "0"], timeoutMs: 1000 }] });
+      const checks = { path: ".tinysdd/tasks/checks.json", text: checksText, sha256: createHash("sha256").update(checksText).digest("hex") };
+      await refuseMissingDependencyMounts({ projectRoot: project, checks, availability: { available: false, reason: "no runner" } });
+      await refuseMissingDependencyMounts({ projectRoot: project, checks: null, availability: { available: true, reason: null } });
+      await assert.rejects(
+        refuseMissingDependencyMounts({ projectRoot: project, checks, availability: { available: true, reason: null } }),
+        { code: "DEPENDENCY_MOUNT_MISSING", details: { missing: ["node_modules"] } },
+      );
+      await mkdir(join(project, "node_modules"));
+      await refuseMissingDependencyMounts({ projectRoot: project, checks, availability: { available: true, reason: null } });
     } finally {
       await rm(project, { recursive: true, force: true });
     }
