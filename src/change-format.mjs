@@ -1,4 +1,5 @@
 import { lstat, open } from 'node:fs/promises';
+import { posix } from 'node:path';
 import { compileContext, contextSizeMetrics, MAX_COMPILED_CONTEXT_BYTES, parseContextManifest } from './context-compiler.mjs';
 import { checksRunTypecheck, isTypecheckRelevantPath, parseChecksManifest } from './checks-manifest.mjs';
 import {
@@ -673,6 +674,20 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
 
   const slicesInOrder = topologicalSlices(slices);
   const sliceById = new Map(slices.map((item) => [item.value.id, item]));
+  // A protected path inside the change's slice or delta folders would let a later
+  // edit pass as a sibling or shared change in acceptance, so it is refused here.
+  const changeDirectory = posix.dirname(changePath);
+  const sharedFolders = [`${changeDirectory}/slices/`, `${changeDirectory}/deltas/`];
+  const protectedEntries = [
+    ...change.featureTests.map((item) => ({ path: item, source: 'change.featureTests' })),
+    ...(constitution === undefined ? [] : [constitution.path, constitution.approval].map((item) => ({ path: item, source: 'change.constitution' }))),
+    ...slices.flatMap((item) => item.value.protect.map((protectedPath) => ({ path: protectedPath, source: `slice ${item.value.id} protect` }))),
+  ];
+  for (const entry of protectedEntries) {
+    if (sharedFolders.some((prefix) => entry.path.startsWith(prefix))) {
+      throw tinyError('PROTECTED_PATH_IN_CHANGE_FOLDER', `${entry.source} names a file inside the change's slice or delta folder: ${entry.path}`, { path: entry.path, source: entry.source });
+    }
+  }
   const preparationPaths = new Set([
     changePath,
     change.proposal,

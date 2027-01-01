@@ -399,3 +399,30 @@ test('a slice may declare several named checks, each slice test covered by at le
     await cleanup(root);
   }
 });
+
+test('a protected path or feature test inside a slice or delta folder is refused', async () => {
+  const CHANGE_DIRECTORY = 'examples/artifact-format/changes/broker-recut';
+  const root = await fixtureProject();
+  try {
+    const slicePath = join(root, CHANGE_DIRECTORY, 'slices/s1/slice.json');
+    const slice = JSON.parse(await readFile(slicePath, 'utf8'));
+    slice.protect = [`${CHANGE_DIRECTORY}/slices/s2/brief.md`];
+    await writeFile(slicePath, JSON.stringify(slice));
+    await assert.rejects(validateChange(root, `${CHANGE_DIRECTORY}/change.json`), { code: 'PROTECTED_PATH_IN_CHANGE_FOLDER' });
+  } finally {
+    await cleanup(root);
+  }
+  const deltaRoot = await fixtureProject();
+  try {
+    const delta = `${CHANGE_DIRECTORY}/deltas/contract.mjs`;
+    await writeFile(join(deltaRoot, delta), 'contract\n');
+    const changePath = join(deltaRoot, CHANGE_DIRECTORY, 'change.json');
+    const change = JSON.parse(await readFile(changePath, 'utf8'));
+    change.featureTests = [delta];
+    change.integration = change.integration.map((item) => ({ ...item, testPaths: [delta] }));
+    await writeFile(changePath, JSON.stringify(change));
+    await assert.rejects(validateChange(deltaRoot, `${CHANGE_DIRECTORY}/change.json`), { code: 'PROTECTED_PATH_IN_CHANGE_FOLDER' });
+  } finally {
+    await cleanup(deltaRoot);
+  }
+});

@@ -924,40 +924,60 @@ function validFeatureOrNull(feature) {
   }
 }
 
+// The four files of a slice folder that a sibling's edit may change without
+// touching this acceptance. Stored data cannot separate a sibling's protected
+// file from its preparation (task.protect repeats every preparation file), so the
+// exact names are the rule. validate refuses protect entries and feature tests
+// inside a slice or delta folder, so a protected contract cannot take one of these names.
+const SIBLING_FILE_NAMES = ['brief.md', 'slice.json', 'checks.json', 'context.json'];
+const SHARED_DOCUMENT_NAMES = ['change.json', 'proposal.md', 'design.md', 'feature-checks.json'];
+
 // The change documents the approval bound for this task, or null when they
 // cannot be named. Null keeps the strict rule: any changed preparation file
-// makes the acceptance stale. The own slice folder is the one whose brief.md had
-// the approved brief digest; with zero or several matches nothing is a sibling.
+// makes the acceptance stale. The own slice folder is the one whose brief.md is
+// the only bound file with the approved brief bytes; zero or several matches
+// name no owner, so no folder counts as a sibling.
 function changeLayoutFor(task, approval) {
   const feature = validFeatureOrNull(task.feature);
   if (!approval || feature === null || typeof approval.briefDigest !== 'string') return null;
   const changeDir = `changes/${feature}`;
-  const bound = new Map((approval.preparation ?? []).map((entry) => [entry.path, entry]));
+  const preparation = approval.preparation ?? [];
+  const bound = new Map(preparation.map((entry) => [entry.path, entry]));
   if (!bound.has(`${changeDir}/change.json`)) return null;
+  const briefMatches = preparation.filter((entry) => entry.exists === true && entry.sha256 === approval.briefDigest);
+  if (briefMatches.length !== 1) return null;
   const slicesPrefix = `${changeDir}/slices/`;
+  const ownFolder = sliceFolderOf(briefMatches[0].path, slicesPrefix);
+  if (ownFolder === null || briefMatches[0].path !== `${ownFolder}/brief.md`) return null;
   const folders = new Set();
   for (const path of bound.keys()) {
     const folder = sliceFolderOf(path, slicesPrefix);
     if (folder !== null) folders.add(folder);
   }
-  const owners = [...folders].filter((folder) => bound.get(`${folder}/brief.md`)?.sha256 === approval.briefDigest);
-  if (owners.length !== 1) return null;
   return {
-    sharedPaths: new Set(['change.json', 'proposal.md', 'design.md', 'feature-checks.json'].map((name) => `${changeDir}/${name}`)),
+    sharedPaths: new Set(SHARED_DOCUMENT_NAMES.map((name) => `${changeDir}/${name}`)),
     deltaPrefix: `${changeDir}/deltas/`,
     slicesPrefix,
     folders,
-    ownFolder: owners[0],
+    ownFolder,
+    own: new Set([task.brief, task.context, task.checks].filter((item) => typeof item === 'string')),
   };
 }
 
 // 'sibling' changes do not affect an accepted slice; 'shared' ones need the
-// operator's confirmation; 'other' is never confirmable.
+// operator's confirmation; 'other' is never confirmable. A delta is shared only
+// as a direct deltas/<name>.json: it has no approval of its own.
 function classifyPreparationChange(path, layout) {
   if (layout === null) return 'other';
-  if (layout.sharedPaths.has(path) || path.startsWith(layout.deltaPrefix)) return 'shared';
+  if (layout.sharedPaths.has(path)) return 'shared';
+  if (path.startsWith(layout.deltaPrefix)) {
+    const name = path.slice(layout.deltaPrefix.length);
+    return name.endsWith('.json') && !name.includes('/') ? 'shared' : 'other';
+  }
   const folder = sliceFolderOf(path, layout.slicesPrefix);
-  return folder !== null && folder !== layout.ownFolder && layout.folders.has(folder) ? 'sibling' : 'other';
+  if (folder === null || folder === layout.ownFolder || !layout.folders.has(folder)) return 'other';
+  const name = path.slice(folder.length + 1);
+  return SIBLING_FILE_NAMES.includes(name) && !layout.own.has(path) ? 'sibling' : 'other';
 }
 
 // Every bound preparation file whose bytes differ from the approval.

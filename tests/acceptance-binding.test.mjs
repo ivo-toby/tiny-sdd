@@ -218,7 +218,7 @@ test('an ambiguous own folder (two siblings with identical briefs) keeps the str
   }
 });
 
-test('folder names that share a prefix, nested folders and a folder name that differs from the id', async () => {
+test('folder names that share a prefix, nested files and a folder name that differs from the id', async () => {
   // Task a lives in folder alpha; alpha-two is a sibling whose name starts with alpha.
   const folders = { a: 'alpha', b: 'alpha-two' };
   const root = await featureProject(folders);
@@ -231,10 +231,11 @@ test('folder names that share a prefix, nested folders and a folder name that di
     await register(root, folders, 'b');
     await accept(root, 'a');
 
-    // A nested file inside a sibling folder is the sibling's change.
+    // A nested file inside a sibling folder is not one of its four files: strict.
     await writeFile(join(root, nested), 'nested note, edited\n');
-    assert.equal(await statusOf(root, 'a'), 'accepted', 'nested file in a sibling folder');
+    assert.equal((await taskOf(root, 'a')).staleAcceptance.confirmable, false, 'nested file in a sibling folder');
     await writeFile(join(root, nested), 'nested note\n');
+    assert.equal(await statusOf(root, 'a'), 'accepted', 'nested file restored');
 
     // The sibling's brief changed; its folder name shares a prefix with the own folder.
     await writeFile(join(root, `${CHANGE}/slices/alpha-two/brief.md`), '# Slice b, re-cut\n');
@@ -444,6 +445,125 @@ test('a sibling edit keeps a whole accepted chain accepted', async () => {
     await writeFile(join(root, `${CHANGE}/slices/d/brief.md`), '# Slice d, re-cut\n');
     for (const id of ['a', 'b', 'c']) assert.equal(await statusOf(root, id), 'accepted', id);
     assert.equal((await taskOf(root, 'c')).review.current, true);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+// Each shared document, alone, makes an accepted slice stale and confirmable, and its
+// confirmation is what makes it current again.
+for (const [label, path] of [
+  ['change.json', `${CHANGE}/change.json`],
+  ['proposal.md', `${CHANGE}/proposal.md`],
+  ['design.md', `${CHANGE}/design.md`],
+  ['feature-checks.json', `${CHANGE}/feature-checks.json`],
+  ['a direct delta', `${CHANGE}/deltas/d.json`],
+]) {
+  test(`${label} is a shared document: stale and confirmable, and confirming it keeps the acceptance`, async () => {
+    const folders = { a: 'a' };
+    const root = await featureProject(folders);
+    try {
+      await register(root, folders, 'a');
+      await accept(root, 'a');
+      const edited = Buffer.from(`${label}, edited\n`);
+      await writeFile(join(root, path), edited);
+      const task = await taskOf(root, 'a');
+      assert.equal(task.status, 'stale');
+      assert.deepEqual(task.staleAcceptance, { confirmable: true, files: [{ path, kind: 'shared', confirmed: false }] });
+      await mutateControllerState(root, (state) => {
+        state.tasks.a.review.documentConfirmation = { by: 'operator', confirmedAt: '2027-01-01T00:00:00.000Z', documents: { [path]: { path, exists: true, bytes: edited.byteLength, sha256: sha256(edited) } } };
+      });
+      assert.equal(await statusOf(root, 'a'), 'accepted');
+    } finally {
+      await cleanup(root);
+    }
+  });
+}
+
+test('a delta that is not a direct deltas/<name>.json is never confirmable', async () => {
+  const folders = { a: 'a' };
+  const root = await featureProject(folders);
+  try {
+    await writeFiles(root, { [`${CHANGE}/deltas/contract.mjs`]: 'contract\n', [`${CHANGE}/deltas/nested/x.json`]: '{}\n' });
+    await register(root, folders, 'a', { extra: [`${CHANGE}/deltas/contract.mjs`, `${CHANGE}/deltas/nested/x.json`] });
+    await accept(root, 'a');
+    for (const path of [`${CHANGE}/deltas/contract.mjs`, `${CHANGE}/deltas/nested/x.json`]) {
+      const original = await readFile(join(root, path), 'utf8');
+      await writeFile(join(root, path), `${original}edited\n`);
+      const task = await taskOf(root, 'a');
+      assert.equal(task.status, 'stale', path);
+      assert.deepEqual(task.staleAcceptance, { confirmable: false, files: [{ path, kind: 'other' }] }, path);
+      await writeFile(join(root, path), original);
+    }
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('a protected contract or feature test in a sibling folder stales an accepted slice and is never confirmable', async () => {
+  const folders = { a: 'a', b: 'b' };
+  const root = await featureProject(folders);
+  try {
+    const contract = `${CHANGE}/slices/b/contract.mjs`;
+    const featureTest = `${CHANGE}/slices/b/feature.test.mjs`;
+    await writeFiles(root, { [contract]: 'sibling contract\n', [featureTest]: 'feature test in a sibling folder\n' });
+    await register(root, folders, 'a', { extra: [contract, featureTest] });
+    await register(root, folders, 'b');
+    await accept(root, 'a');
+    for (const path of [contract, featureTest]) {
+      const original = await readFile(join(root, path), 'utf8');
+      await writeFile(join(root, path), 'edited\n');
+      const task = await taskOf(root, 'a');
+      assert.equal(task.status, 'stale', path);
+      assert.equal(task.staleAcceptance.confirmable, false, path);
+      assert.deepEqual(task.staleAcceptance.files, [{ path, kind: 'other' }], path);
+      await writeFile(join(root, path), original);
+    }
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('a brief whose bytes match another bound file has no owner, so a sibling edit is strict', async () => {
+  const folders = { a: 'a', b: 'b' };
+  const root = await featureProject(folders);
+  try {
+    const notes = `${CHANGE}/notes.md`;
+    await writeFiles(root, { [notes]: '# Slice a\n' });
+    await register(root, folders, 'a', { extra: [notes] });
+    await register(root, folders, 'b');
+    await accept(root, 'a');
+    await writeFile(join(root, `${CHANGE}/slices/b/brief.md`), '# Slice b, re-cut\n');
+    const task = await taskOf(root, 'a');
+    assert.equal(task.status, 'stale');
+    assert.equal(task.staleAcceptance.confirmable, false);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test("a task's own checks file is not a sibling file even inside a sibling folder", async () => {
+  const folders = { a: 'a', b: 'b' };
+  const root = await featureProject(folders);
+  try {
+    const checks = `${CHANGE}/slices/b/checks.json`;
+    const manifest = { schemaVersion: 1, dependencyMounts: [], checks: [{ id: 'slice', argv: ['node', 'tests/slice.test.mjs'], criteria: ['C1'] }] };
+    await writeFiles(root, { [checks]: `${JSON.stringify(manifest)}\n` });
+    const preparation = preparationFor(folders, [checks]);
+    await addTask(root, {
+      id: 'a',
+      feature: FEATURE,
+      brief: `${CHANGE}/slices/a/brief.md`,
+      checks,
+      allow: ['src/a.ts'],
+      protect: [FEATURE_TEST, CONTRACT, ...preparation],
+      preparation: preparation.map((path) => ({ path })),
+    });
+    await accept(root, 'a');
+    await writeFile(join(root, checks), `${JSON.stringify({ ...manifest, edited: true })}\n`);
+    const task = await taskOf(root, 'a');
+    assert.equal(task.status, 'stale');
+    assert.equal(task.staleAcceptance.confirmable, false);
   } finally {
     await cleanup(root);
   }
