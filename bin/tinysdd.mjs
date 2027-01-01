@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { lstat, readFile, unlink } from 'node:fs/promises';
 
 import {
@@ -19,6 +19,9 @@ import {
   dispatchWorker,
   selectTaskWorker,
   initProject,
+  removeWorker,
+  setDefaultWorker,
+  setWorker,
   publicError,
   resolveBenchmarkPacket,
   resolveTaskPacket,
@@ -39,6 +42,7 @@ import { buildRegistrationPlan } from '../src/change-format.mjs';
 import { exportSliceBundle } from '../src/slice-bundle.mjs';
 import { approveChangeDocument, changeStatus, createChange, listChanges, registerChange, skipChangeDocument } from '../src/change-stages.mjs';
 import { inspectEffectiveModelSettings } from '../src/effective-model-settings.mjs';
+import { isLaunchLauncher } from '../src/launcher-process.mjs';
 import { workerRunner } from '../src/runners/index.mjs';
 import { EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT, readWorkerEvents } from '../src/worker-events.mjs';
 import { probeCheckRunner, refuseMissingDependencyMounts } from '../src/worker.mjs';
@@ -57,7 +61,7 @@ import {
 } from '../src/qualification-store.mjs';
 import { buildQualificationRecord, rescoreQualificationRecord, summarizeConfigurationCauses } from '../src/qualification.mjs';
 import { CLI_VERSION, runSetup, updateProfiles, updateSkills } from '../src/setup.mjs';
-import { THINKING_LEVELS, buildLocalProfile, defaultProfileId, listProfiles, readRegistryInfo, writeLocalProfile } from '../src/profile-catalog.mjs';
+import { THINKING_LEVELS, buildLocalProfile, defaultProfileId, importLocalProfile, listProfiles, readRegistryInfo, writeLocalProfile } from '../src/profile-catalog.mjs';
 import { isProfileId } from '../src/model-registry.mjs';
 import { STOP_WAIT_MS_DEFAULT, STOP_WAIT_MS_MAX, commandHelp, topLevelHelp, unknownCommandHelp, unknownSubcommandHelp, usageHintForArgs } from '../src/cli-help.mjs';
 
@@ -161,10 +165,10 @@ function parseCommand(args) {
     return { command, subcommand, values: {} };
   }
   if (command === 'profiles') {
-    if (!['new', 'update'].includes(subcommand)) throw cliError(`profiles requires new or update.\n\n${commandHelp('profiles')}`);
+    if (!['new', 'update', 'import'].includes(subcommand)) throw cliError(`profiles requires new, import or update.\n\n${commandHelp('profiles')}`);
     const allowed = subcommand === 'new'
       ? new Map(PROFILE_WIZARD_FIELDS.map((field) => [field.flag, 'value']))
-      : new Map();
+      : subcommand === 'import' ? new Map([['file', 'value']]) : new Map();
     const { values, positional } = parseFlags(rest, allowed, hintFor(subcommand));
     if (positional.length) throw cliError(`unexpected argument: ${positional[0]}`);
     return { command, subcommand, values };
@@ -211,8 +215,11 @@ function parseCommand(args) {
     return { command, subcommand, values };
   }
   if (command === 'worker') {
-    if (!['run', 'start', 'status', 'stop', 'settings', 'events'].includes(subcommand)) throw cliError(`worker requires run, start, status, stop, events, or settings.\n\n${commandHelp('worker')}`);
+    if (!['run', 'start', 'status', 'stop', 'settings', 'events', 'set', 'remove', 'default'].includes(subcommand)) throw cliError(`worker requires run, start, status, stop, events, settings, set, remove, or default.\n\n${commandHelp('worker')}`);
     const allowedBySubcommand = {
+      set: new Map([['worker', 'value'], ['provider', 'value'], ['model', 'value'], ['profile', 'value'], ['type', 'value'], ['opencode-config', 'value'], ['timeout-ms', 'value'], ['max-tool-calls', 'value']]),
+      remove: new Map([['worker', 'value']]),
+      default: new Map([['worker', 'value']]),
       settings: new Map([['worker', 'value'], ['profile', 'value'], ['entry-kind', 'value'], ['observed-reasoning-tokens', 'value']]),
       status: new Map([['id', 'value']]),
       stop: new Map([['id', 'value'], ['wait-ms', 'value']]),
@@ -222,6 +229,7 @@ function parseCommand(args) {
       ?? new Map([['task', 'value'], ['worker', 'value'], ['profile', 'value'], ['base-run', 'value'], ['baseline-run', 'value'], ['escalated-from', 'value']]);
     const { values, positional } = parseFlags(rest, allowed, hintFor(subcommand));
     if (positional.length) throw cliError(`unexpected argument: ${positional[0]}`);
+    if (['set', 'remove', 'default'].includes(subcommand)) requiredOption(values, 'worker');
     if (subcommand === 'stop') values['wait-ms'] = parseWaitMs(values['wait-ms']);
     if (subcommand === 'events') {
       values.after = parseEventsNumber('--after', values.after, 0, 0);
@@ -699,19 +707,6 @@ async function workerStatus(project, options) {
   return { id, status: stop ? 'stopping' : 'running', ...stopFields, request };
 }
 
-// request.json's pid can outlive its launcher and be reused, so only signal a
-// process whose argv is this launch's own worker-launcher.mjs invocation.
-async function isLaunchLauncher(pid, directory) {
-  let cmdline;
-  try {
-    cmdline = await readFile(`/proc/${pid}/cmdline`, 'utf8');
-  } catch {
-    return false;
-  }
-  const argv = cmdline.split('\0');
-  return argv.some((arg) => basename(arg) === 'worker-launcher.mjs') && argv.includes(directory);
-}
-
 async function workerStop(project, options) {
   const { id, location, pid, request } = await loadLaunch(project, options.id);
   const resultPath = join(location.directory, 'result.json');
@@ -864,9 +859,17 @@ const PROFILE_WIZARD_FIELDS = [
   { flag: 'max-tokens', key: 'maxTokens', question: 'Max response tokens (Pi maxTokens)' },
   { flag: 'timeout-ms', key: 'timeoutMs', question: 'Worker timeout in ms' },
   { flag: 'thinking', key: 'thinking', question: `Thinking level (${THINKING_LEVELS.join(', ')})` },
+  { flag: 'reasoning', key: 'reasoning', question: 'Model accepts reasoning controls (true or false)' },
   { flag: 'family', key: 'family', question: 'Model family, e.g. gemma4-26b-a4b' },
   { flag: 'quantization', key: 'quantization', question: 'Quantization, e.g. Q4_K_M' },
   { flag: 'server', key: 'server', question: 'Inference server, e.g. llama.cpp' },
+  { flag: 'thinking-format', key: 'thinkingFormat', question: 'Thinking format (openai, qwen-chat-template, ...)', ask: false },
+  { flag: 'supports-developer-role', key: 'supportsDeveloperRole', question: 'Supports developer role (true or false)', ask: false },
+  { flag: 'thinking-token-budget-field', key: 'thinkingTokenBudgetField', question: 'Thinking token budget field', ask: false },
+  { flag: 'thinking-budget-minimal', key: 'thinkingBudgetMinimal', question: 'Minimal thinking token cap', ask: false },
+  { flag: 'thinking-budget-low', key: 'thinkingBudgetLow', question: 'Low thinking token cap', ask: false },
+  { flag: 'thinking-budget-medium', key: 'thinkingBudgetMedium', question: 'Medium thinking token cap', ask: false },
+  { flag: 'thinking-budget-high', key: 'thinkingBudgetHigh', question: 'High thinking token cap', ask: false },
 ];
 
 async function profileWizardAnswers(values, interactive) {
@@ -880,7 +883,7 @@ async function profileWizardAnswers(values, interactive) {
   const lines = prompt[Symbol.asyncIterator]();
   try {
     for (const field of PROFILE_WIZARD_FIELDS) {
-      if (answers[field.key] !== undefined) continue;
+      if (field.ask === false || answers[field.key] !== undefined) continue;
       const fallback = field.defaultFrom && answers.route ? field.defaultFrom(answers) : undefined;
       process.stderr.write(`${field.question}${fallback ? ` [${fallback}]` : field.required ? '' : ' (empty to skip)'}: `);
       const next = await lines.next();
@@ -942,6 +945,11 @@ async function run(argv) {
     if (projectSpecified) throw tinyError('SETUP_PROJECT_UNSUPPORTED', `${parsed.command} update is global and cannot be combined with --project`);
     data = parsed.command === 'skills' ? await updateSkills({ version: VERSION }) : await updateProfiles({ version: VERSION });
     presentation = `${parsed.command}-update`;
+  }
+  else if (parsed.command === 'profiles' && parsed.subcommand === 'import') {
+    const file = requiredOption(parsed.values, 'file');
+    data = await importLocalProfile(project, file);
+    presentation = 'profiles-import';
   }
   else if (parsed.command === 'profiles') {
     const answers = await profileWizardAnswers(parsed.values, !json && process.stdin.isTTY === true && process.stderr.isTTY === true);
@@ -1098,6 +1106,18 @@ async function run(argv) {
     by: parsed.values.by,
     reason: parsed.values.reason,
   });
+  else if (parsed.command === 'worker' && parsed.subcommand === 'set') {
+    data = await setWorker(project, { ...parsed.values, opencodeConfig: parsed.values['opencode-config'], timeoutMs: parsed.values['timeout-ms'], maxToolCalls: parsed.values['max-tool-calls'] });
+    presentation = 'worker-set';
+  }
+  else if (parsed.command === 'worker' && parsed.subcommand === 'remove') {
+    data = await removeWorker(project, parsed.values);
+    presentation = 'worker-remove';
+  }
+  else if (parsed.command === 'worker' && parsed.subcommand === 'default') {
+    data = await setDefaultWorker(project, parsed.values);
+    presentation = 'worker-default';
+  }
   else if (parsed.command === 'worker' && parsed.subcommand === 'settings') data = await workerSettingsCommand(project, parsed.values);
   else if (parsed.command === 'worker' && parsed.subcommand === 'run') data = await runWorkerCommand(project, parsed.values);
   else if (parsed.command === 'worker' && parsed.subcommand === 'start') data = await startWorker(project, parsed.values);
@@ -1353,11 +1373,34 @@ function writeResult(result, json) {
     process.stdout.write(`Created profile ${result.data.profile.id}: ${result.data.path}\nAdd instructions to its \"instructions\" field, then select it with init --profile or worker --profile.\n`);
     return;
   }
+  if (result.presentation === 'profiles-import') {
+    process.stdout.write(`Imported profile ${result.data.profile.id}: ${result.data.path}\n`);
+    return;
+  }
   if (result.presentation === 'init') {
     const data = result.data;
     process.stdout.write(`${data.configCreated ? 'Created' : 'Preserved'} config: ${data.configPath}\n`);
     if (data.profile?.id) process.stdout.write(`Profile: ${data.profile.id} (${data.profile.selectedBy === 'route' ? 'matched on the model route' : 'selected'}, ${data.profile.location})\n`);
     else if (data.profile?.selectedBy === 'none') process.stderr.write('Warning: no profile matches this model route; create one with tinysdd profiles new, then set workers.<name>.profile\n');
+    return;
+  }
+  if (result.presentation === 'worker-set') {
+    const data = result.data;
+    const entry = data.current;
+    const profile = data.profile.id === undefined ? 'no profile' : `profile ${data.profile.id} (${data.profile.measured ? 'measured' : data.profile.status})`;
+    const limits = entry.limits ? `, limits ${Object.entries(entry.limits).map(([key, value]) => `${key} ${value}`).join(', ')}` : data.previous?.limits ? ', limits back to defaults' : '';
+    process.stdout.write(`${data.created ? 'Added' : data.changed ? 'Changed' : 'Unchanged'} worker ${data.worker} (${entry.type}): ${entry.provider} / ${entry.model}, ${profile}${limits}.\n`);
+    if (data.changed) process.stdout.write('Takes effect at the next worker start; approvals are not changed.\n');
+    for (const warning of data.warnings) process.stderr.write(`Warning: ${warning}\n`);
+    return;
+  }
+  if (result.presentation === 'worker-remove') {
+    process.stdout.write(`Removed worker ${result.data.worker}.\n`);
+    return;
+  }
+  if (result.presentation === 'worker-default') {
+    process.stdout.write(`${result.data.changed ? 'Default worker is now' : 'Default worker already is'} ${result.data.worker}.\n`);
+    for (const warning of result.data.warnings) process.stderr.write(`Note: ${warning}\n`);
     return;
   }
   if (result.presentation === 'slice-test-review-report') {

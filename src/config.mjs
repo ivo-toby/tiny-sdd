@@ -107,6 +107,17 @@ function validateLimits(value, label) {
   return { timeoutMs, maxToolCalls, maxCheckRuns, firstWriteMs: value.firstWriteMs };
 }
 
+// A `worker set` limit flag: a whole number in the config's range, or the word
+// `default`, which removes the key so the default (or the profile's value) applies.
+export function parseLimitOption(flag, raw) {
+  if (raw === 'default') return 'default';
+  const max = flag === '--timeout-ms' ? MAX_TIMEOUT_MS : MAX_TOOL_CALLS;
+  if (typeof raw !== 'string' || !/^[0-9]+$/u.test(raw) || Number(raw) < 1 || Number(raw) > max) {
+    throw tinyError('INVALID_ARGUMENT', `${flag} must be a whole number from 1 to ${max}, or "default" to use the default`);
+  }
+  return Number(raw);
+}
+
 function validateModelMetadata(value, label) {
   assertPlainObject(value, 'CONFIG_INVALID', label);
   assertExactKeys(value, MODEL_METADATA_KEYS, 'CONFIG_INVALID', label);
@@ -368,6 +379,19 @@ export async function loadProfile(projectRoot, reference) {
   return { data: validateProfileDocument(parsed, reference), source: { location: 'project', path: reference } };
 }
 
+// The profile limit merge `resolveConfig` runs for one worker, on the limits it
+// sees: defaults filled in (a missing timeoutMs is 600000), and only the keys
+// the entry writes count as explicit. A write that would make it fail is
+// refused before the config file changes.
+export async function checkWorkerProfileLimits(projectRoot, name, document) {
+  const worker = document.workers[name];
+  if (worker.profile === undefined) return;
+  const loaded = await loadProfile(projectRoot, worker.profile);
+  if (!loaded.data.limits) return;
+  const normalized = validateConfigDocument(document).workers[name];
+  applyProfileLimits(normalized.limits, loaded.data.limits, Object.keys(worker.limits ?? {}), { worker: name, profile: loaded.data.id });
+}
+
 async function validateReferencedPaths(projectRoot, workers, explicitLimits = {}) {
   for (const [name, worker] of Object.entries(workers)) {
     if (worker.profile !== undefined) {
@@ -396,6 +420,14 @@ function explicitLimitKeys(document) {
   return Object.fromEntries(Object.entries(workers).map(([name, worker]) => [
     name,
     worker?.limits && typeof worker.limits === 'object' ? Object.keys(worker.limits) : [],
+  ]));
+}
+
+// Where each effective limit comes from: the worker entry, its profile, or the built-in default.
+function limitSources(worker, explicitKeys) {
+  return Object.fromEntries(Object.keys(worker.limits).map((key) => [
+    key,
+    explicitKeys.includes(key) ? 'worker' : worker.profileLimitProvenance?.[key] === undefined ? 'default' : 'profile',
   ]));
 }
 
@@ -462,6 +494,7 @@ export async function resolveConfig(projectRoot, options = {}) {
     },
     workers: Object.fromEntries(Object.keys(effectiveWorkers).map((name) => [name, {
       source: workerSources[name] ?? 'config.local.json',
+      limitSources: limitSources(effectiveWorkers[name], explicitLimits[name] ?? []),
       ...(effectiveWorkers[name].profileSource ? {
         profile: { ...effectiveWorkers[name].profileSource, selectedBy: name === selectedWorkerName && options.profile !== undefined ? 'argument' : 'config' },
       } : {}),

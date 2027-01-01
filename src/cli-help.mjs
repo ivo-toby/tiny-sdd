@@ -40,20 +40,36 @@ const COMMANDS = [
     command: 'profiles new',
     group: 'Setup',
     summary: 'Write a configuration-only profile to ~/.config/tiny-sdd/profiles/; asks for missing values on a terminal.',
-    usage: 'tinysdd [--json] [--project PATH] profiles new [--route MODEL] [--id ID] [--context-window N] [--parallel N] [--max-tokens N] [--timeout-ms N] [--thinking LEVEL] [--family NAME] [--quantization NAME] [--server NAME]',
+    usage: 'tinysdd [--json] [--project PATH] profiles new [--route MODEL] [--id ID] [--context-window N] [--parallel N] [--max-tokens N] [--timeout-ms N] [--thinking LEVEL] [--reasoning BOOL] [--thinking-format NAME] [--supports-developer-role BOOL] [--thinking-token-budget-field NAME] [--thinking-budget-minimal N] [--thinking-budget-low N] [--thinking-budget-medium N] [--thinking-budget-high N] [--family NAME] [--quantization NAME] [--server NAME]',
     flags: [
       { flag: '--route MODEL', description: 'worker model id (the exact Pi model / route); required, asked for on a terminal' },
       { flag: '--id ID', description: 'profile id, default: derived from the route' },
       { flag: '--context-window N', description: 'context window in tokens (per request slot)' },
       { flag: '--parallel N', description: 'parallel server slots' },
-      { flag: '--max-tokens N', description: 'max response tokens (Pi maxTokens)' },
+      { flag: '--max-tokens N', description: 'max response tokens (Pi maxTokens), reasoning included' },
       { flag: '--timeout-ms N', description: 'worker timeout in ms' },
       { flag: '--thinking LEVEL', description: 'thinking level (off, minimal, low, medium, high)' },
+      { flag: '--reasoning BOOL', description: 'Pi capability metadata: true enables thinking controls (true or false)' },
+      { flag: '--thinking-format NAME', description: 'compat.thinkingFormat, e.g. openai or qwen-chat-template' },
+      { flag: '--supports-developer-role BOOL', description: 'compat.supportsDeveloperRole (true or false)' },
+      { flag: '--thinking-token-budget-field NAME', description: 'compat.thinkingTokenBudgetField, e.g. thinking_token_budget' },
+      { flag: '--thinking-budget-minimal N', description: 'minimal thinking token cap' },
+      { flag: '--thinking-budget-low N', description: 'low thinking token cap' },
+      { flag: '--thinking-budget-medium N', description: 'medium thinking token cap' },
+      { flag: '--thinking-budget-high N', description: 'high thinking token cap' },
       { flag: '--family NAME', description: 'model family, e.g. gemma4-26b-a4b' },
       { flag: '--quantization NAME', description: 'quantization, e.g. Q4_K_M' },
       { flag: '--server NAME', description: 'inference server, e.g. llama.cpp' },
     ],
     example: 'tinysdd profiles new --route qwen3-30b --thinking low',
+  },
+  {
+    command: 'profiles import',
+    group: 'Setup',
+    summary: 'Validate a full profile JSON file and write it to ~/.config/tiny-sdd/profiles/.',
+    usage: 'tinysdd [--json] [--project PATH] profiles import --file PATH',
+    flags: [{ flag: '--file PATH', description: 'profile JSON file to import' }],
+    example: 'tinysdd profiles import --file /tmp/profile.json',
   },
   {
     command: 'models',
@@ -384,6 +400,39 @@ const COMMANDS = [
     example: 'tinysdd --json worker events --run worker-2026-01-01T00-00-00-000Z-0a1b2c3d --after 40',
   },
   {
+    command: 'worker set',
+    group: 'Worker config',
+    summary: 'Create a worker or change its type, provider, model, OpenCode config file, profile or run limits in .tinysdd/config.json; a new model gets the profile measured on its route.',
+    usage: 'tinysdd [--json] [--project PATH] worker set --worker NAME [--type pi|opencode] [--provider ID] [--model ID] [--opencode-config PATH] [--profile ID|PATH] [--timeout-ms N|default] [--max-tool-calls N|default]',
+    flags: [
+      { flag: '--worker NAME', description: 'worker to create or change', required: true },
+      { flag: '--provider ID', description: 'provider id; required with --model when creating' },
+      { flag: '--model ID', description: 'model id; the profile is matched on this exact route' },
+      { flag: '--profile ID|PATH', description: 'explicit profile, required when several match the route' },
+      { flag: '--type pi|opencode', description: 'worker type; a new worker is pi unless told otherwise, and an existing worker keeps its type' },
+      { flag: '--opencode-config PATH', description: 'absolute path to the OpenCode config file that defines the provider; required for an opencode worker, refused for pi' },
+      { flag: '--timeout-ms N|default', description: 'time one run may take before it is stopped, 1 to 3600000 (default 600000); "default" removes the setting' },
+      { flag: '--max-tool-calls N|default', description: 'tool calls one run may make, 1 to 10000 (default 100); "default" removes the setting' },
+    ],
+    example: 'tinysdd worker set --worker coder --provider pi --model qwen3-30b',
+  },
+  {
+    command: 'worker remove',
+    group: 'Worker config',
+    summary: 'Remove a worker from .tinysdd/config.json; refused for the default worker, one that open tasks or the config name, or that is running.',
+    usage: 'tinysdd [--json] [--project PATH] worker remove --worker NAME',
+    flags: [{ flag: '--worker NAME', description: 'worker to remove', required: true }],
+    example: 'tinysdd worker remove --worker old-coder',
+  },
+  {
+    command: 'worker default',
+    group: 'Worker config',
+    summary: 'Choose the default worker, the one tasks without a worker of their own start with.',
+    usage: 'tinysdd [--json] [--project PATH] worker default --worker NAME',
+    flags: [{ flag: '--worker NAME', description: 'worker of .tinysdd/config.json to make the default', required: true }],
+    example: 'tinysdd worker default --worker coder',
+  },
+  {
     command: 'worker settings',
     group: 'Worker',
     summary: 'Inspect the effective model settings a worker entry would use.',
@@ -636,7 +685,7 @@ const FLOW = 'setup → init → task add → task approve → worker start → 
 const NOTE = [
   // The change stage commands carry no top-level row so the overview stays on one screen.
   'Change stages (brief, design, slices of a feature, approved by the operator): `change new|list|status|approve|skip|register`; run `tinysdd change --help`.',
-  'Usage phases: specify, research, plan, slice, write-tests, review, rescue.',
+  'Worker config (change a project\'s workers; set and remove refuse while a launch of that worker runs): `worker set|remove|default`; run `tinysdd worker --help`.',
   'Retired (closed or superseded) tasks leave `next`, cannot be approved, reviewed or dispatched, and are refused while open tasks depend on them.',
   '`task update` keeps shape history and requires explicit reapproval after bound inputs change. Accepted tasks cannot be updated; `task supersede` still refuses a current acceptance and open dependents.',
   'Workers return isolated candidates and patches; they never apply or accept them. `task apply` copies a reviewed run\'s retained eligible actual files into the project and records the run; apply before `task review`, because acceptance binds the project\'s files.',
@@ -663,7 +712,7 @@ export function topLevelHelp(version) {
     for (const entry of entries) lines.push(`  ${pad(entry.command, width)}  ${entry.summary}`);
     lines.push('');
   }
-  lines.push(`Global flags: ${GLOBAL_FLAGS.map((flag) => flag.flag).join(', ')}.`);
+  lines.push(`Global flags: ${GLOBAL_FLAGS.map((flag) => flag.flag).join(', ')}. Usage phases: specify, research, plan, slice, write-tests, review, rescue.`);
   lines.push('');
   lines.push(...NOTE);
   return `${lines.join('\n')}\n`;

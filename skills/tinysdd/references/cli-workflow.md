@@ -640,6 +640,55 @@ tinysdd worker start --task validation --worker qwen --json
 tinysdd worker status --id LAUNCH_ID --json
 ```
 
+Change workers of an existing project (writes only the worker keys of
+`.tinysdd/config.json`; `--json` prints `worker`, `created`, `changed`,
+`previous`, `current`, `profile` (`selectedBy`, `id`, `status`, `measured`),
+`defaultWorker`, `warnings` and the resulting `config`):
+
+```sh
+tinysdd worker set --worker NAME [--type pi|opencode] [--provider ID] [--model ID] [--opencode-config PATH] [--profile ID|PATH] [--timeout-ms N|default] [--max-tool-calls N|default]
+tinysdd worker default --worker NAME
+tinysdd worker remove --worker NAME
+```
+
+`worker set` creates a worker (`--provider` and `--model` required; the first
+worker becomes the default) or changes the given fields and keeps the rest.
+`--type opencode` needs `--opencode-config` (absolute path of the OpenCode config
+file); that flag is `INVALID_ARGUMENT` for a Pi worker, and `--type pi` on an
+OpenCode worker drops the path. Profiles match on the model route for both types. A
+new model takes the single profile measured on its exact route
+(`PROFILE_MATCH_AMBIGUOUS`: rerun with `--profile ID`; `PROFILE_ROUTE_MISMATCH`
+for a foreign profile); with none the worker has no profile and the old one is
+dropped, announced in `warnings`; no settings are invented. Refusals:
+`WORKER_LAUNCH_RUNNING` (all three commands except `default`; wait or
+`worker stop`), `WORKER_LOCAL_OVERRIDE` (`set` and `remove` when
+`config.local.json` defines the worker; `default` when it sets `defaultWorker`),
+`WORKER_NOT_FOUND`, `INVALID_ARGUMENT`, `CONFIG_MISSING`; `worker remove` also
+`WORKER_IS_DEFAULT` (run `worker default` first), `WORKER_REFERENCED`
+(`workerTiers`, a phase gate or a local `defaultWorker` names it) and
+`WORKER_IN_USE` (an open task names it; `task update --worker` needs a new
+approval, or close the task). Approvals bind the task's worker name, not the
+worker's provider, model or profile, so a change keeps every approval current;
+the next `worker start` uses the new settings, existing runs keep what they
+recorded, and a qualification of the old identity no longer matches (a warning,
+a refusal in `enforce` mode). A foreground `worker run` is invisible to the
+commands.
+
+An agent changes a worker's provider, model, profile or limits only when the
+operator has decided that change, and reports every change it makes. Adding or
+removing a worker, changing its type, and setting the default worker are also
+the operator's decisions. Approvals
+stay current after a change, so nothing else tells the operator which settings
+the next start uses.
+
+`--timeout-ms N` and `--max-tool-calls N` set `limits.timeoutMs` (1 to
+3600000, default 600000) and `limits.maxToolCalls` (1 to 10000, default 100)
+with the config loader's rules and leave the other `limits` keys alone; the
+value `default` removes the key, so the default (or the profile's limit) applies
+again. `config show` reports the effective values under `config.workers.<name>.limits`
+and where each comes from under `provenance.workers.<name>.limitSources`
+(`worker`, `profile` or `default`).
+
 Worker per task and escalation:
 
 A task can name the worker that should run it, chosen by the preparing model:
@@ -702,20 +751,29 @@ location, settings and the newest whole-suite baseline pass@1/pass@2. `init
 --model MODEL` writes the one profile measured on that route to
 `workers.NAME.profile`; several matches fail with `PROFILE_MATCH_AMBIGUOUS`
 (rerun with `--profile ID`), no match writes the worker without a profile.
-`init --profile` for another route fails with `PROFILE_ROUTE_MISMATCH`.
+`init --profile` for another route fails with `PROFILE_ROUTE_MISMATCH`;
+`worker set --profile` changes it later.
 `tinysdd profiles new` asks configuration questions only (or takes `--route`,
 `--id`, `--context-window`, `--parallel`, `--max-tokens`, `--timeout-ms`,
-`--thinking`, `--family`, `--quantization`, `--server`) and writes a `proposed`
-profile to `~/.config/tiny-sdd/profiles/`; the route is required (with `--json` or
-without a terminal, pass `--route`), and an id
-that already exists in any profile location fails with `PROFILE_EXISTS`.
-`--thinking` accepts `off`, `minimal`, `low`, `medium` or `high`.
+`--thinking`, `--reasoning`, `--thinking-format`, `--supports-developer-role`,
+`--thinking-token-budget-field`, `--thinking-budget-minimal|low|medium|high`,
+`--family`, `--quantization`, `--server`) and writes a `proposed` profile to
+`~/.config/tiny-sdd/profiles/`; the route is required (with `--json` or without
+a terminal, pass `--route`), and an id that already exists in any profile
+location fails with `PROFILE_EXISTS`. `--thinking` accepts `off`, `minimal`,
+`low`, `medium` or `high`. `tinysdd profiles import --file PATH` validates a
+full profile document and writes it to the same directory. It fails with
+`INVALID_FILE` for a missing, directory, non-regular or oversized file,
+`PROFILE_INVALID` for malformed JSON or an unsafe id, and `PROFILE_EXISTS` when
+the id is already in a profile location; an existing file is never overwritten.
 
 If a worker omits `limits.timeoutMs` or `limits.maxToolCalls`, the effective
 defaults are 600000 ms (10 minutes; range 1–3600000) and 100 tool calls (range
 1–10000). `limits.maxCheckRuns` defaults to 12 (range 1–20); `firstWriteMs`
 remains opt-in and must stay below `timeoutMs`. Inspect the resolved values before
-dispatch when a project uses an explicit budget.
+dispatch when a project uses an explicit budget. `worker set` refuses a
+limit that conflicts with the worker's profile (`PROFILE_LIMIT_CONFLICT`) and writes
+nothing, as `config show` would fail on it.
 
 Worker mode requires Linux with bubblewrap or macOS with `sandbox-exec`; a `pi`
 worker also needs Pi in

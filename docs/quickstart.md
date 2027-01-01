@@ -1051,8 +1051,73 @@ For a new project configuration:
 tinysdd init --worker qwen --provider titan --model titan/llamacpp/qwen3.6-35b-a3b-256k
 ```
 
-For an already initialized project, edit `.tinysdd/config.json` deliberately;
-re-running init does not replace it. A configuration with two named workers:
+For an already initialized project, re-running `init` does not replace the
+config. Use the worker commands, which write only the worker keys of
+`.tinysdd/config.json` and take the profile the same way `init` does:
+
+```sh
+tinysdd worker set --worker gemma --provider titan --model titan/llamacpp/gemma4-26b-a4b-256k
+tinysdd worker set --worker qwen --model titan/llamacpp/qwen3.6-35b-a3b-256k   # change the model of qwen
+tinysdd worker set --worker qwen --profile qwen36-v1                          # pick a profile explicitly
+tinysdd worker set --worker qwen --timeout-ms 1800000 --max-tool-calls 250   # a slow model needs longer; `default` removes a limit
+tinysdd worker set --worker oc --type opencode --opencode-config /abs/opencode.json --provider lab --model qwen3   # an OpenCode worker
+tinysdd worker default --worker gemma
+tinysdd worker remove --worker qwen
+```
+
+`worker set` creates a worker (it needs `--provider` and `--model`; the first
+worker of a project also becomes the default) or changes the given fields of an
+existing one and keeps every other key (`limits`, `skills`, ...). `--type
+pi|opencode` picks the worker type (a new worker is Pi unless told otherwise; an
+existing one keeps its type). An OpenCode worker needs `--opencode-config`, the
+absolute path of the OpenCode config file that defines its provider; the path is
+refused for a Pi worker (`INVALID_ARGUMENT`), and switching an OpenCode worker
+to Pi drops it and says so in `warnings`. Profiles are matched on the model
+route, not on the worker type, so they work the same for both types (the
+OpenCode runner ignores the profile settings it does not support and says so at
+preflight). `init` only creates a Pi worker; for an OpenCode worker run `init`
+without worker flags, then `worker set --type opencode`. A new model
+gets the one profile measured on exactly that route; several matches fail with
+`PROFILE_MATCH_AMBIGUOUS` (rerun with `--profile ID`), a profile of another
+route with `PROFILE_ROUTE_MISMATCH`. A model with no profile leaves the worker
+without one (the old profile is dropped and the result says so; TinySDD never
+invents model settings); create one with `tinysdd profiles new`. Changing only
+the provider keeps the profile. `--json` prints the changed worker (`created`,
+`changed`, `previous`, `current`, `profile` with `selectedBy`, `id`, `status`
+and `measured`, `warnings`) and the resulting `config`.
+
+`--timeout-ms N` and `--max-tool-calls N` set `limits.timeoutMs` (1 to
+3600000, default 600000) and `limits.maxToolCalls` (1 to 10000, default 100)
+with the config loader's rules and leave the other `limits` keys alone; the
+value `default` removes the key, so the default (or the profile's limit) applies
+again. `config show` reports the effective values under `config.workers.<name>.limits`
+and where each comes from under `provenance.workers.<name>.limitSources`
+(`worker`, `profile` or `default`).
+
+`set` and `remove` refuse while a launch of that worker is running
+(`WORKER_LAUNCH_RUNNING`; wait or `worker stop`). `default` does not check
+launches. `set` and `remove` refuse while `config.local.json` defines the same
+worker (`WORKER_LOCAL_OVERRIDE`). `default` refuses while `config.local.json`
+sets `defaultWorker` (`WORKER_LOCAL_OVERRIDE`).
+`worker remove` also refuses the default worker (`WORKER_IS_DEFAULT`: choose
+another with `worker default`, or add one first), a worker named by
+`workerTiers`, a phase gate or a local `defaultWorker` (`WORKER_REFERENCED`),
+and a worker that an open task names (`WORKER_IN_USE`: move the task with `task update --worker`, which
+needs a new approval, or close it). An unknown worker is `WORKER_NOT_FOUND`.
+
+What a change means for approved tasks: an approval binds the task's worker
+*name* (`task add --worker`), not the worker's provider, model or profile, so
+changing a worker, or the default worker, leaves every approval current and
+nothing has to be approved again. The next `worker start` of a task resolves
+the worker as configured then, so it uses the new model; runs that already
+exist keep the settings they recorded, and their review, apply and acceptance
+are untouched. A recorded qualification is bound to the worker's identity: after
+a model change it no longer matches and is warned about or, in `enforce` mode,
+refused at the next start until it is qualified again. Nothing about an
+existing refusal is loosened. A foreground `worker run` is not tracked as a
+launch, so the commands cannot see it; do not change a worker while one runs.
+
+A configuration with two named workers, as it looks in the file:
 
 ```json
 {
@@ -1214,17 +1279,24 @@ measured on exactly that route:
 - none: the worker is written without a profile and `init` says so.
 
 `init --profile ID|PATH` selects one explicitly; a profile measured on another
-route fails with `PROFILE_ROUTE_MISMATCH`. To change the profile later, edit
-`workers.NAME.profile` in `.tinysdd/config.json`.
+route fails with `PROFILE_ROUTE_MISMATCH`. To change the profile later, use
+`tinysdd worker set --worker NAME --profile ID|PATH`.
 
 For a model without a registry entry, `tinysdd profiles new` asks for the
 route, id, context window, parallel slots, `maxTokens`, timeout, thinking,
-family, quantization and server (empty skips a question), and writes a
+reasoning, family, quantization and server (empty skips a question), and writes a
 `proposed` profile to `~/.config/tiny-sdd/profiles/<id>.json`. Flags such as
-`--route`, `--max-tokens` and `--timeout-ms` answer questions without a
-terminal. Add instructions to its `instructions` field yourself. Contribute a
-benchmarked profile to the shared registry with a PR to the repository's
-`profiles/`.
+`--route`, `--max-tokens`, `--timeout-ms`, `--reasoning true|false`,
+`--thinking-format` and `--thinking-budget-low` answer questions without a
+terminal. `tinysdd profiles import --file PATH` validates and copies a full
+profile JSON file (for example one from the repository's `profiles/` catalog)
+into the same directory. It refuses a missing, directory or non-regular file, or a
+file over 1 MiB, with `INVALID_FILE`; malformed JSON or an id that is not a valid
+profile id with `PROFILE_INVALID`; and an id that already exists in any profile
+location with `PROFILE_EXISTS`, leaving the existing file unchanged. Add
+instructions to its `instructions` field yourself.
+Contribute a benchmarked profile to the shared registry with a PR to the
+repository's `profiles/`.
 
 Before a launch, TinySDD compares the requested thinking level with what Pi will
 actually send for that model entry (rules read from pi-ai 1.5.2; the thinking-budget,
