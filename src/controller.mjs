@@ -1274,10 +1274,10 @@ async function inspectTaskUncached(projectRoot, state, task, nextSeen, cache) {
 function assertDependenciesExist(state, id, dependencies) {
   for (const dependency of dependencies) {
     if (dependency === id) throw tinyError('DEPENDENCY_CYCLE', `task ${id} cannot depend on itself`);
-    if (!Object.hasOwn(state.tasks, dependency)) throw tinyError('DEPENDENCY_NOT_FOUND', `dependency task does not exist: ${dependency}`);
+    if (!Object.hasOwn(state.tasks, dependency)) throw tinyError('DEPENDENCY_NOT_FOUND', `task ${id} depends on ${dependency}, which is not registered`, { taskId: id, dependency });
     // A retired dependency never becomes accepted, so the new task would stay blocked.
     const retired = state.tasks[dependency];
-    if (retired.closure) throw tinyError('DEPENDENCY_CLOSED', `dependency task ${dependency} is ${closureLabel(retired)}`, publicClosure(retired.closure));
+    if (retired.closure) throw tinyError('DEPENDENCY_CLOSED', `task ${id} depends on ${dependency}, which is ${closureLabel(retired)}`, { ...publicClosure(retired.closure), taskId: id, dependency });
   }
   const graph = Object.create(null);
   for (const [taskId, task] of Object.entries(state.tasks)) graph[taskId] = task.dependsOn;
@@ -1489,7 +1489,7 @@ async function launchRunning(pid, directory) {
 }
 
 // Launches of this worker that have no result and whose launcher is still alive.
-async function runningLaunches(root, workerName) {
+async function runningLaunches(root, workerName, { taskId } = {}) {
   const directory = await assertInternalPath(root, ['.tinysdd', 'launches'], { allowMissing: true });
   let names;
   try {
@@ -1501,7 +1501,8 @@ async function runningLaunches(root, workerName) {
   const running = [];
   for (const name of names.sort()) {
     const request = await readJsonFile(join(directory, name, 'request.json'), { code: 'LAUNCH_MALFORMED' }).catch(() => null);
-    if (request?.value?.worker !== workerName || request.value.id !== name) continue;
+    const matches = taskId === undefined ? request?.value?.worker === workerName : request?.value?.taskId === taskId;
+    if (!matches || request.value.id !== name) continue;
     if (await readJsonFile(join(directory, name, 'result.json'), { code: 'LAUNCH_MALFORMED' }).catch(() => null)) continue;
     const { pid, status, requestedAt } = request.value;
     const starting = status === 'starting' && Date.now() - Date.parse(requestedAt) < LAUNCH_STARTING_GRACE_MS;
@@ -1819,6 +1820,250 @@ export async function updateTask(projectRoot, options = {}) {
     }
     task.revisions = [...(task.revisions ?? []), revision];
     return { task: publicTask(task, await inspectTask(root, state, task)), revision: structuredClone(revision), sizing: taskSizing(task.allow, compiled, parsedChecks) };
+  });
+}
+
+// ---- Re-cut of a registered slice plan (#304). The diff below only reads. The
+// update runs under the state lock: it checks everything first, writes the
+// registered copies, then saves the state. An error after the copies were
+// written restores them (mutateState runs the undo steps), so a failed action
+// leaves the files as they were.
+
+const PLAN_FIELDS = ['brief', 'context', 'checks', 'allow', 'protect', 'preparation', 'dependsOn', 'worker'];
+const COPY_FIELDS = ['brief', 'context', 'checks'];
+const BLOCKING_PLAN_STATUSES = ['closed', 'active'];
+
+const sortedList = (values) => [...(values ?? [])].sort();
+const sameList = (left, right) => stableStringify(sortedList(left)) === stableStringify(sortedList(right));
+
+async function registeredCopyDigest(root, path) {
+  const absolute = await assertInternalPath(root, path.split('/'), { allowMissing: true });
+  try {
+    return sha256(await readFile(absolute));
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+// Preparation entries in the shape the registration plan and the task record use, sorted by path.
+function preparationView(entries) {
+  return (entries ?? [])
+    .map((entry) => (entry.exists === true
+      ? { path: entry.path, exists: true, bytes: entry.bytes, sha256: entry.sha256 }
+      : { path: entry.path, exists: false }))
+    .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+}
+
+// The fields of one task that differ from its slice. An accepted task is compared on
+// its own brief, context, checks, allowed paths, own protect entries, dependsOn and
+// worker only: the preparation list of the whole change is not a reason to name it.
+async function taskPlanChanges(root, task, item, source, accepted, preparationPaths) {
+  const changes = {};
+  for (const key of COPY_FIELDS) {
+    const storedPath = task[key];
+    const from = storedPath === undefined ? null : await registeredCopyDigest(root, storedPath);
+    const to = sha256(source[key].text);
+    if (storedPath === item[key] && from === to) continue;
+    changes[key] = { path: item[key], ...(storedPath === item[key] ? {} : { registered: storedPath ?? null }), source: source[key].path, from, to };
+  }
+  if (!sameList(task.allow, item.allow)) changes.allow = { from: sortedList(task.allow), to: sortedList(item.allow) };
+  const storedProtect = task.protect ?? [];
+  const plannedProtect = item.protect ?? [];
+  if (accepted) {
+    // A slice's own protect entries are also preparation paths, so they are told apart by what is missing or dropped.
+    const missingOwn = source.protect.filter((path) => !storedProtect.includes(path));
+    const dropped = storedProtect.filter((path) => !plannedProtect.includes(path) && !preparationPaths.has(path));
+    if (missingOwn.length > 0 || dropped.length > 0) changes.protect = { from: sortedList(storedProtect), to: sortedList(plannedProtect) };
+  } else {
+    if (!sameList(storedProtect, plannedProtect)) changes.protect = { from: sortedList(storedProtect), to: sortedList(plannedProtect) };
+    // An open task keeps the preparation bytes its approval binds; a change here is listed, so a new file never stays unseen.
+    const from = preparationView(task.preparation);
+    const to = preparationView(item.preparation);
+    if (stableStringify(from) !== stableStringify(to)) changes.preparation = { from, to };
+  }
+  if (!sameList(task.dependsOn, item.dependsOn)) changes.dependsOn = { from: sortedList(task.dependsOn), to: sortedList(item.dependsOn) };
+  if (item.worker !== undefined && (task.worker !== item.worker || (task.workerReason ?? null) !== (item.workerReason ?? null))) {
+    changes.worker = {
+      from: { worker: task.worker ?? null, workerReason: task.workerReason ?? null },
+      to: { worker: item.worker, workerReason: item.workerReason ?? null },
+    };
+  }
+  return changes;
+}
+
+// The shape a planned slice gives its task. A worker the slice does not name stays as the operator chose it.
+function planShape(item, existing) {
+  return normalizeTaskShape({
+    brief: item.brief,
+    context: item.context,
+    checks: item.checks,
+    dependsOn: item.dependsOn,
+    allow: item.allow,
+    protect: item.protect,
+    preparation: item.preparation,
+    worker: item.worker ?? existing?.worker,
+    workerReason: item.worker !== undefined ? item.workerReason : existing?.workerReason,
+  });
+}
+
+// Read-only. `plan` is the registration plan of the change; `sources` maps each
+// slice id to its brief, context and checks text and its own protect entries.
+// Returns the open tasks to renew, the tasks named but not renewed, the planned
+// slices that are not registered yet, and the digest of that list.
+export async function planRegistrationDiff(projectRoot, state, { feature, plan, sources }) {
+  const root = await canonicalProjectRoot(projectRoot);
+  const planned = new Set(plan.map((item) => item.id));
+  const preparationPaths = new Set(plan.flatMap((item) => item.preparation.map((entry) => entry.path)));
+  const updates = [];
+  const named = [];
+  const news = [];
+  const alreadyRegistered = [];
+  for (const item of plan) {
+    const task = state.tasks[item.id];
+    if (!task) {
+      news.push(item.id);
+      continue;
+    }
+    if ((task.feature ?? null) !== feature) throw tinyError('CHANGE_TASK_CONFLICT', `task ${item.id} already exists and belongs to ${task.feature === undefined ? 'no feature' : `feature ${task.feature}`}, not ${feature}; nothing was written`, { taskId: item.id, feature: task.feature ?? null });
+    alreadyRegistered.push(item.id);
+    if (task.closure) {
+      named.push({ id: item.id, status: 'closed', message: `planned slice ${item.id} is ${closureLabel(task)}; a closed task keeps its id, so the slice needs a new id`, command: null });
+      continue;
+    }
+    const accepted = task.review?.verdict === 'accepted';
+    const changes = await taskPlanChanges(root, task, item, sources.get(item.id), accepted, preparationPaths);
+    if (Object.keys(changes).length === 0) continue;
+    const fields = PLAN_FIELDS.filter((field) => changes[field] !== undefined);
+    if (accepted) {
+      named.push({ id: item.id, status: 'accepted', fields, changes, message: `accepted: it keeps its acceptance and is not renewed`, command: `tinysdd task supersede --id ${item.id} --with NEW_ID --by OPERATOR --reason TEXT` });
+      continue;
+    }
+    updates.push({ id: item.id, status: 'open', fields, changes });
+    for (const launch of await runningLaunches(root, undefined, { taskId: item.id })) {
+      named.push({ id: item.id, status: 'active', launch: launch.id, message: `a worker launch ${launch.id} of task ${item.id} is still running; it is refused until it stops`, command: `tinysdd worker stop --id ${launch.id}` });
+    }
+  }
+  for (const task of Object.values(state.tasks)) {
+    if (task.feature !== feature || task.closure || planned.has(task.id)) continue;
+    const accepted = task.review?.verdict === 'accepted';
+    named.push({ id: task.id, status: 'removed', accepted, message: `no longer in the plan of ${feature}`, command: accepted ? `tinysdd task supersede --id ${task.id} --with NEW_ID --by OPERATOR --reason TEXT` : `tinysdd task close --id ${task.id} --by OPERATOR --reason TEXT` });
+  }
+  const list = {
+    feature,
+    updates: updates.map(({ id, fields, changes }) => ({ id, fields, changes })),
+    named: named.map(({ id, status, fields, changes, launch }) => ({ id, status, fields: fields ?? [], changes: changes ?? null, launch: launch ?? null })),
+    news: news.slice().sort(),
+  };
+  const empty = updates.length === 0 && named.length === 0 && news.length === 0;
+  return { updates, named, news, alreadyRegistered, digest: empty ? null : digestJson(list) };
+}
+
+export function assertPlanGraph(graph, touched) {
+  for (const id of touched) {
+    for (const dependency of graph.get(id).dependsOn) {
+      if (dependency === id) throw tinyError('DEPENDENCY_CYCLE', `task ${id} cannot depend on itself`);
+      const target = graph.get(dependency);
+      if (!target) throw tinyError('DEPENDENCY_NOT_FOUND', `task ${id} depends on ${dependency}, which is not registered`, { taskId: id, dependency });
+      if (target.closed) throw tinyError('DEPENDENCY_CLOSED', `task ${id} depends on ${dependency}, which is ${target.label}`, { taskId: id, dependency });
+    }
+  }
+  // Depth-first search over the whole final graph, so a cycle through untouched tasks is found too.
+  const done = new Set();
+  const visit = (id, path) => {
+    if (done.has(id)) return;
+    if (path.includes(id)) throw tinyError('DEPENDENCY_CYCLE', `dependency cycle in the plan: ${[...path.slice(path.indexOf(id)), id].join(' -> ')}`, { cycle: [...path.slice(path.indexOf(id)), id] });
+    for (const dependency of graph.get(id)?.dependsOn ?? []) visit(dependency, [...path, id]);
+    done.add(id);
+  };
+  for (const id of touched) visit(id, []);
+}
+
+// Renew the open tasks the plan changed and register its new slices, in one
+// action. Nothing is written unless the digest equals the list the operator saw
+// and every check passes; the registered copies go first, the state last.
+export async function applyPlanUpdate(projectRoot, options = {}) {
+  const { feature, plan, sources, by, reason } = options;
+  const digest = options.digest ?? null;
+  const root = await canonicalProjectRoot(projectRoot);
+  const items = new Map(plan.map((item) => [item.id, item]));
+  return mutateState(root, async (state, _info, onUndo) => {
+    const diff = await planRegistrationDiff(root, state, { feature, plan, sources });
+    const blocking = diff.named.filter((item) => BLOCKING_PLAN_STATUSES.includes(item.status));
+    const closed = blocking.find((item) => item.status === 'closed');
+    if (closed) throw tinyError('CHANGE_TASK_CLOSED', `${closed.message}; nothing was written`, { taskId: closed.id, blocking: blocking.map(({ id, status }) => ({ id, status })) });
+    const running = blocking.find((item) => item.status === 'active');
+    if (running) throw tinyError('WORKER_LAUNCH_RUNNING', `${running.message}; nothing was written. Stop it with tinysdd worker stop --id ${running.launch}, then run the update again`, { taskId: running.id, launches: blocking.filter((item) => item.status === 'active').map((item) => item.launch) });
+    if (digest !== diff.digest) {
+      throw tinyError('CHANGE_REGISTER_DIGEST_MISMATCH', `the plan differences of ${feature} are now digest ${diff.digest ?? 'none'}, not ${digest ?? 'none'}; review them with change register and pass that digest`, { expected: digest, actual: diff.digest });
+    }
+    const touched = [...diff.updates.map((item) => item.id), ...diff.news];
+    const shapes = new Map(touched.map((id) => [id, planShape(items.get(id), state.tasks[id])]));
+    const graph = new Map(Object.entries(state.tasks).map(([id, task]) => [id, { dependsOn: task.dependsOn, closed: Boolean(task.closure), label: task.closure ? closureLabel(task) : '' }]));
+    for (const id of touched) graph.set(id, { dependsOn: shapes.get(id).dependsOn, closed: false, label: '' });
+    assertPlanGraph(graph, touched);
+    for (const update of diff.updates) assertNoNewReviewAllow(shapes.get(update.id).allow, state.tasks[update.id].allow);
+    for (const id of diff.news) assertNoNewReviewAllow(shapes.get(id).allow);
+    await assertInternalPath(root, ['.tinysdd', 'tasks'], { allowMissing: true });
+    const writes = [
+      ...diff.updates.flatMap((update) => COPY_FIELDS.filter((key) => update.changes[key]).map((key) => ({ path: items.get(update.id)[key], text: sources.get(update.id)[key].text }))),
+      ...diff.news.flatMap((id) => COPY_FIELDS.map((key) => ({ path: items.get(id)[key], text: sources.get(id)[key].text }))),
+    ];
+    for (const write of writes) {
+      const absolute = join(root, ...write.path.split('/'));
+      const previous = await readFile(absolute).catch((error) => {
+        if (error?.code === 'ENOENT') return null;
+        throw tinyError('WRITE_FAILED', `could not read ${write.path} before replacing it (${error?.code ?? 'error'}); nothing after it was written`, { path: write.path });
+      });
+      if (previous !== null && sha256(previous) === sha256(write.text)) continue;
+      onUndo(async () => {
+        if (previous === null) await rm(absolute, { force: true });
+        else await atomicWriteFile(absolute, previous);
+      });
+      await atomicWriteFile(absolute, write.text);
+    }
+    const timestamp = nowIso();
+    const warnings = [];
+    for (const update of diff.updates) {
+      const task = state.tasks[update.id];
+      const shape = shapes.get(update.id);
+      const validated = await validateTaskInputs(root, shape);
+      if (validated.preparation.length > 0) shape.preparation = validated.preparation;
+      else delete shape.preparation;
+      const previous = taskShape(task);
+      const revision = { revisedAt: timestamp, by, reason, previous };
+      if (task.applied) {
+        revision.previous.applied = structuredClone(task.applied);
+        delete task.applied;
+      }
+      for (const field of TASK_SHAPE_FIELDS) {
+        if (shape[field] === undefined) delete task[field];
+        else task[field] = shape[field];
+      }
+      task.revisions = [...(task.revisions ?? []), revision];
+      // The approval bound the previous shape and bytes; the operator approves the renewed task again.
+      delete task.approval;
+      const sizing = taskSizing(shape.allow, validated.compiled, validated.checks);
+      sizing.warnings.push(...await citedFileWarnings(root, state, task));
+      for (const message of sizing.warnings) warnings.push({ taskId: update.id, message });
+    }
+    for (const id of diff.news) {
+      const shape = shapes.get(id);
+      const validated = await validateTaskInputs(root, shape);
+      if (validated.preparation.length > 0) shape.preparation = validated.preparation;
+      else delete shape.preparation;
+      state.tasks[id] = { id, feature, ...shape, createdAt: timestamp, approval: undefined, review: undefined };
+      const sizing = taskSizing(shape.allow, validated.compiled, validated.checks);
+      sizing.warnings.push(...await citedFileWarnings(root, state, state.tasks[id]));
+      for (const message of sizing.warnings) warnings.push({ taskId: id, message });
+    }
+    return {
+      updated: diff.updates.map((item) => item.id),
+      registered: diff.news,
+      alreadyRegistered: diff.alreadyRegistered,
+      digest,
+      warnings,
+    };
   });
 }
 

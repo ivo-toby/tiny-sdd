@@ -8,9 +8,11 @@ import { join } from 'node:path';
 
 import {
   addTask,
+  applyPlanUpdate,
   confirmationPlanFor,
   inspectTaskStatus,
   mutateControllerState,
+  planRegistrationDiff,
   readControllerState,
   retainedCopyIndex,
 } from './controller.mjs';
@@ -500,6 +502,17 @@ export async function changeStatus(projectRoot, options = {}) {
       ? await approvableReport(root, id, view, doc)
       : null;
   }
+  // A re-cut plan that the registered tasks do not follow yet: name the next step, even when every document is approved.
+  const differences = await planDifferences(root, id);
+  if (differences !== null && differences.updates.length + differences.named.length + differences.news.length > 0) {
+    view.registration.differences = {
+      digest: differences.digest,
+      open: differences.updates.map((item) => item.id),
+      named: differences.named.map((item) => ({ id: item.id, status: item.status })),
+      news: differences.news,
+    };
+    view.next = 'register';
+  }
   return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, ...view, confirmation: await confirmationView(root, state, id) };
 }
 
@@ -587,9 +600,54 @@ export async function skipChangeDocument(projectRoot, options = {}) {
   });
 }
 
-/** Register every slice of an approved change as a task, dependencies first. */
+// What the plan diff names, as the operator reads it: one entry per task.
+function describeDifference(item) {
+  return { id: item.id, status: item.status, fields: item.fields ?? [], changes: item.changes ?? null, ...(item.message === undefined ? {} : { message: item.message }), ...(item.command === undefined || item.command === null ? {} : { command: item.command }) };
+}
+
+function plannedSources(validated) {
+  return new Map(validated.slices.map((slice) => [slice.value.id, {
+    brief: { path: slice.value.brief, text: slice.brief.text },
+    context: { path: slice.value.context, text: slice.context.text },
+    checks: { path: slice.value.checks, text: slice.checks.text },
+    protect: [...(slice.value.protect ?? [])].sort(),
+  }]));
+}
+
+/** Differences between the registered tasks and the approved slices, or null while a document is not settled. Reads only. */
+export async function planDifferences(projectRoot, id) {
+  try {
+    const root = await canonicalProjectRoot(projectRoot);
+    const state = await readControllerState(root);
+    const events = await readEvents(root);
+    const view = await inspect(root, id, state, events);
+    if (!CHANGE_DOCUMENTS.every((doc) => settled(view.documents[doc]))) return null;
+    const validated = await validateDocument(root, id, 'slices');
+    return await planRegistrationDiff(root, state, { feature: id, plan: validated.registrationPlan, sources: plannedSources(validated) });
+  } catch {
+    // A change that cannot be read is reported by change status and change validate, not by the status that asks.
+    return null;
+  }
+}
+
+/**
+ * Register every slice of an approved change as a task, dependencies first. Without
+ * `update`, only new slices are registered and the differences of registered tasks are
+ * listed. With `update` (and the digest of that list), the open tasks the plan changed
+ * are renewed in the same action (#304).
+ */
 export async function registerChange(projectRoot, options = {}) {
   const id = validateChangeId(options.id);
+  const update = options.update === true;
+  if (!update && ['by', 'reason', 'digest'].some((key) => options[key] !== undefined)) {
+    throw tinyError('INVALID_ARGUMENT', '--by, --reason and --digest go with --update');
+  }
+  const by = update ? requireText(options.by, 'update by').trim() : undefined;
+  const reason = update ? requireText(options.reason, 'update reason').trim() : undefined;
+  const digest = update && options.digest !== undefined ? options.digest : null;
+  if (digest !== null && (typeof digest !== 'string' || !DIGEST_PATTERN.test(digest))) {
+    throw tinyError('INVALID_DIGEST', '--digest must be the 64-character lowercase SHA-256 digest shown by `change register`', { digest });
+  }
   const root = await canonicalProjectRoot(projectRoot);
   const state = await readControllerState(root);
   const events = await readEvents(root);
@@ -626,14 +684,27 @@ export async function registerChange(projectRoot, options = {}) {
     }
   }
   await assertInternalPath(root, ['.tinysdd', 'tasks'], { allowMissing: true });
+  const sources = plannedSources(validated);
+  const warningsOfPlan = validated.warnings.map((warning) => ({ message: warning.message, code: warning.code }));
+  if (update) {
+    const done = await applyPlanUpdate(root, { feature: id, plan, sources, by, reason, digest });
+    const after = await inspect(root, id, await readControllerState(root), events);
+    return {
+      schemaVersion: CHANGE_STAGE_SCHEMA_VERSION,
+      id,
+      registered: done.registered,
+      alreadyRegistered: done.alreadyRegistered,
+      updated: done.updated,
+      differences: [],
+      digest: done.digest,
+      warnings: [...done.warnings.map((warning) => ({ taskId: warning.taskId, message: warning.message })), ...warningsOfPlan],
+      stage: after.stage,
+    };
+  }
   const registered = [];
-  const alreadyRegistered = [];
   const warnings = [];
   for (const item of plan) {
-    if (state.tasks[item.id]) {
-      alreadyRegistered.push(item.id);
-      continue;
-    }
+    if (state.tasks[item.id] !== undefined) continue;
     const slice = validated.slices.find((candidate) => candidate.value.id === item.id);
     try {
       for (const [path, file] of [[item.brief, slice.brief], [item.context, slice.context], [item.checks, slice.checks]]) {
@@ -660,9 +731,21 @@ export async function registerChange(projectRoot, options = {}) {
       throw tinyError(typeof error?.code === 'string' ? error.code : 'CHANGE_REGISTER_FAILED', `registering task ${item.id} failed: ${error instanceof Error ? error.message : String(error)}. Registered before the failure: ${registered.join(', ') || 'none'}; rerun \`change register\` after fixing it`, { taskId: item.id, registered, cause: error?.details });
     }
   }
+  // The list is read again after the new slices were registered: its digest is the one `change register --update` checks.
   const stateAfter = await readControllerState(root);
   const after = await inspect(root, id, stateAfter, events);
-  return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, id, registered, alreadyRegistered, warnings: [...warnings, ...validated.warnings.map((warning) => ({ message: warning.message, code: warning.code }))], stage: after.stage };
+  const diff = await planRegistrationDiff(root, stateAfter, { feature: id, plan, sources });
+  return {
+    schemaVersion: CHANGE_STAGE_SCHEMA_VERSION,
+    id,
+    registered,
+    alreadyRegistered: plan.map((item) => item.id).filter((planned) => state.tasks[planned] !== undefined),
+    updated: [],
+    differences: [...diff.updates, ...diff.named].map(describeDifference),
+    digest: diff.digest,
+    warnings: [...warnings, ...warningsOfPlan],
+    stage: after.stage,
+  };
 }
 
 /**
