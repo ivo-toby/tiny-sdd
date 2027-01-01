@@ -998,6 +998,23 @@ function preparationChanges(task, approval, facts, layout) {
   return changes;
 }
 
+// The preparation an accepted task's approval differs on from the given current
+// records (the validated preparation of its change). `ok` only when every
+// difference is one an acceptance keeps: a sibling file, or a shared document the
+// operator confirmed. Feature acceptance and archive use this, not a second set of rules.
+export function acceptedPreparationChanges(task, currentRecords) {
+  const bound = (task.preparation ?? []).map((entry) => entry.path).sort();
+  const current = currentRecords.map((record) => record.path).sort();
+  if (stableStringify(bound) !== stableStringify(current)) return { ok: false, changes: [], blocking: [] };
+  const facts = currentRecords.map((record) => (record.exists
+    ? { path: record.path, exists: true, bytes: record.bytes, sha256: record.sha256 }
+    : { path: record.path, exists: false }));
+  const approval = task.approval ?? { preparation: [] };
+  const changes = preparationChanges(task, approval, facts, task.approval ? changeLayoutFor(task, approval) : null);
+  const blocking = changes.filter((change) => !(change.kind === 'sibling' || (change.kind === 'shared' && change.confirmed)));
+  return { ok: blocking.length === 0, changes, blocking };
+}
+
 async function inspectTask(projectRoot, state, task, seen = new Set()) {
   if (seen.has(task.id)) throw tinyError('STATE_MALFORMED', `dependency cycle reaches ${task.id}`);
   const nextSeen = new Set(seen).add(task.id);

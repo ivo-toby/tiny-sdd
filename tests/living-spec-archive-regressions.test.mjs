@@ -10,6 +10,7 @@ import {
   addTask,
   approveTask,
   initProject,
+  mutateControllerState,
   reportFeature,
   reviewTask,
   withFeatureReport,
@@ -46,12 +47,31 @@ const requirementIds = {
   S5b: 'broker-s5b-async',
 };
 
-async function archiveFixture({ extraSpec = false, rootDescriptor = false, externalDraft = false } = {}) {
+// The copied fixture with its own folder as the project root (no examples/artifact-format prefix).
+async function rewriteFixturePaths(directory) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) await rewriteFixturePaths(path);
+    else {
+      const text = await readFile(path, 'utf8');
+      if (text.includes('examples/artifact-format/')) await writeFile(path, text.replaceAll('examples/artifact-format/', ''));
+    }
+  }
+}
+
+async function archiveFixture({ extraSpec = false, rootDescriptor = false, externalDraft = false, sliceBriefs = false, rootLayout = false } = {}) {
   const root = await mkdtemp(join(canonicalTmpdir, 'tinysdd-living-spec-archive-'));
-  await cp(examplesRoot, join(root, 'examples/artifact-format'), { recursive: true });
-  const sourceChangePath = 'examples/artifact-format/changes/broker-recut/change.json';
+  // rootLayout puts the change at changes/broker-recut, where acceptance reads the shared documents.
+  const pathPrefix = rootLayout ? '' : 'examples/artifact-format/';
+  if (rootLayout) {
+    await cp(examplesRoot, root, { recursive: true });
+    await rewriteFixturePaths(root);
+  } else {
+    await cp(examplesRoot, join(root, 'examples/artifact-format'), { recursive: true });
+  }
+  const sourceChangePath = `${pathPrefix}changes/broker-recut/change.json`;
   const changePath = rootDescriptor ? 'change.json' : sourceChangePath;
-  const specPath = 'examples/artifact-format/specs/broker.md';
+  const specPath = `${pathPrefix}specs/broker.md`;
   const base = await readFile(join(root, specPath), 'utf8');
   const changes = [];
   const outputLines = [];
@@ -83,8 +103,8 @@ async function archiveFixture({ extraSpec = false, rootDescriptor = false, exter
     specs: [{ spec: specPath, baseSha256: sha256(base), outputSha256: sha256(output), changes }],
   };
   if (extraSpec) {
-    const extraPath = 'examples/artifact-format/specs/extra.md';
-    const extraDeltaPath = 'examples/artifact-format/changes/broker-recut/deltas/extra.json';
+    const extraPath = `${pathPrefix}specs/extra.md`;
+    const extraDeltaPath = `${pathPrefix}changes/broker-recut/deltas/extra.json`;
     const extraText = 'Extra archived rule.\n';
     const extraDelta = {
       schemaVersion: 1,
@@ -105,7 +125,7 @@ async function archiveFixture({ extraSpec = false, rootDescriptor = false, exter
   if (rootDescriptor || extraSpec) {
     await writeFile(join(root, changePath), `${JSON.stringify(changeDocument, null, 2)}\n`);
   }
-  const draftPath = rootDescriptor ? 'merge-draft.json' : 'examples/artifact-format/changes/broker-recut/merge-draft.json';
+  const draftPath = rootDescriptor ? 'merge-draft.json' : `${pathPrefix}changes/broker-recut/merge-draft.json`;
   await writeFile(join(root, draftPath), `${JSON.stringify(draft, null, 2)}\n`);
   await mkdir(join(root, 'docs'), { recursive: true });
   await writeFile(join(root, 'docs/brief.md'), '# Test brief\n');
@@ -121,16 +141,23 @@ async function archiveFixture({ extraSpec = false, rootDescriptor = false, exter
     featureIntegration: {
       argv: ['node', 'tests/feature-integration.mjs'],
       testPaths: ['tests/feature-integration.mjs'],
-      entrypoints: ['examples/artifact-format/src/entrypoint.mjs'],
+      entrypoints: [`${pathPrefix}src/entrypoint.mjs`],
     },
   }));
   const validation = await validateChange(root, changePath);
   for (const registration of validation.registrationPlan) {
+    // The registered brief copy: its bytes name the slice folder that owns the task.
+    let brief = 'docs/brief.md';
+    if (sliceBriefs) {
+      brief = `.tinysdd/tasks/${registration.id}.md`;
+      await mkdir(join(root, '.tinysdd/tasks'), { recursive: true });
+      await writeFile(join(root, brief), validation.slices.find((item) => item.value.id === registration.id).brief.text);
+    }
     await addTask(root, {
       id: registration.id,
       feature: changeDocument.id,
-      brief: 'docs/brief.md',
-      allow: [`examples/artifact-format/src/${registration.id}.mjs`],
+      brief,
+      allow: [`${pathPrefix}src/${registration.id}.mjs`],
       preparation: registration.preparation,
     });
     await approveTask(root, { id: registration.id, by: 'operator', reason: 'approved scope' });
@@ -148,6 +175,71 @@ async function archiveFixture({ extraSpec = false, rootDescriptor = false, exter
 async function cleanupFixture(fixture) {
   await rm(fixture.root, { recursive: true, force: true });
 }
+
+// The feature's archive check uses the same rule as acceptance: a sibling re-cut or a
+// confirmed shared change leaves the archive valid; the archive does not need a re-review.
+async function withLivingSpecTestEnv(run) {
+  const saved = [process.env.TINYSDD_LIVING_SPEC_TEST, process.env[FEATURE_INTEGRATION_TEST_ENV]];
+  process.env.TINYSDD_LIVING_SPEC_TEST = '1';
+  process.env[FEATURE_INTEGRATION_TEST_ENV] = '1';
+  try {
+    return await run();
+  } finally {
+    process.env.TINYSDD_LIVING_SPEC_TEST = saved[0];
+    process.env[FEATURE_INTEGRATION_TEST_ENV] = saved[1];
+  }
+}
+
+test('archive accepts a sibling re-cut that was approved and accepted again', async () => {
+  const fixture = await archiveFixture({ sliceBriefs: true, rootLayout: true });
+  try {
+    await withLivingSpecTestEnv(async () => {
+      const recut = 'broker-s5b';
+      const brief = join(fixture.root, 'changes/broker-recut/slices/s5b/brief.md');
+      await writeFile(brief, `${await readFile(brief, 'utf8')}\nre-cut\n`);
+      await approveTask(fixture.root, { id: recut, by: 'operator', reason: 're-cut' });
+      await reviewTask(fixture.root, { id: recut, verdict: 'accepted', by: 'reviewer', evidence: '.tinysdd/reviews/evidence.md' });
+      await acceptFeature(fixture.root, {
+        feature: 'broker-recut',
+        by: 'operator',
+        reason: 're-cut accepted',
+        integrationRunner: async () => ({ exitCode: 0, signal: null, timedOut: false, durationMs: 1 }),
+      });
+      const archived = await archiveChange(fixture.root, { changePath: fixture.changePath });
+      assert.equal(archived.alreadyArchived, false);
+    });
+  } finally {
+    await cleanupFixture(fixture);
+  }
+});
+
+test('archive accepts a confirmed shared document change', async () => {
+  const fixture = await archiveFixture({ sliceBriefs: true, rootLayout: true });
+  try {
+    await withLivingSpecTestEnv(async () => {
+      const design = 'changes/broker-recut/design.md';
+      const revised = Buffer.from(`${await readFile(join(fixture.root, design), 'utf8')}\nrevised design\n`);
+      await writeFile(join(fixture.root, design), revised);
+      const record = { path: design, exists: true, bytes: revised.byteLength, sha256: sha256(revised) };
+      await mutateControllerState(fixture.root, (state) => {
+        for (const task of Object.values(state.tasks)) {
+          if (task.feature !== 'broker-recut') continue;
+          task.review.documentConfirmation = { by: 'operator', confirmedAt: '2027-01-01T00:00:00.000Z', documents: { [design]: record } };
+        }
+      });
+      await acceptFeature(fixture.root, {
+        feature: 'broker-recut',
+        by: 'operator',
+        reason: 'design confirmed',
+        integrationRunner: async () => ({ exitCode: 0, signal: null, timedOut: false, durationMs: 1 }),
+      });
+      const archived = await archiveChange(fixture.root, { changePath: fixture.changePath });
+      assert.equal(archived.alreadyArchived, false);
+    });
+  } finally {
+    await cleanupFixture(fixture);
+  }
+});
 
 test('archive accepts a new spec whose absent preparation has synthetic archive records', async () => {
   const fixture = await archiveFixture({ extraSpec: true });

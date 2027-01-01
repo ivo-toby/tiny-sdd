@@ -8,7 +8,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 
-import { reportFeature, withFeatureReport } from './controller.mjs';
+import { acceptedPreparationChanges, reportFeature, withFeatureReport } from './controller.mjs';
 import { normalizeFeatureEvent } from './feature-events.mjs';
 import {
   assertExactKeys,
@@ -349,9 +349,15 @@ function assertFeatureScope(plan, state, controllerState) {
     }
     const task = controllerState?.tasks?.[slice.value.id];
     const registration = plan.validation.registrationPlan.find((item) => item.id === slice.value.id);
-    if (!task || task.feature !== plan.change.id || !registration
-      || stableStringify(task.preparation ?? []) !== stableStringify(registration.preparation ?? [])) {
+    if (!task || task.feature !== plan.change.id || !registration) {
       throw tinyError('FEATURE_ACCEPTANCE_SCOPE_MISMATCH', `accepted task does not retain the validated preparation for ${slice.value.id}`);
+    }
+    const differences = acceptedPreparationChanges(task, registration.preparation ?? []);
+    if (!differences.ok) {
+      throw tinyError('FEATURE_ACCEPTANCE_SCOPE_MISMATCH', `accepted task does not retain the validated preparation for ${slice.value.id}`, {
+        taskId: slice.value.id,
+        paths: differences.blocking.map((change) => change.path),
+      });
     }
   }
 }
@@ -654,13 +660,10 @@ async function validateArchivedDerivation(archiveDir, manifest) {
       archiveError(`archive does not retain validated preparation bytes: ${preparation.path}`);
     }
   }
-  const expectedPreparation = manifest.validation.preparationFiles.map((item) => item.exists
-    ? { path: item.path, exists: true, bytes: item.bytes, sha256: item.sha256 }
-    : { path: item.path, exists: false });
   const expectedTaskIds = manifest.validation.sliceFiles.map((slice) => slice.id);
   for (const taskId of expectedTaskIds) {
     const task = controller.tasks?.[taskId];
-    if (!task || task.feature !== manifest.changeId || stableStringify(task.preparation ?? []) !== stableStringify(expectedPreparation)) {
+    if (!task || task.feature !== manifest.changeId || !acceptedPreparationChanges(task, manifest.validation.preparationFiles).ok) {
       archiveError(`archived controller task does not retain validated preparation: ${taskId}`);
     }
     for (const runId of [task.applied?.runId, task.applied?.rootRunId, task.applied?.startRunId].filter((value) => typeof value === 'string')) {
