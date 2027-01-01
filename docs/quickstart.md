@@ -291,7 +291,7 @@ the change's tasks). Editing a document after it was approved makes the approval
 Per document the state is `missing`, `draft`, `approved`, `stale` or `skipped`.
 Its digest is the SHA-256 of the lines `<project-relative path>\0<file sha256>\n`
 in path order, so any edit, new file or removal changes it. `deltas/` is not part
-of any digest. `change.json` must name `proposal.md`, `design.md`,
+of any digest, and has no approval of its own. `change.json` must name `proposal.md`, `design.md`,
 `feature-checks.json` and all slice files inside the change directory; approval
 of `slices` is refused otherwise, since an edit elsewhere could not make it stale.
 
@@ -302,6 +302,7 @@ tinysdd --json change status --id reservations
 tinysdd change approve --id reservations --doc brief --by operator --digest "$DIGEST"
 tinysdd change skip --id reservations --doc design --by operator --reason "small change"
 tinysdd change approve --id reservations --doc slices --by operator --digest "$DIGEST"
+tinysdd change confirm --id reservations --by operator --digest "$CONFIRM_DIGEST"   # only after a shared document changed
 tinysdd change register --id reservations
 tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
 ```
@@ -332,6 +333,53 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
   left alone, so a rerun after a failure registers the rest. It never approves a
   task: each one still needs `task approve`, and review, apply and `feature
   accept` keep their authority.
+- An accepted slice stays accepted when another slice's files change, but only
+  for four files: a sibling's `brief.md`, `slice.json`, `checks.json` or
+  `context.json` under `changes/<id>/slices/<dir>/`. Any other file in a sibling's
+  folder (a protected contract, a feature test, a nested file) stales it. The own
+  folder is the one whose `brief.md` holds the brief bytes the approval bound; when
+  more than one bound file holds those bytes, no folder counts as a sibling. The
+  slice's own brief, context and checks are its own wherever their files sit, so
+  an edit to them stales it, wherever the file sits. The own folder, the
+  own brief, context and checks, candidate files, feature tests, protected
+  contracts, the constitution and cited excerpts still stale an accepted slice.
+  `change validate` refuses a new slice whose brief, context or checks sits in
+  another slice's folder or in `deltas/` (`SLICE_INPUT_IN_OTHER_FOLDER`), and a
+  new `protect` entry, feature test or constitution inside a change's `slices/`
+  or `deltas/` folder (`PROTECTED_PATH_IN_CHANGE_FOLDER`). A slice that is already
+  registered keeps such an input or path, with a warning, and an edit to it still
+  stales that slice; move it and update an open slice (`task update`, and
+  `--protect` for a protect path). Approval
+  and everything that uses it (dispatch, apply, `task approve`, review, verify)
+  stays as strict as before, so an open slice bound to the edited file still
+  needs `task approve`.
+- A changed shared document (`change.json`, `proposal.md`, `design.md`,
+  `feature-checks.json`, or a direct `deltas/<name>.json`) makes each accepted
+  slice it binds `stale` until the operator confirms it. Other files under
+  `deltas/` are not shared. A delta has no approval of its own: the confirmation
+  is its only check. Approve the new document (a skipped design counts as settled,
+  as for `register`, and its changed files are listed like any shared document),
+  then read the digest and the list under `confirmation` in `change status --json`,
+  and confirm that exact list in one action: `change confirm --id ID --by LABEL
+  --digest DIGEST`. A dependent is confirmed with its dependency in the same
+  action; a slice that another cause keeps stale, or that depends on one that
+  another cause keeps stale, is not confirmed and stays blocked until that cause
+  is settled.
+  `change confirm` refuses a stale document (`CHANGE_DOC_STALE`), a digest that no
+  longer matches (`CHANGE_CONFIRM_DIGEST_MISMATCH`) and an empty list
+  (`CHANGE_NOTHING_TO_CONFIRM`). A slice whose candidate files, checks or other
+  inputs changed is never confirmed; it is listed under `refused`. Confirming is
+  the operator's decision: `--by` only records a label.
+- `change status` gives, for each changed document, the project-relative path of
+  an older copy kept in a recent run's `workspace-before/` (for a diff), or says
+  to use git. `status --json` shows a stale accepted task's changed files as
+  `staleAcceptance`, with whether `change confirm` can settle it, its changed
+  files and its `reasons`: every reason an acceptance is not current, each with a
+  stable code (`approval`, `brief`, `context`, `checks`, `shape`, `dependency`,
+  `evidence`, `candidate`, `slice-tests`, `protected`, `other-input`, `shared`) and,
+  where the stored data names one, the path, paths or task. A `dependency` reason
+  with `settles: true` is settled by the same confirmation. The human `status`
+  line names only the causes and one next step; `--json` keeps the full lists.
 - Approvals are controller state in `.tinysdd/runs/controller.json` under the
   optional `changeApprovals` key, written only by these commands. No source
   document carries an approval flag.
@@ -825,6 +873,7 @@ node "$TINYSDD_CHECKOUT/scripts/archive-change.mjs" \
 
 The change descriptor must live inside a dedicated change directory; a root-level `change.json` is rejected before staging.
 The final acceptance check, archive publication and spec writes share the controller lock.
+The archive check accepts exactly the preparation differences an acceptance keeps (a sibling's four slice files and a confirmed shared document), and a file that a later re-cut added to the change and the task does not bind. It refuses a bound file the change no longer names, and names each differing path. The approved and current hashes and the confirmation are in the archived controller state; the manifest format is unchanged. An archive made after a confirmed shared document change needs this version or later to be re-checked; an older version refuses it (`ARCHIVE_INVALID`).
 An external `--draft` is retained separately from the change directory’s default draft.
 
 The merge draft is a local-model handoff with explicit requirement IDs, exact

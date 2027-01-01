@@ -260,22 +260,68 @@ async function validateTaskInputs(root, task, { refreshPreparation = false } = {
   return { compiled, preparation, checks };
 }
 
-async function preparationFilesDigest(root, preparation) {
-  if (!preparation || preparation.length === 0) return null;
-  const records = [];
+// One read per bound preparation file. The digest and the acceptance
+// classification both use these records, so they see the same bytes. A symlink
+// or special file is kept as an `invalid` record: the digest refuses it, and the
+// acceptance check reports it as a change that is never confirmable.
+async function preparationFacts(root, preparation) {
+  const facts = [];
   for (const entry of preparation) {
     const absolute = (await resolveProjectPath(root, entry.path, { allowMissing: true })).absolutePath;
     try {
       const info = await lstat(absolute);
-      if (info.isSymbolicLink() || !info.isFile()) throw tinyError('INVALID_FILE', `preparation path must be a regular file: ${entry.path}`);
+      if (info.isSymbolicLink() || !info.isFile()) {
+        facts.push({ path: entry.path, invalid: true });
+        continue;
+      }
       const content = await readFile(absolute);
-      records.push({ path: entry.path, exists: true, bytes: content.byteLength, sha256: sha256(content) });
+      facts.push({ path: entry.path, exists: true, bytes: content.byteLength, sha256: sha256(content) });
     } catch (caught) {
-      if (caught?.code === 'ENOENT') records.push({ path: entry.path, exists: false });
-      else throw caught;
+      if (caught?.code !== 'ENOENT') throw caught;
+      facts.push({ path: entry.path, exists: false });
     }
   }
-  return digestJson(records);
+  return facts;
+}
+
+function factRecord(fact) {
+  return fact.exists ? { path: fact.path, exists: true, bytes: fact.bytes, sha256: fact.sha256 } : { path: fact.path, exists: false };
+}
+
+// null when nothing is bound; undefined when a bound file is not a regular file.
+function preparationDigestOf(facts) {
+  if (facts.length === 0) return null;
+  if (facts.some((fact) => fact.invalid)) return undefined;
+  return digestJson(facts.map(factRecord));
+}
+
+async function preparationFilesDigest(root, preparation) {
+  if (!preparation || preparation.length === 0) return null;
+  const facts = await preparationFacts(root, preparation);
+  const invalid = facts.find((fact) => fact.invalid);
+  if (invalid) throw tinyError('INVALID_FILE', `preparation path must be a regular file: ${invalid.path}`);
+  return preparationDigestOf(facts);
+}
+
+// The snapshot protectedFilesDigest takes, built from facts already read. A
+// substitution puts an approved record back for a file that changed in a way
+// the acceptance allows, so the digest still compares every other file.
+async function protectDigestOf(root, protect, facts, substitutions = new Map()) {
+  const snapshot = [];
+  for (const path of protect) {
+    if (substitutions.has(path)) {
+      snapshot.push(substitutions.get(path));
+    } else if (facts.has(path)) {
+      const fact = facts.get(path);
+      if (fact.invalid) throw tinyError('INVALID_FILE', `${path} is not a regular file`);
+      snapshot.push(factRecord(fact));
+    } else {
+      snapshot.push((await snapshotProjectFiles(root, [path]))[0]);
+    }
+  }
+  const missing = snapshot.filter((item) => !item.exists).map((item) => item.path);
+  if (missing.length > 0) throw tinyError('PROTECT_MISSING', `protected files are missing: ${missing.join(', ')}`, { paths: missing });
+  return digestJson(snapshot);
 }
 
 async function protectedFilesDigest(root, protect) {
@@ -595,6 +641,32 @@ function validateTaskShape(id, task) {
   }
 }
 
+// The operator's confirmation of changed shared documents. It records the exact
+// bytes confirmed, so a later edit is not covered by it.
+function validateDocumentConfirmation(id, review) {
+  const label = `task ${id} review documentConfirmation`;
+  const confirmation = review.documentConfirmation;
+  assertPlainObject(confirmation, 'STATE_MALFORMED', label);
+  if (review.verdict !== 'accepted') throw tinyError('STATE_MALFORMED', `${label} is only valid for an accepted review`);
+  if (typeof confirmation.by !== 'string' || confirmation.by.trim() === '' || typeof confirmation.confirmedAt !== 'string') {
+    throw tinyError('STATE_MALFORMED', `${label} needs by and confirmedAt`);
+  }
+  assertPlainObject(confirmation.documents, 'STATE_MALFORMED', `${label} documents`);
+  const entries = Object.entries(confirmation.documents);
+  if (entries.length === 0) throw tinyError('STATE_MALFORMED', `${label} documents must not be empty`);
+  for (const [path, record] of entries) {
+    try {
+      if (normalizeProjectRelative(path, `task ${id} confirmed path`) !== path) throw new Error('not canonical');
+    } catch {
+      throw tinyError('STATE_MALFORMED', `${label} has an invalid path`);
+    }
+    if (!record || typeof record !== 'object' || record.path !== path || record.exists !== true
+      || !Number.isSafeInteger(record.bytes) || record.bytes < 0 || typeof record.sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(record.sha256)) {
+      throw tinyError('STATE_MALFORMED', `${label} entry for ${path} must record an existing file`);
+    }
+  }
+}
+
 // An accepted prerequisite whose candidate files a dependent's apply rewrote.
 // candidateDigest is the prerequisite's candidate snapshot right after that apply.
 function validateExtendedBy(id, extendedBy) {
@@ -683,6 +755,7 @@ function validateState(value) {
       if (task.review.verdict !== 'accepted') throw tinyError('STATE_MALFORMED', `task ${id} review extendedBy is only valid for an accepted review`);
       validateExtendedBy(id, task.review.extendedBy);
     }
+    if (task.review?.documentConfirmation !== undefined) validateDocumentConfirmation(id, task.review);
     // Only an accepted review binds the applied files. A revision or blocked
     // verdict can precede a later apply whose candidate adds paths.
     if (task.review?.verdict === 'accepted' && task.review.candidatePaths !== undefined && task.applied?.actualPaths !== undefined) {
@@ -834,16 +907,205 @@ function transitiveDependencies(state, id) {
   return found;
 }
 
-async function inspectTask(projectRoot, state, task, seen = new Set()) {
+// A change folder's slice folders are changes/<feature>/slices/<dir>/. Exact path
+// segments only: changes/f/slices/ab is not inside changes/f/slices/a.
+function sliceFolderOf(path, slicesPrefix) {
+  if (!path.startsWith(slicesPrefix)) return null;
+  const segments = path.slice(slicesPrefix.length).split('/');
+  return segments.length < 2 || segments[0] === '' ? null : `${slicesPrefix}${segments[0]}`;
+}
+
+function validFeatureOrNull(feature) {
+  if (typeof feature !== 'string') return null;
+  try {
+    return validateFeature(feature);
+  } catch {
+    return null;
+  }
+}
+
+// The four files of a slice folder that a sibling's edit may change without
+// touching this acceptance. Stored data cannot separate a sibling's protected
+// file from its preparation (task.protect repeats every preparation file), so the
+// exact names are the rule. validate refuses protect entries and feature tests
+// inside a slice or delta folder, so a protected contract cannot take one of these names.
+const SIBLING_FILE_NAMES = ['brief.md', 'slice.json', 'checks.json', 'context.json'];
+const SHARED_DOCUMENT_NAMES = ['change.json', 'proposal.md', 'design.md', 'feature-checks.json'];
+
+// The change documents the approval bound for this task, or null when they
+// cannot be named. Null keeps the strict rule: any changed preparation file
+// makes the acceptance stale. The own slice folder is the one whose brief.md is
+// the only bound file with the approved brief bytes; zero or several matches
+// name no owner, so no folder counts as a sibling. The task's own context and
+// checks are the bound files with the approved bytes of those inputs, wherever
+// they sit: the approval names no source path, so their bytes name them.
+function changeLayoutFor(task, approval, ownContextDigest) {
+  const feature = validFeatureOrNull(task.feature);
+  if (!approval || feature === null || typeof approval.briefDigest !== 'string') return null;
+  const changeDir = `changes/${feature}`;
+  const preparation = approval.preparation ?? [];
+  const bound = new Map(preparation.map((entry) => [entry.path, entry]));
+  if (!bound.has(`${changeDir}/change.json`)) return null;
+  const briefMatches = preparation.filter((entry) => entry.exists === true && entry.sha256 === approval.briefDigest);
+  if (briefMatches.length !== 1) return null;
+  const slicesPrefix = `${changeDir}/slices/`;
+  const ownFolder = sliceFolderOf(briefMatches[0].path, slicesPrefix);
+  if (ownFolder === null || briefMatches[0].path !== `${ownFolder}/brief.md`) return null;
+  const folders = new Set();
+  for (const path of bound.keys()) {
+    const folder = sliceFolderOf(path, slicesPrefix);
+    if (folder !== null) folders.add(folder);
+  }
+  const own = new Set([briefMatches[0].path]);
+  for (const digest of [ownContextDigest, approval.checksDigest]) {
+    if (typeof digest !== 'string') continue;
+    const matches = preparation.filter((entry) => entry.exists === true && entry.sha256 === digest);
+    // A match in the own folder is the source; a sibling's identical file is not.
+    if (matches.some((entry) => sliceFolderOf(entry.path, slicesPrefix) === ownFolder)) continue;
+    for (const entry of matches) own.add(entry.path);
+  }
+  return {
+    sharedPaths: new Set(SHARED_DOCUMENT_NAMES.map((name) => `${changeDir}/${name}`)),
+    deltaPrefix: `${changeDir}/deltas/`,
+    slicesPrefix,
+    folders,
+    ownFolder,
+    own,
+  };
+}
+
+// The approved bytes of the task's own context file. A context path that is a
+// bound preparation file takes that file's approved digest. A registered copy
+// (.tinysdd/tasks/...) is not bound, and the controller keeps it unchanged, so
+// its current bytes are the approved ones.
+async function ownContextDigestOf(projectRoot, task) {
+  if (!task.context) return undefined;
+  const entry = (task.approval?.preparation ?? []).find((item) => item.path === task.context);
+  if (entry) return entry.exists === true ? entry.sha256 : undefined;
+  return digestProjectFile(projectRoot, task.context, taskBriefOptions()).catch(() => undefined);
+}
+
+// 'sibling' changes do not affect an accepted slice; 'shared' ones need the
+// operator's confirmation; 'other' is never confirmable. A delta is shared only
+// as a direct deltas/<name>.json: it has no approval of its own.
+function classifyPreparationChange(path, layout) {
+  if (layout === null) return 'other';
+  if (layout.sharedPaths.has(path)) return 'shared';
+  if (path.startsWith(layout.deltaPrefix)) {
+    const name = path.slice(layout.deltaPrefix.length);
+    return name.endsWith('.json') && !name.includes('/') ? 'shared' : 'other';
+  }
+  if (layout.own.has(path)) return 'other';
+  const folder = sliceFolderOf(path, layout.slicesPrefix);
+  if (folder === null || folder === layout.ownFolder || !layout.folders.has(folder)) return 'other';
+  const name = path.slice(folder.length + 1);
+  return SIBLING_FILE_NAMES.includes(name) ? 'sibling' : 'other';
+}
+
+// Every bound preparation file whose bytes differ from the approval. `role` names
+// the task's own brief, context or checks when the file is one of them.
+function preparationChanges(task, approval, facts, layout) {
+  const approved = new Map((approval.preparation ?? []).map((entry) => [entry.path, factRecord(entry)]));
+  const confirmed = task.review?.documentConfirmation?.documents ?? {};
+  const changes = [];
+  for (const fact of facts) {
+    const was = approved.get(fact.path) ?? { path: fact.path, exists: false };
+    const now = fact.invalid ? null : factRecord(fact);
+    if (now !== null && stableStringify(was) === stableStringify(now)) continue;
+    let kind = fact.invalid ? 'other' : classifyPreparationChange(fact.path, layout);
+    // A deleted shared document is stale, not a change that can be confirmed.
+    if (kind === 'shared' && !fact.exists) kind = 'other';
+    const isConfirmed = kind === 'shared' && stableStringify(confirmed[fact.path] ?? null) === stableStringify(now);
+    changes.push({ path: fact.path, kind, approved: was, current: now, confirmed: isConfirmed, role: layout?.own.has(fact.path) ? ownRole(fact.path, approval, layout) : undefined });
+  }
+  return changes;
+}
+
+// brief, context or checks: the role of an own file, for the reason it names.
+function ownRole(path, approval, layout) {
+  if (path === `${layout.ownFolder}/brief.md`) return 'brief';
+  const entry = (approval.preparation ?? []).find((item) => item.path === path);
+  return entry?.sha256 !== undefined && entry.sha256 === approval.checksDigest ? 'checks' : 'context';
+}
+
+// The preparation an accepted task's approval differs on from the given current
+// records (the validated preparation of its change). `ok` only when every
+// difference is one an acceptance keeps: a sibling file, or a shared document the
+// operator confirmed. A file the change added after the task was registered is
+// not one the acceptance reads, so it is not a difference. A file the task
+// binds that the change no longer names is one the acceptance reads, so it is
+// blocking. Feature acceptance and archive use this, not a second set of rules.
+export async function acceptedPreparationChanges(projectRoot, task, currentRecords) {
+  const bound = new Set((task.preparation ?? []).map((entry) => entry.path));
+  const named = new Set(currentRecords.map((record) => record.path));
+  const removed = [...bound].filter((path) => !named.has(path)).sort();
+  if (removed.length > 0) {
+    return { ok: false, changes: [], blocking: removed.map((path) => ({ path, kind: 'removed' })) };
+  }
+  const bindingRecords = currentRecords.filter((record) => bound.has(record.path));
+  const facts = bindingRecords.map((record) => (record.exists
+    ? { path: record.path, exists: true, bytes: record.bytes, sha256: record.sha256 }
+    : { path: record.path, exists: false }));
+  const approval = task.approval ?? { preparation: [] };
+  const layout = task.approval ? changeLayoutFor(task, approval, await ownContextDigestOf(projectRoot, task)) : null;
+  const changes = preparationChanges(task, approval, facts, layout);
+  const blocking = changes.filter((change) => !(change.kind === 'sibling' || (change.kind === 'shared' && change.confirmed)));
+  return { ok: blocking.length === 0, changes, blocking };
+}
+
+// Every reason an accepted task is not current, each with a stable code and,
+// where the stored data names one, the path. Reported together, not just the first.
+// The candidate reason names the candidate files the acceptance covers: the changed
+// one is among them, and the stored digest does not say which.
+function acceptanceReasons({ task, approval, briefDigest, checksDigest, compiledContext, dependencyAcceptances, shapeBindsApproval, evidenceDigest, allowedDigest, coreBase, sliceReviewFresh, changes, protectMatchesApproval, confirmableDependencies }) {
+  const review = task.review;
+  const reasons = [];
+  if (!approval || review.approvalDigest !== approval.approvalDigest) reasons.push({ code: 'approval' });
+  if (approval?.briefDigest !== briefDigest || review.briefDigest !== briefDigest) reasons.push({ code: 'brief', path: task.brief });
+  if (!(approval && contextDigestMatches(approval.contextDigest ?? null, compiledContext))) reasons.push({ code: 'context', path: task.context });
+  if ((approval?.checksDigest ?? null) !== checksDigest) reasons.push({ code: 'checks', path: task.checks });
+  if (!shapeBindsApproval) reasons.push({ code: 'shape' });
+  for (const dependency of task.dependsOn) {
+    const bound = Object.hasOwn(approval?.dependencyAcceptances ?? {}, dependency) && approval.dependencyAcceptances[dependency] === dependencyAcceptances[dependency];
+    // A dependency that the same confirmation settles is named with settles, so a
+    // reader can leave it out; it is not a cause of its own.
+    if (!bound) reasons.push(confirmableDependencies.has(dependency) ? { code: 'dependency', task: dependency, settles: true } : { code: 'dependency', task: dependency });
+  }
+  if (review.evidenceDigest !== evidenceDigest) reasons.push({ code: 'evidence', path: review.evidence });
+  // The candidate is only read when the rest of the approval binds; otherwise it is not known.
+  if (coreBase && !acceptedCandidateMatches(review, allowedDigest)) reasons.push({ code: 'candidate', paths: candidatePathsForTask(task) });
+  if (!sliceReviewFresh) reasons.push({ code: 'slice-tests' });
+  for (const change of changes) {
+    if (change.kind === 'shared' && change.confirmed) continue;
+    if (change.kind === 'sibling') continue;
+    if (change.kind === 'shared') reasons.push({ code: 'shared', path: change.path });
+    else if (change.role !== undefined) reasons.push({ code: change.role, path: change.path });
+    else reasons.push({ code: task.protect?.includes(change.path) ? 'protected' : 'other-input', path: change.path });
+  }
+  if (!protectMatchesApproval && !changes.some((change) => change.kind === 'other')) reasons.push({ code: 'protected' });
+  if (reasons.length === 0) reasons.push({ code: 'approval' });
+  return reasons;
+}
+
+// One inspection per task for each read of the state: a dependency that several
+// tasks depend on is inspected once. A caller passes a fresh cache for each read
+// of the state, so nothing computed before a mutation is reused after it.
+async function inspectTask(projectRoot, state, task, seen = new Set(), cache = new Map()) {
   if (seen.has(task.id)) throw tinyError('STATE_MALFORMED', `dependency cycle reaches ${task.id}`);
-  const nextSeen = new Set(seen).add(task.id);
+  if (cache.has(task.id)) return cache.get(task.id);
+  const inspected = await inspectTaskUncached(projectRoot, state, task, new Set(seen).add(task.id), cache);
+  cache.set(task.id, inspected);
+  return inspected;
+}
+
+async function inspectTaskUncached(projectRoot, state, task, nextSeen, cache) {
   // Keep recursive inspection explicit rather than relying on mutable status.
   const originalTasks = state.tasks;
   const dependencyStates = [];
   for (const dependency of task.dependsOn) {
     const dependencyTask = originalTasks[dependency];
     if (!Object.hasOwn(originalTasks, dependency)) throw tinyError('STATE_MALFORMED', `missing dependency task: ${dependency}`);
-    dependencyStates.push(await inspectTask(projectRoot, state, dependencyTask, nextSeen));
+    dependencyStates.push(await inspectTask(projectRoot, state, dependencyTask, nextSeen, cache));
   }
   const briefDigest = await digestProjectFile(projectRoot, task.brief, taskBriefOptions()).catch(() => undefined);
   const compiledContext = task.context
@@ -853,31 +1115,76 @@ async function inspectTask(projectRoot, state, task, seen = new Set()) {
   const checksDigest = task.checks
     ? await readProjectFile(projectRoot, task.checks, taskBriefOptions()).then((text) => sha256(text)).catch(() => undefined)
     : null;
-  const preparationDigest = await preparationFilesDigest(projectRoot, task.preparation).catch(() => undefined);
-  const protectDigest = await protectedFilesDigest(projectRoot, task.protect).catch(() => undefined);
+  const facts = await preparationFacts(projectRoot, task.preparation ?? []).catch(() => undefined);
+  const factMap = new Map((facts ?? []).map((fact) => [fact.path, fact]));
+  const preparationDigest = facts === undefined ? undefined : preparationDigestOf(facts);
+  const protectDigest = task.protect ? await protectDigestOf(projectRoot, task.protect, factMap).catch(() => undefined) : null;
   const dependencyAcceptances = Object.fromEntries(dependencyStates.filter((item) => item.acceptanceDigest).map((item) => [item.id, item.acceptanceDigest]));
   const approval = task.approval;
   const blockedAfterApproval = task.review?.verdict === 'blocked'
     && task.review.approvalDigest === approval?.approvalDigest;
   const shapeBindsApproval = approvalBindsTaskShape(approval, task);
-  const approvalFresh = Boolean(
+  // The acceptance each dependency holds, current or not. A stale dependency reports
+  // its own staleness; the relaxed check below must not also break its dependents.
+  const storedDependencyAcceptances = Object.fromEntries(task.dependsOn.map((dependency) => {
+    const holder = originalTasks[dependency];
+    const stored = holder?.review?.verdict === 'accepted' && !holder.closure ? holder.review.acceptanceDigest : undefined;
+    return [dependency, stored];
+  }));
+  const dependencyBinds = (acceptances) => task.dependsOn.every((dependency) => (
+    Object.hasOwn(approval?.dependencyAcceptances ?? {}, dependency)
+    && approval.dependencyAcceptances[dependency] === acceptances[dependency]
+  ));
+  // Everything the approval binds except the preparation files and the protect digest.
+  const bindsBeyondPreparation = Boolean(
     approval
       && briefDigest
       && approval.briefDigest === briefDigest
       && contextDigestMatches(approval.contextDigest ?? null, compiledContext)
       && (approval.checksDigest ?? null) === checksDigest
-      && (approval.protectDigest ?? null) === protectDigest
-      && (approval.preparationDigest ?? null) === preparationDigest
       && shapeBindsApproval
-      && task.dependsOn.every((dependency) => (
-        Object.hasOwn(approval.dependencyAcceptances ?? {}, dependency)
-        && approval.dependencyAcceptances[dependency] === dependencyAcceptances[dependency]
-      ))
+      && dependencyBinds(dependencyAcceptances),
+  );
+  const bindsBeyondPreparationRelaxed = Boolean(
+    approval
+      && briefDigest
+      && approval.briefDigest === briefDigest
+      && contextDigestMatches(approval.contextDigest ?? null, compiledContext)
+      && (approval.checksDigest ?? null) === checksDigest
+      && shapeBindsApproval
+      && dependencyBinds(storedDependencyAcceptances),
+  );
+  // approvalFresh decides dispatch, apply, approve, review and verify. It stays strict.
+  const approvalFresh = Boolean(
+    bindsBeyondPreparation
+      && (approval.preparationDigest ?? null) === preparationDigest
+      && (approval.protectDigest ?? null) === protectDigest
       && !blockedAfterApproval,
   );
+  // An accepted slice keeps its acceptance when the only bound inputs that changed
+  // are a sibling's slice folder or a shared document. Shared documents also need
+  // the operator's confirmation (acceptance fields below), so they are reported.
+  const layout = approval ? changeLayoutFor(task, approval, await ownContextDigestOf(projectRoot, task)) : null;
+  const changes = approval && facts !== undefined ? preparationChanges(task, approval, facts, layout) : [];
+  const substitutions = new Map(changes.filter((change) => change.kind !== 'other').map((change) => [change.path, change.approved]));
+  let protectMatchesApproval = false;
+  if (approval && facts !== undefined) {
+    protectMatchesApproval = task.protect
+      ? await protectDigestOf(projectRoot, task.protect, factMap, substitutions).then((digest) => digest === approval.protectDigest, () => false)
+      : (approval.protectDigest ?? null) === null;
+  }
+  const relaxedOther = Boolean(
+    bindsBeyondPreparationRelaxed
+      && layout !== null
+      && facts !== undefined
+      && changes.every((change) => change.kind !== 'other')
+      && protectMatchesApproval,
+  );
+  const sharedConfirmed = changes.every((change) => change.kind !== 'shared' || change.confirmed);
+  const coreBase = approvalFresh || relaxedOther;
   let allowedDigest;
   let allowedSnapshot;
-  if (task.review?.verdict === 'accepted' && approvalFresh) {
+  if (task.review?.verdict === 'accepted' && coreBase) {
     const candidatePaths = candidatePathsForTask(task);
     allowedSnapshot = await snapshotProjectFiles(projectRoot, candidatePaths).catch(() => undefined);
     if (allowedSnapshot) allowedDigest = digestJson(allowedSnapshot);
@@ -886,18 +1193,28 @@ async function inspectTask(projectRoot, state, task, seen = new Set()) {
     ? await digestProjectFile(projectRoot, task.review.evidence, reviewEvidenceOptions()).catch(() => undefined)
     : undefined;
   const needsSliceReviewFreshness = task.review?.verdict === 'accepted'
-    && approvalFresh
+    && coreBase
     && task.review.sliceTestReview !== undefined;
   const sliceReviewFresh = !needsSliceReviewFreshness || await inspectSliceTestReviewFreshness(projectRoot, task);
-  const acceptedCurrent = Boolean(
+  // Everything an acceptance checks except the changed documents themselves.
+  const acceptedCore = Boolean(
     task.review?.verdict === 'accepted'
-      && approvalFresh
+      && coreBase
       && sliceReviewFresh
       && task.review.approvalDigest === approval.approvalDigest
       && task.review.briefDigest === briefDigest
       && task.review.evidenceDigest === evidenceDigest
       && acceptedCandidateMatches(task.review, allowedDigest),
   );
+  // A dependency that is not current (stale, or reviewed again) also holds its
+  // dependents back: the stored acceptance alone must never keep them current.
+  const dependenciesCurrent = dependencyBinds(dependencyAcceptances);
+  const acceptedCurrent = acceptedCore && (approvalFresh || (dependenciesCurrent && sharedConfirmed));
+  // A confirmation settles a dependent only when its dependencies are current or
+  // settled by the same confirmation; any other cause holds the whole chain back.
+  const dependenciesSettle = dependencyStates.every((item) => item.acceptanceDigest !== undefined || item.confirmable === true)
+    && dependencyBinds(storedDependencyAcceptances);
+  const confirmable = acceptedCore && !approvalFresh && !sharedConfirmed && dependenciesSettle;
   const acceptanceDigest = acceptedCurrent ? task.review.acceptanceDigest : undefined;
   const blockedBy = dependencyStates.filter((item) => !item.acceptanceDigest).map((item) => item.id);
   let status;
@@ -910,6 +1227,28 @@ async function inspectTask(projectRoot, state, task, seen = new Set()) {
   else status = 'ready';
   // A retired task never satisfies a dependency, whatever its review says.
   if (task.closure) status = task.closure.kind;
+  const staleAcceptance = task.review?.verdict === 'accepted' && !acceptedCurrent && !task.closure
+    ? {
+      confirmable,
+      files: changes.map(({ path, kind, confirmed }) => ({ path, kind, ...(kind === 'shared' ? { confirmed } : {}) })),
+      reasons: acceptanceReasons({
+        task,
+        approval,
+        briefDigest,
+        checksDigest,
+        compiledContext,
+        dependencyAcceptances,
+        shapeBindsApproval,
+        evidenceDigest,
+        allowedDigest,
+        coreBase,
+        sliceReviewFresh,
+        changes,
+        protectMatchesApproval,
+        confirmableDependencies: new Set(dependencyStates.filter((item) => item.acceptanceDigest === undefined && item.confirmable === true).map((item) => item.id)),
+      }),
+    }
+    : undefined;
   return {
     id: task.id,
     status,
@@ -925,6 +1264,10 @@ async function inspectTask(projectRoot, state, task, seen = new Set()) {
     allowedDigest,
     preparationDigest,
     evidenceDigest,
+    staleAcceptance,
+    confirmable,
+    // The shared documents `change confirm` would record for this task.
+    sharedChanges: confirmable ? changes.filter((change) => change.kind === 'shared').map(({ path, approved, current }) => ({ path, approved, current })) : undefined,
   };
 }
 
@@ -976,10 +1319,79 @@ function publicTask(task, stateInfo) {
       reviewedAt: task.review.reviewedAt,
       current: task.review.verdict === 'accepted' ? Boolean(stateInfo.acceptanceDigest) : undefined,
       ...(task.review.appliedFromRun ? { appliedFromRun: { ...task.review.appliedFromRun } } : {}),
+      ...(task.review.documentConfirmation ? { documentConfirmation: { by: task.review.documentConfirmation.by, confirmedAt: task.review.documentConfirmation.confirmedAt, paths: Object.keys(task.review.documentConfirmation.documents).sort() } } : {}),
       ...(task.review.extendedBy ? { extendedBy: task.review.extendedBy.map(({ taskId, runId, extendedAt, paths }) => ({ taskId, runId, extendedAt, paths: [...paths] })) } : {}),
     } : undefined,
     ...(task.applied ? { applied: { runId: task.applied.runId, appliedAt: task.applied.appliedAt, files: task.applied.files.length } } : {}),
     ...(task.closure ? { closure: publicClosure(task.closure) } : {}),
+    ...(stateInfo.staleAcceptance ? { staleAcceptance: structuredClone(stateInfo.staleAcceptance) } : {}),
+  };
+}
+
+// Runs whose retained workspace can still hold an older copy of a document: the
+// newest few runs only, so status stays cheap.
+const RETAINED_COPY_SCAN_LIMIT = 20;
+
+export async function inspectTaskStatus(projectRoot, state, id) {
+  const inspected = await inspectTask(projectRoot, state, state.tasks[id]);
+  return { status: inspected.status, staleAcceptance: inspected.staleAcceptance };
+}
+
+// What `change confirm` would record for one feature: every accepted, non-retired
+// slice whose acceptance waits only for the operator to confirm changed shared
+// documents, and the accepted slices it cannot settle. The digest covers exactly
+// the confirmable list, so the operator confirms what they reviewed.
+export async function confirmationPlanFor(projectRoot, state, feature) {
+  const tasks = [];
+  const refused = [];
+  const cache = new Map();
+  for (const task of Object.values(state.tasks).sort((left, right) => (left.id < right.id ? -1 : 1))) {
+    if (task.feature !== feature || task.closure || task.review?.verdict !== 'accepted') continue;
+    const inspected = await inspectTask(projectRoot, state, task, new Set(), cache);
+    if (!inspected.staleAcceptance) continue;
+    if (inspected.staleAcceptance.confirmable) tasks.push({ id: task.id, documents: inspected.sharedChanges });
+    else refused.push({ id: task.id, status: inspected.status, files: inspected.staleAcceptance.files, reasons: inspected.staleAcceptance.reasons });
+  }
+  const digest = digestJson(tasks.map((item) => ({ taskId: item.id, documents: item.documents })));
+  return { tasks, refused, digest };
+}
+
+// The retained runs of a change's tasks, read once per status call: a document's
+// old copy is the copy in a retained run whose bytes are the approved ones. The
+// task's own runs are tried first; sibling runs of the same change follow. Bounded
+// to the newest RETAINED_COPY_SCAN_LIMIT worker runs.
+export async function retainedCopyIndex(projectRoot, taskIds) {
+  const runsDirectory = join(projectRoot, '.tinysdd', 'runs');
+  const names = (await readdir(runsDirectory).catch(() => []))
+    .filter((name) => name.startsWith('worker-'))
+    .sort()
+    .reverse()
+    .slice(0, RETAINED_COPY_SCAN_LIMIT);
+  const runs = [];
+  for (const name of names) {
+    const result = await readFile(join(runsDirectory, name, 'result.json'), 'utf8').then((text) => JSON.parse(text), () => null);
+    if (result && taskIds.has(result.taskId)) runs.push({ name, taskId: result.taskId });
+  }
+  const digests = new Map();
+  const digestOf = async (name, path) => {
+    const key = `${name}\0${path}`;
+    if (!digests.has(key)) {
+      const file = join(runsDirectory, name, 'workspace-before', ...path.split('/'));
+      const info = await lstat(file).catch(() => null);
+      digests.set(key, info?.isFile() ? sha256(await readFile(file)) : null);
+    }
+    return digests.get(key);
+  };
+  return {
+    async find(taskId, path, approvedSha256) {
+      const ordered = [...runs.filter((run) => run.taskId === taskId), ...runs.filter((run) => run.taskId !== taskId)];
+      for (const run of ordered) {
+        if (await digestOf(run.name, path) === approvedSha256) {
+          return { runId: run.name, path: `.tinysdd/runs/${run.name}/workspace-before/${path}` };
+        }
+      }
+      return null;
+    },
   };
 }
 
@@ -2897,8 +3309,9 @@ export async function controllerStatus(projectRoot, { feature } = {}) {
   const info = await layout(root, { create: false });
   const state = await readState(info);
   const tasks = [];
+  const cache = new Map();
   for (const task of Object.values(state.tasks)) {
-    const inspected = await inspectTask(root, state, task);
+    const inspected = await inspectTask(root, state, task, new Set(), cache);
     const verifications = await latestVerifications(root, task, inspected);
     tasks.push({ ...publicTask(task, inspected), ...(verifications.length > 0 ? { verifications } : {}) });
   }

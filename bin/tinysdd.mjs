@@ -43,7 +43,7 @@ import { firstWriteProfileNotice } from '../src/model-registry.mjs';
 import { checkRunnerAvailable } from '../src/check-runner.mjs';
 import { buildRegistrationPlan } from '../src/change-format.mjs';
 import { exportSliceBundle } from '../src/slice-bundle.mjs';
-import { approveChangeDocument, changeStatus, createChange, listChanges, registerChange, skipChangeDocument } from '../src/change-stages.mjs';
+import { approveChangeDocument, changeStatus, confirmChangeAcceptance, createChange, listChanges, registerChange, skipChangeDocument } from '../src/change-stages.mjs';
 import { inspectEffectiveModelSettings } from '../src/effective-model-settings.mjs';
 import { isLaunchLauncher } from '../src/launcher-process.mjs';
 import { workerRunner } from '../src/runners/index.mjs';
@@ -183,7 +183,7 @@ function parseCommand(args) {
     return { command, subcommand, values };
   }
   if (command === 'change') {
-    const subcommands = ['validate', 'export', 'new', 'list', 'status', 'approve', 'skip', 'register'];
+    const subcommands = ['validate', 'export', 'new', 'list', 'status', 'approve', 'confirm', 'skip', 'register'];
     if (!subcommands.includes(subcommand)) throw cliError(`change requires ${subcommands.slice(0, -1).join(', ')}, or ${subcommands.at(-1)}.\n\n${commandHelp('change')}`);
     const allowedByCommand = {
       validate: new Map([['change', 'value'], ['ready', 'flag']]),
@@ -192,6 +192,7 @@ function parseCommand(args) {
       list: new Map(),
       status: new Map([['id', 'value']]),
       approve: new Map([['id', 'value'], ['doc', 'value'], ['by', 'value'], ['digest', 'value']]),
+      confirm: new Map([['id', 'value'], ['by', 'value'], ['digest', 'value']]),
       skip: new Map([['id', 'value'], ['doc', 'value'], ['by', 'value'], ['reason', 'value']]),
       register: new Map([['id', 'value']]),
     };
@@ -1029,6 +1030,14 @@ async function run(argv) {
     });
     presentation = 'change-approve';
   }
+  else if (parsed.command === 'change' && parsed.subcommand === 'confirm') {
+    data = await confirmChangeAcceptance(project, {
+      id: requiredOption(parsed.values, 'id'),
+      by: requiredOption(parsed.values, 'by'),
+      digest: requiredOption(parsed.values, 'digest'),
+    });
+    presentation = 'change-confirm';
+  }
   else if (parsed.command === 'change' && parsed.subcommand === 'skip') {
     data = await skipChangeDocument(project, {
       id: requiredOption(parsed.values, 'id'),
@@ -1087,11 +1096,14 @@ async function run(argv) {
     worker: parsed.values.worker,
     workerReason: parsed.values['worker-reason'],
   });
-  else if (parsed.command === 'task' && parsed.subcommand === 'approve') data = await approveTask(project, {
-    id: parsed.values.id,
-    by: parsed.values.by,
-    reason: parsed.values.reason,
-  });
+  else if (parsed.command === 'task' && parsed.subcommand === 'approve') {
+    data = await approveTask(project, {
+      id: parsed.values.id,
+      by: parsed.values.by,
+      reason: parsed.values.reason,
+    });
+    presentation = 'task-approve';
+  }
   else if (parsed.command === 'task' && parsed.subcommand === 'packet') data = await resolveTaskPacket(project, parsed.values.id);
   else if (parsed.command === 'task' && parsed.subcommand === 'apply') data = await applyTask(project, {
     id: parsed.values.id,
@@ -1295,9 +1307,44 @@ function describeTask(task) {
   return task.status ?? 'registered';
 }
 
+// One cause that makes an accepted slice stale, in words. The slice's own brief is
+// named `brief`; a shared document is named by its place in the change folder.
+function describeCause(reason) {
+  switch (reason.code) {
+    case 'approval': return 'approved again';
+    case 'brief': return 'brief changed';
+    case 'context': return 'context changed';
+    case 'checks': return 'checks changed';
+    case 'shape': return 'task shape changed';
+    case 'dependency': return `dependency ${reason.task} no longer matches this approval`;
+    case 'evidence': return 'evidence changed';
+    case 'candidate': return `candidate files changed (${reason.paths.join(', ')})`;
+    case 'slice-tests': return 'slice test review changed';
+    case 'shared': return `${reason.path.replace(/^changes\/[^/]+\//u, '')} changed`;
+    case 'protected': return reason.path === undefined ? 'protected files changed' : `${reason.path} changed`;
+    default: return reason.path === undefined ? reason.code : `${reason.path} changed`;
+  }
+}
+
+// The causes that make the slice stale, then the one next step. Kept sibling files
+// and confirmed documents are not causes; --json still lists every file.
+function describeStaleAcceptance(stale, task) {
+  const own = stale.reasons.filter((reason) => reason.settles !== true);
+  const causes = (own.length > 0 ? own : stale.reasons).map(describeCause);
+  const next = stale.confirmable && stale.reasons.some((reason) => reason.code === 'shared')
+    ? 'confirm it with change confirm once the change documents are approved, on the operator\'s decision'
+    : task.blockedBy?.length
+      ? `settle ${task.blockedBy.join(', ')} first`
+      : task.approval?.current && stale.reasons.some((reason) => reason.code === 'approval')
+        ? 'review the slice again'
+        : 'approve and review it again, on the operator\'s decision';
+  return `${causes.join('; ')}; ${next}`;
+}
+
 function describeStatusTask(task) {
   let description = `${task.id}  ${describeTask(task)}`;
   if (task.status === 'accepted' && task.applied) description += ` (applied from ${task.applied.runId})`;
+  if (task.staleAcceptance) description += ` (stale: ${describeStaleAcceptance(task.staleAcceptance, task)})`;
   if (task.blockedBy?.length) description += ` (requires ${task.blockedBy.join(', ')})`;
   for (const verification of task.verifications ?? []) description += ` (verify ${verification.runId}: ${verification.status}${verification.current ? '' : `, stale: ${verification.staleReasons.join('/')}`})`;
   for (const shift of task.contextShifts ?? []) description += ` (cited ${shift.path}:${shift.from.join('-')} shifted to ${shift.to.join('-')})`;
@@ -1446,6 +1493,13 @@ function writeResult(result, json) {
     renderStatusTree(result.data);
     return;
   }
+  if (result.presentation === 'task-approve') {
+    // An accepted slice approved again must be reviewed again before it is accepted.
+    const again = result.data.task.review?.verdict === 'accepted' ? '; it must be reviewed again' : '';
+    process.stdout.write(`${result.data.task.id}: ${describeTask(result.data.task)}${again}\n`);
+    for (const warning of result.data.sizing?.warnings ?? []) process.stderr.write(`Warning: ${warning}\n`);
+    return;
+  }
   if (result.presentation === 'task-verify') {
     renderTaskVerify(result.data);
     if (!result.ok) process.stderr.write(`ERROR [${result.error.code}] ${result.error.message}\n`);
@@ -1503,6 +1557,17 @@ function writeResult(result, json) {
       if (value.approvable && !value.approvable.ok) process.stdout.write(`    cannot approve yet: [${value.approvable.code}] ${value.approvable.message}\n`);
     }
     process.stdout.write(`  tasks: ${report.registration.registered.length}/${report.registration.expected.length} registered\n`);
+    if (report.confirmation.tasks.length > 0) {
+      process.stdout.write(`  accepted slices waiting for a confirmation (digest ${report.confirmation.digest}; \`change confirm --digest\` only on the operator\x27s decision):\n`);
+      for (const item of report.confirmation.tasks) {
+        process.stdout.write(`    ${item.id}: ${item.documents.map((doc) => `${doc.path} (${doc.current ? 'changed' : 'deleted'}${doc.oldCopy ? `, old copy ${doc.oldCopy.path}` : ', no old copy retained: use git'})`).join('; ')}
+`);
+      }
+    }
+    if (report.confirmation.refused.length > 0) {
+      process.stdout.write(`  accepted slices not settled by change confirm:\n`);
+      for (const item of report.confirmation.refused) process.stdout.write(`    ${item.id}: ${item.reasons.map(describeCause).join('; ')}\n`);
+    }
     return;
   }
   if (result.presentation === 'change-approve') {
@@ -1510,6 +1575,12 @@ function writeResult(result, json) {
     process.stdout.write(report.alreadyApproved
       ? `Change ${report.id}: ${report.doc} was already approved for ${report.digest}.\n`
       : `Change ${report.id}: ${report.doc} approved (${report.digest}). Stage: ${report.stage}.\n`);
+    return;
+  }
+  if (result.presentation === 'change-confirm') {
+    const report = result.data;
+    process.stdout.write(`Change ${report.id}: confirmed ${report.confirmed.length} accepted slice(s) for ${report.digest} (${report.confirmed.map((item) => `${item.id} ${item.status}`).join(', ') || 'none'}).\n`);
+    for (const item of report.refused) process.stdout.write(`Not confirmed: ${item.id} (${item.status}): ${item.reasons.map(describeCause).join('; ')}\n`);
     return;
   }
   if (result.presentation === 'change-skip') {

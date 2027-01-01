@@ -8,7 +8,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 
-import { reportFeature, withFeatureReport } from './controller.mjs';
+import { acceptedPreparationChanges, reportFeature, withFeatureReport } from './controller.mjs';
 import { normalizeFeatureEvent } from './feature-events.mjs';
 import {
   assertExactKeys,
@@ -322,7 +322,7 @@ function assertFreshFeatureAcceptance(feature, state) {
   return event;
 }
 
-function assertFeatureScope(plan, state, controllerState) {
+async function assertFeatureScope(root, plan, state, controllerState) {
   const expectedSliceIds = plan.validation.slices.map((slice) => slice.value.id).sort();
   const event = state.acceptance;
   const actualMembership = (event.membership ?? []).map((item) => item.id).sort();
@@ -349,9 +349,15 @@ function assertFeatureScope(plan, state, controllerState) {
     }
     const task = controllerState?.tasks?.[slice.value.id];
     const registration = plan.validation.registrationPlan.find((item) => item.id === slice.value.id);
-    if (!task || task.feature !== plan.change.id || !registration
-      || stableStringify(task.preparation ?? []) !== stableStringify(registration.preparation ?? [])) {
+    if (!task || task.feature !== plan.change.id || !registration) {
       throw tinyError('FEATURE_ACCEPTANCE_SCOPE_MISMATCH', `accepted task does not retain the validated preparation for ${slice.value.id}`);
+    }
+    const differences = await acceptedPreparationChanges(root, task, registration.preparation ?? []);
+    if (!differences.ok) {
+      throw tinyError('FEATURE_ACCEPTANCE_SCOPE_MISMATCH', `accepted task does not retain the validated preparation for ${slice.value.id}`, {
+        taskId: slice.value.id,
+        paths: differences.blocking.map((change) => change.path),
+      });
     }
   }
 }
@@ -607,7 +613,7 @@ function compareRecord(expected, actual, label) {
   }
 }
 
-async function validateArchivedDerivation(archiveDir, manifest) {
+async function validateArchivedDerivation(root, archiveDir, manifest) {
   const eventRecord = manifest.files.find((record) => record.archivePath === manifest.acceptance.eventPath);
   if (!eventRecord) archiveError('archive acceptance event is not retained');
   const eventText = await readArchiveRecord(archiveDir, eventRecord, 'feature acceptance event');
@@ -654,13 +660,10 @@ async function validateArchivedDerivation(archiveDir, manifest) {
       archiveError(`archive does not retain validated preparation bytes: ${preparation.path}`);
     }
   }
-  const expectedPreparation = manifest.validation.preparationFiles.map((item) => item.exists
-    ? { path: item.path, exists: true, bytes: item.bytes, sha256: item.sha256 }
-    : { path: item.path, exists: false });
   const expectedTaskIds = manifest.validation.sliceFiles.map((slice) => slice.id);
   for (const taskId of expectedTaskIds) {
     const task = controller.tasks?.[taskId];
-    if (!task || task.feature !== manifest.changeId || stableStringify(task.preparation ?? []) !== stableStringify(expectedPreparation)) {
+    if (!task || task.feature !== manifest.changeId || !(await acceptedPreparationChanges(root, task, manifest.validation.preparationFiles)).ok) {
       archiveError(`archived controller task does not retain validated preparation: ${taskId}`);
     }
     for (const runId of [task.applied?.runId, task.applied?.rootRunId, task.applied?.startRunId].filter((value) => typeof value === 'string')) {
@@ -1078,7 +1081,7 @@ export async function archiveChange(projectRootOrOptions, optionsArgument = {}) 
         archiveError('archive belongs to different requested inputs');
       }
       await verifyLiveInputs(root, manifest);
-      await validateArchivedDerivation(archiveInfo.absolute, manifest);
+      await validateArchivedDerivation(root, archiveInfo.absolute, manifest);
       const applied = await applyArchivedSpecs(root, archiveInfo.absolute, manifest);
       return {
         schemaVersion: LIVING_SPEC_SCHEMA_VERSION,
@@ -1101,7 +1104,7 @@ export async function archiveChange(projectRootOrOptions, optionsArgument = {}) 
     const controller = await loadControllerState(root);
     const firstState = await featureReader(root, { feature: plan.change.id });
     const firstAcceptance = assertFreshFeatureAcceptance(plan.change.id, firstState);
-    assertFeatureScope(plan, firstState, controller.value);
+    await assertFeatureScope(root, plan, firstState, controller.value);
     let staged;
     try {
       staged = await stageArchive(root, archiveInfo.absolute, plan, firstState, options);
@@ -1111,8 +1114,8 @@ export async function archiveChange(projectRootOrOptions, optionsArgument = {}) 
           throw tinyError('FEATURE_ACCEPTANCE_STALE', 'feature acceptance changed while archive was being prepared', { first: firstAcceptance.id, current: secondAcceptance.id });
         }
         const finalController = await loadControllerState(root);
-        assertFeatureScope(plan, secondState, finalController.value);
-        await validateArchivedDerivation(staged.temporary, staged.manifest);
+        await assertFeatureScope(root, plan, secondState, finalController.value);
+        await validateArchivedDerivation(root, staged.temporary, staged.manifest);
         await ensureDirectory(dirname(archiveInfo.absolute));
         await rename(staged.temporary, archiveInfo.absolute);
         const manifest = staged.manifest;

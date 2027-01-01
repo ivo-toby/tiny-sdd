@@ -133,7 +133,7 @@ const COMMANDS = [
   {
     command: 'change validate',
     group: 'Tasks',
-    summary: 'Validate a change file and report its readiness for task registration.',
+    summary: 'Validate a change file and report its readiness for task registration. A new slice\'s brief, context or checks may not sit in another slice\'s folder or in deltas/; a new protect entry may not be in slices/ or deltas/. Registered slices get a warning instead.',
     usage: 'tinysdd [--json] [--project PATH] change validate --change PATH [--ready]',
     flags: [
       { flag: '--change PATH', description: 'path to the change file', required: true },
@@ -180,6 +180,18 @@ const COMMANDS = [
       { flag: '--digest SHA', description: 'the document digest from `change status`; refused when the files no longer match it', required: true },
     ],
     example: 'tinysdd change approve --id reservations --doc brief --by operator --digest <digest from change status>',
+  },
+  {
+    command: 'change confirm',
+    group: 'Changes',
+    summary: 'Confirm the changed shared documents (change.json, proposal.md, design.md, feature-checks.json, direct deltas/<name>.json) for every accepted slice that only they affect, in one action. A slice that another cause keeps stale is not confirmed and is listed with its reason. Operator decision only.',
+    usage: 'tinysdd [--json] [--project PATH] change confirm --id ID --by LABEL --digest SHA',
+    flags: [
+      { flag: '--id ID', description: 'change id', required: true },
+      { flag: '--by LABEL', description: 'operator label confirming; it records who decided, not who checked', required: true },
+      { flag: '--digest SHA', description: 'the confirmation digest from \`change status\`; refused when the list has changed', required: true },
+    ],
+    example: 'tinysdd change confirm --id reservations --by operator --digest <digest from change status>',
   },
   {
     command: 'change skip',
@@ -258,7 +270,7 @@ const COMMANDS = [
   {
     command: 'task approve',
     group: 'Tasks',
-    summary: 'Approve a pending task so a worker can be dispatched for it.',
+    summary: 'Approve a pending task so a worker can be dispatched for it. An accepted task approved again must be reviewed again.',
     usage: 'tinysdd [--json] [--project PATH] task approve --id ID --by LABEL --reason TEXT',
     flags: [
       { flag: '--id ID', description: 'task identifier', required: true },

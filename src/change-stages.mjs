@@ -8,8 +8,11 @@ import { join } from 'node:path';
 
 import {
   addTask,
+  confirmationPlanFor,
+  inspectTaskStatus,
   mutateControllerState,
   readControllerState,
+  retainedCopyIndex,
 } from './controller.mjs';
 import { parseChangeDocument, readBounded, validateChange } from './change-format.mjs';
 import { parseChecksManifest } from './checks-manifest.mjs';
@@ -497,7 +500,32 @@ export async function changeStatus(projectRoot, options = {}) {
       ? await approvableReport(root, id, view, doc)
       : null;
   }
-  return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, ...view };
+  return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, ...view, confirmation: await confirmationView(root, state, id) };
+}
+
+// The accepted slices that `change confirm` would settle, each changed shared
+// document with an older retained copy for a diff when one exists, and the
+// accepted slices that it cannot settle.
+async function confirmationView(root, state, id) {
+  const plan = await confirmationPlanFor(root, state, id);
+  const featureTaskIds = new Set(Object.values(state.tasks).filter((task) => task.feature === id).map((task) => task.id));
+  const copies = await retainedCopyIndex(root, featureTaskIds);
+  const tasks = [];
+  for (const item of plan.tasks) {
+    const documents = [];
+    for (const doc of item.documents) {
+      const oldCopy = doc.approved.exists ? await copies.find(item.id, doc.path, doc.approved.sha256) : null;
+      documents.push({
+        path: doc.path,
+        approved: doc.approved.exists ? { bytes: doc.approved.bytes, sha256: doc.approved.sha256 } : null,
+        current: doc.current ? { bytes: doc.current.bytes, sha256: doc.current.sha256 } : null,
+        oldCopy,
+        ...(oldCopy === null ? { note: 'no old copy is retained; use git to see the change' } : {}),
+      });
+    }
+    tasks.push({ id: item.id, documents });
+  }
+  return { digest: plan.digest, tasks, refused: plan.refused };
 }
 
 /** Record approval of exactly the bytes whose digest the operator saw. */
@@ -634,4 +662,58 @@ export async function registerChange(projectRoot, options = {}) {
   const stateAfter = await readControllerState(root);
   const after = await inspect(root, id, stateAfter, events);
   return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, id, registered, alreadyRegistered, warnings: [...warnings, ...validated.warnings.map((warning) => ({ message: warning.message, code: warning.code }))], stage: after.stage };
+}
+
+/**
+ * Confirm the changed shared documents of every accepted slice of a change in one
+ * action. The digest is the one `change status` showed; the list is recomputed
+ * under the state lock and must match it. Operator decision only: never run by an agent.
+ */
+export async function confirmChangeAcceptance(projectRoot, options = {}) {
+  const id = validateChangeId(options.id);
+  const by = requireText(options.by, 'confirmation by').trim();
+  const digest = options.digest;
+  if (typeof digest !== 'string' || !DIGEST_PATTERN.test(digest)) {
+    throw tinyError('INVALID_DIGEST', '--digest must be the 64-character lowercase SHA-256 digest shown by \`change status\`', { digest });
+  }
+  const root = await canonicalProjectRoot(projectRoot);
+  return mutateControllerState(root, async (state) => {
+    const events = await readEvents(root);
+    const view = await inspect(root, id, state, events);
+    for (const doc of CHANGE_DOCUMENTS) {
+      const current = view.documents[doc];
+      // A skipped document is settled, as it is for register; its changed files are listed like any shared document.
+      if (settled(current)) continue;
+      if (current.state === 'stale') {
+        throw tinyError('CHANGE_DOC_STALE', `${doc} changed after it was approved; approve its current digest ${current.digest} before confirming`, { doc, state: current.state, digest: current.digest });
+      }
+      throw tinyError('CHANGE_DOC_NOT_APPROVED', `${doc} is ${current.state}; approve it before confirming`, { doc, state: current.state });
+    }
+    const plan = await confirmationPlanFor(root, state, id);
+    if (plan.tasks.length === 0) {
+      throw tinyError('CHANGE_NOTHING_TO_CONFIRM', `no accepted slice of ${id} is waiting for a document confirmation`, { id, refused: plan.refused.map((item) => item.id) });
+    }
+    if (plan.digest !== digest) {
+      throw tinyError('CHANGE_CONFIRM_DIGEST_MISMATCH', `the confirmable changes of ${id} are now digest ${plan.digest}, not ${digest}; review them again with change status`, { expected: digest, actual: plan.digest, tasks: plan.tasks.map((item) => item.id) });
+    }
+    const confirmedAt = new Date().toISOString();
+    for (const item of plan.tasks) {
+      state.tasks[item.id].review.documentConfirmation = {
+        by,
+        confirmedAt,
+        documents: Object.fromEntries(item.documents.map((doc) => [doc.path, doc.current])),
+      };
+    }
+    const confirmed = [];
+    for (const item of plan.tasks) confirmed.push({ id: item.id, status: (await inspectTaskStatus(root, state, item.id)).status });
+    return {
+      schemaVersion: CHANGE_STAGE_SCHEMA_VERSION,
+      id,
+      digest,
+      by,
+      confirmedAt,
+      confirmed,
+      refused: plan.refused,
+    };
+  });
 }

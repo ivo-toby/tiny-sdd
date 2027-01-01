@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { realpath } from 'node:fs/promises';
@@ -395,6 +395,119 @@ test('a slice may declare several named checks, each slice test covered by at le
     await writeFile(checksPath, JSON.stringify(checks));
     const uncovered = await validateChange(root, 'examples/artifact-format/changes/broker-recut/change.json');
     assert.ok(uncovered.readiness.issues.some((issue) => issue.code === 'SLICE_TEST_NOT_CHECKED' && issue.message.includes(testPath)));
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('a protected path or feature test inside a slice or delta folder is refused', async () => {
+  const CHANGE_DIRECTORY = 'examples/artifact-format/changes/broker-recut';
+  const root = await fixtureProject();
+  try {
+    const slicePath = join(root, CHANGE_DIRECTORY, 'slices/s1/slice.json');
+    const slice = JSON.parse(await readFile(slicePath, 'utf8'));
+    slice.protect = [`${CHANGE_DIRECTORY}/slices/s2/brief.md`];
+    await writeFile(slicePath, JSON.stringify(slice));
+    await assert.rejects(validateChange(root, `${CHANGE_DIRECTORY}/change.json`), { code: 'PROTECTED_PATH_IN_CHANGE_FOLDER' });
+  } finally {
+    await cleanup(root);
+  }
+  const deltaRoot = await fixtureProject();
+  try {
+    const delta = `${CHANGE_DIRECTORY}/deltas/contract.mjs`;
+    await writeFile(join(deltaRoot, delta), 'contract\n');
+    const changePath = join(deltaRoot, CHANGE_DIRECTORY, 'change.json');
+    const change = JSON.parse(await readFile(changePath, 'utf8'));
+    change.featureTests = [delta];
+    change.integration = change.integration.map((item) => ({ ...item, testPaths: [delta] }));
+    await writeFile(changePath, JSON.stringify(change));
+    await assert.rejects(validateChange(deltaRoot, `${CHANGE_DIRECTORY}/change.json`), { code: 'PROTECTED_PATH_IN_CHANGE_FOLDER' });
+  } finally {
+    await cleanup(deltaRoot);
+  }
+});
+
+const CHANGE_DIRECTORY = 'examples/artifact-format/changes/broker-recut';
+
+// A registered task of this change, as the controller state file holds it.
+async function registerState(root, tasks) {
+  const { mkdir } = await import('node:fs/promises');
+  await mkdir(join(root, '.tinysdd', 'runs'), { recursive: true });
+  await writeFile(join(root, '.tinysdd', 'runs', 'controller.json'), JSON.stringify({ schemaVersion: 1, tasks }));
+}
+
+// Sets one input of slice s1 to a path, copying the bytes of the file it replaces.
+async function moveSliceInput(root, kind, target) {
+  const slicePath = join(root, CHANGE_DIRECTORY, 'slices/s1/slice.json');
+  const slice = JSON.parse(await readFile(slicePath, 'utf8'));
+  const source = join(root, slice[kind]);
+  await mkdir(dirname(join(root, target)), { recursive: true });
+  await writeFile(join(root, target), await readFile(source));
+  slice[kind] = target;
+  await writeFile(slicePath, JSON.stringify(slice));
+}
+
+test('a new slice input inside another slice folder or deltas/ is refused', async () => {
+  for (const kind of ['brief', 'context', 'checks']) {
+    for (const target of [`${CHANGE_DIRECTORY}/slices/s2/${kind}-copy`, `${CHANGE_DIRECTORY}/deltas/${kind}-copy`]) {
+      const root = await fixtureProject();
+      try {
+        await moveSliceInput(root, kind, target);
+        await assert.rejects(validateChange(root, `${CHANGE_DIRECTORY}/change.json`), { code: 'SLICE_INPUT_IN_OTHER_FOLDER' }, `${kind} ${target}`);
+      } finally {
+        await cleanup(root);
+      }
+    }
+  }
+});
+
+test('a new slice input outside every slice folder and deltas/ is allowed', async () => {
+  for (const kind of ['brief', 'context', 'checks']) {
+    for (const target of [`${CHANGE_DIRECTORY}/${kind}-copy`, `${CHANGE_DIRECTORY}/slices/${kind}-copy`, `examples/artifact-format/${kind}-copy`]) {
+      const root = await fixtureProject();
+      try {
+        await moveSliceInput(root, kind, target);
+        const result = await validateChange(root, `${CHANGE_DIRECTORY}/change.json`);
+        assert.equal(result.warnings.some((item) => item.code === 'SLICE_INPUT_IN_OTHER_FOLDER'), false, `${kind} ${target}`);
+      } finally {
+        await cleanup(root);
+      }
+    }
+  }
+});
+
+test('a registered slice whose input sits in another slice folder keeps it, with a warning', async () => {
+  const root = await fixtureProject();
+  try {
+    await moveSliceInput(root, 'context', `${CHANGE_DIRECTORY}/slices/s2/context-copy`);
+    await registerState(root, { 'broker-s1': { id: 'broker-s1', feature: 'broker-recut' } });
+    const result = await validateChange(root, `${CHANGE_DIRECTORY}/change.json`);
+    const warning = result.warnings.find((item) => item.code === 'SLICE_INPUT_IN_OTHER_FOLDER');
+    assert.ok(warning, 'the registered slice gets a warning');
+    assert.match(warning.message, /slice broker-s1 context is in another slice's folder or in deltas\//u);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('a registered task keeps its protected path in a change folder as a warning; a new one is still refused', async () => {
+  const root = await fixtureProject();
+  try {
+    const contract = `${CHANGE_DIRECTORY}/slices/s1/contract.mjs`;
+    await writeFile(join(root, contract), 'contract\n');
+    const slicePath = join(root, CHANGE_DIRECTORY, 'slices/s1/slice.json');
+    const slice = JSON.parse(await readFile(slicePath, 'utf8'));
+    slice.protect = [contract];
+    await writeFile(slicePath, JSON.stringify(slice));
+    await registerState(root, { 'broker-s1': { id: 'broker-s1', feature: 'broker-recut', protect: [contract] } });
+    const result = await validateChange(root, `${CHANGE_DIRECTORY}/change.json`);
+    const warning = result.warnings.find((item) => item.code === 'PROTECTED_PATH_IN_CHANGE_FOLDER');
+    assert.ok(warning, 'the registered protect entry gets a warning');
+    assert.match(warning.message, /Move it out of slices\/ or deltas\//u);
+
+    // The same path named by a slice that is not registered, or by another slice, is new.
+    await registerState(root, { 'broker-s2': { id: 'broker-s2', feature: 'broker-recut', protect: [contract] } });
+    await assert.rejects(validateChange(root, `${CHANGE_DIRECTORY}/change.json`), { code: 'PROTECTED_PATH_IN_CHANGE_FOLDER' });
   } finally {
     await cleanup(root);
   }
