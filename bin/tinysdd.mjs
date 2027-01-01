@@ -38,6 +38,7 @@ import { buildRegistrationPlan } from '../src/change-format.mjs';
 import { exportSliceBundle } from '../src/slice-bundle.mjs';
 import { inspectEffectiveModelSettings } from '../src/effective-model-settings.mjs';
 import { workerRunner } from '../src/runners/index.mjs';
+import { EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT, readWorkerEvents } from '../src/worker-events.mjs';
 import { inspectBenchmarkIdentity, runBenchmark } from '../src/benchmark-runner.mjs';
 import { assessQualification, resolveBenchmarkSuite as resolveCurrentBenchmarkSuite } from '../src/qualification-dispatch.mjs';
 import { BENCHMARK_ROLES } from '../src/benchmark-schema.mjs';
@@ -198,17 +199,22 @@ function parseCommand(args) {
     return { command, subcommand, values };
   }
   if (command === 'worker') {
-    if (!['run', 'start', 'status', 'stop', 'settings'].includes(subcommand)) throw cliError(`worker requires run, start, status, stop, or settings.\n\n${commandHelp('worker')}`);
+    if (!['run', 'start', 'status', 'stop', 'settings', 'events'].includes(subcommand)) throw cliError(`worker requires run, start, status, stop, events, or settings.\n\n${commandHelp('worker')}`);
     const allowedBySubcommand = {
       settings: new Map([['worker', 'value'], ['profile', 'value'], ['entry-kind', 'value'], ['observed-reasoning-tokens', 'value']]),
       status: new Map([['id', 'value']]),
       stop: new Map([['id', 'value'], ['wait-ms', 'value']]),
+      events: new Map([['run', 'value'], ['after', 'value'], ['limit', 'value']]),
     };
     const allowed = allowedBySubcommand[subcommand]
       ?? new Map([['task', 'value'], ['worker', 'value'], ['profile', 'value'], ['base-run', 'value'], ['baseline-run', 'value'], ['escalated-from', 'value']]);
     const { values, positional } = parseFlags(rest, allowed, hintFor(subcommand));
     if (positional.length) throw cliError(`unexpected argument: ${positional[0]}`);
     if (subcommand === 'stop') values['wait-ms'] = parseWaitMs(values['wait-ms']);
+    if (subcommand === 'events') {
+      values.after = parseEventsNumber('--after', values.after, 0, 0);
+      values.limit = Math.min(parseEventsNumber('--limit', values.limit, 1, EVENTS_DEFAULT_LIMIT), EVENTS_MAX_LIMIT);
+    }
     return { command, subcommand, values };
   }
   if (command === 'bench') {
@@ -630,6 +636,36 @@ function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error?.code === 'EPERM'; }
 }
 
+function parseEventsNumber(flag, raw, min, fallback) {
+  if (raw === undefined) return fallback;
+  const value = /^\d+$/u.test(raw) ? Number(raw) : Number.NaN;
+  if (!Number.isSafeInteger(value) || value < min) throw cliError(`${flag} must be an integer of at least ${min}`);
+  return value;
+}
+
+async function workerEvents(project, options) {
+  return readWorkerEvents(project, requiredOption(options, 'run'), { after: options.after, limit: options.limit });
+}
+
+function describeEvent(event) {
+  const time = event.time ? event.time.slice(11, 19) : '--:--:--';
+  const oneLine = (text) => text.replace(/\s+/gu, ' ').trim().slice(0, 100);
+  let detail;
+  if (event.kind === 'tool_call') detail = `${event.tool}${event.path ? ` ${event.path}` : ''}`;
+  else if (event.kind === 'tool_result') detail = `${event.tool} ${event.ok ? 'ok' : 'error'} ${oneLine(event.text)}`;
+  else if (event.kind === 'check_run') detail = `${event.checkId ?? '?'} ${event.passed ? 'passed' : `failed (exit ${event.exitCode ?? 'none'}${event.timedOut ? ', timed out' : ''})`}`;
+  else if (event.kind === 'usage') detail = `input ${event.input ?? '?'} output ${event.output ?? '?'} total ${event.totalTokens ?? '?'}`;
+  else if (event.kind === 'outcome') detail = event.outcome;
+  else if (event.kind === 'other') detail = event.type;
+  else detail = oneLine(event.text);
+  return `${event.index} ${time} ${event.kind} ${detail}`.trimEnd();
+}
+
+function renderWorkerEvents(data) {
+  for (const event of data.events) process.stdout.write(`${describeEvent(event)}\n`);
+  process.stdout.write(`next --after ${data.nextCursor}${data.hasMore ? ' (more)' : ''}${data.complete ? ` (complete${data.outcome ? `, outcome ${data.outcome}` : ''})` : ''}\n`);
+}
+
 async function workerStatus(project, options) {
   const { id, location, pid, request } = await loadLaunch(project, options.id);
   const result = await readJsonFile(join(location.directory, 'result.json'), { code: 'LAUNCH_MALFORMED' });
@@ -1005,6 +1041,10 @@ async function run(argv) {
   else if (parsed.command === 'worker' && parsed.subcommand === 'run') data = await runWorkerCommand(project, parsed.values);
   else if (parsed.command === 'worker' && parsed.subcommand === 'start') data = await startWorker(project, parsed.values);
   else if (parsed.command === 'worker' && parsed.subcommand === 'status') data = await workerStatus(project, parsed.values);
+  else if (parsed.command === 'worker' && parsed.subcommand === 'events') {
+    data = await workerEvents(project, parsed.values);
+    presentation = 'worker-events';
+  }
   else if (parsed.command === 'worker' && parsed.subcommand === 'stop') data = await workerStop(project, { id: parsed.values.id, waitMs: parsed.values['wait-ms'] });
   else if (parsed.command === 'bench' && parsed.subcommand === 'run') data = await runBenchmarkCommand(project, parsed.values);
   else if (parsed.command === 'bench' && parsed.subcommand === 'qualify') {
@@ -1237,6 +1277,10 @@ function writeResult(result, json) {
     const report = result.data;
     process.stdout.write(`Slice-test review: ${report.assessments} assessments, ${report.escalations} escalations.\n`);
     process.stdout.write(`Positive review disagreement: ${report.positiveReviewDisagreement.numerator}/${report.positiveReviewDisagreement.denominator}; unreviewed negatives: ${report.unreviewedNegatives}.\n`);
+    return;
+  }
+  if (result.presentation === 'worker-events') {
+    renderWorkerEvents(result.data);
     return;
   }
   if (result.presentation === 'status') {

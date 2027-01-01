@@ -121,7 +121,7 @@ test('help for an unknown command with more words still names the closest comman
 test('an unknown subcommand or flag prints that command\'s usage, not the whole list', async () => {
   const badSub = await invoke('worker', 'stat');
   assert.equal(badSub.status, 1);
-  assert.match(badSub.stderr, /worker requires run, start, status, stop, or settings\./u);
+  assert.match(badSub.stderr, /worker requires run, start, status, stop, events, or settings\./u);
   assert.match(badSub.stderr, /tinysdd worker <subcommand> \[flags\]/u);
   assert.doesNotMatch(badSub.stderr, /Normal flow:/u);
 

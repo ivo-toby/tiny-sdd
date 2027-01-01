@@ -1299,6 +1299,27 @@ launcher; the run then ends at its own limits. Stopping an already stopping
 launch only waits; a launch that already finished or was interrupted is
 reported as such.
 
+To follow what a run does, also while it is still running, read its normalized
+events (read-only; it takes no lock and creates nothing). `RUN_ID` is the run id
+(`data.result.data.runId` of a finished launch, or the `worker-...` directory under
+`.tinysdd/runs/`), not the launch id:
+
+```sh
+tinysdd worker events --run RUN_ID --after 0 --json
+```
+
+`data.events` holds `{ index, time, kind, ... }` with 1-based indexes that stay
+stable while the output grows. `kind` is `assistant_text`, `reasoning`, `tool_call`
+(`tool`, `path`), `tool_result`, `check_run` (`checkId`, `exitCode`, `passed`),
+`usage` (token counts), `outcome` or `other` (`type`); text is cut at 4000
+characters with `truncated: true`. Pass the returned `data.nextCursor` as the next
+`--after`; `--limit` defaults to 500 and is capped at 2000, and `data.hasMore` says
+more remain. `data.complete` is true once the run has its result and everything
+was read; `data.outcome` is set then. The events are parsed from the retained
+`stdout.jsonl` by the run's own runner (Pi or OpenCode); a run without retained
+output fails with `RUN_OUTPUT_MISSING`, an unknown one with `RUN_NOT_FOUND`.
+Worker events are not verification or acceptance evidence.
+
 Every non-completed worker result includes `candidateState`: the number of
 allowed paths changed and the sorted allowed paths left untouched. A non-completed
 result with changed paths is a candidate for review, not a reason to discard it.
