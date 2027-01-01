@@ -1026,7 +1026,8 @@ its `responses` directory read-only, its `requests` directory writable.
 
 When neither the worker's `limits` nor its profile's limits set `timeoutMs` and
 `maxToolCalls`, a real run gets 3600000 ms (1 hour), 400 tool calls, and an idle
-stop of 900000 ms (15 minutes). Explicit values may go up to 14400000 ms (4
+stop of 900000 ms (15 minutes; 2700000 ms, 45 minutes, for OpenCode; never above
+`timeoutMs`). Explicit values may go up to 14400000 ms (4
 hours) and 10000 calls; `firstWriteMs` remains opt-in. Benchmarks and
 qualification keep the older 600000 ms and 100-call limits and no idle stop, so
 their results stay comparable. See
@@ -1108,7 +1109,7 @@ and `measured`, `warnings`) and the resulting `config`.
 
 `--timeout-ms N`, `--idle-ms N` and `--max-tool-calls N` set `limits.timeoutMs`
 (1 to 14400000, default 3600000), `limits.idleMs` (1 to 14400000, default
-900000, not above `timeoutMs`) and `limits.maxToolCalls` (1 to 10000, default
+900000 for Pi or 2700000 for OpenCode, capped at `timeoutMs`) and `limits.maxToolCalls` (1 to 10000, default
 400) with the config loader's rules and leave the other `limits` keys alone; the
 value `default` removes the key, so the default (or the profile's limit) applies
 again. `config show` reports the effective values under `config.workers.<name>.limits`
@@ -1375,11 +1376,16 @@ events do not receive the model-summary warning; malformed, aborted or
 oversized compactions cancel with an explicit reason.
 
 A run that stops at a limit (`timeout`, `tool_limit`, `no_progress`,
-`response_token_limit` or `stopped`) and changed files can continue from its
-candidate. `--json` gives `continueWith` with the exact
-`tinysdd worker start --task T --worker W --base-run RUN` command, and the human
-output prints it; a run with no changes, or a scope violation, says a fresh start
-is needed instead. Continuing from a run that did not finish tells the model
+`response_token_limit`, `stopped` or `raw_output_limit`), or fails because its
+model call failed, and changed files can continue from its candidate. `--json`
+gives `continueWith` with the exact `tinysdd worker start --task T --worker W
+[--profile P] [--project X] --base-run RUN` command, naming the profile and
+project the run used; the human output prints it. A run with no changes, or a
+scope violation, gets no command and says a fresh start is needed. A newest run
+that changed no files still gets the command, with a note counting the runs in a
+row that added nothing; after two in a row there is no command, and the note asks
+for a change to the slice, context, worker or limit first. A test-review route
+that blocks a worker start gets no command. Continuing from a run that did not finish tells the model
 that it is continuing unfinished work.
 
 Optional `limits.firstWriteMs` (below `timeoutMs`) is a no-progress watchdog:
@@ -1520,13 +1526,16 @@ the outcome in `data.outcome` (unlike `worker run`, which exits 1 with
 Every non-completed worker result includes `candidateState`: the number of
 allowed paths changed and the sorted allowed paths left untouched. A non-completed
 result with changed paths is a candidate for review, not a reason to discard it.
-A scope-clean `timeout` or `tool_limit` run can be the `--base-run` of a
-revision, so the next worker finishes the retained candidate instead of starting
-over. Its retained evidence is verified the same way as a completed base, and
+A scope-clean `timeout`, `tool_limit`, `no_progress`, `response_token_limit`,
+`stopped` or `raw_output_limit` run can be the `--base-run` of a revision, so the
+next worker finishes the retained candidate instead of starting over. A `failed`
+run is a base only when its model call failed (a provider error or a request
+timeout), and the result records that as `failureCause`; other failures are
+refused. Its retained evidence is verified the same way as a completed base, and
 the revision records the incomplete outcome in `result.baseRun.outcome` (and on
-the matching `baseRun.chain` entry). `apply` still refuses the incomplete run
-itself; only a completed revision built on it applies. Other outcomes
-(`failed`, `stopped`, `no_progress`, output-limit stops) are not valid bases.
+the matching `baseRun.chain` entry). A chain may hold a run that added nothing;
+only the chain as a whole must have changes. `apply` still refuses the incomplete
+run itself; only a completed revision built on it applies.
 
 ## Run an isolated benchmark
 

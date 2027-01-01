@@ -192,8 +192,9 @@ in the supported environment references rather than project files.
 
 | Worker setting | Default | Supported range |
 | --- | --- | --- |
-| `limits.timeoutMs` | `600000` (10 minutes) | 1–3600000 ms |
-| `limits.maxToolCalls` | `100` | 1–10000 |
+| `limits.timeoutMs` | `3600000` (1 hour) for real runs; benchmarks keep `600000` | 1–14400000 ms |
+| `limits.idleMs` | `900000` (15 minutes) for Pi, `2700000` (45 minutes) for OpenCode, never above `timeoutMs`; benchmarks have none | 1–14400000 ms, not above `timeoutMs` |
+| `limits.maxToolCalls` | `400` for real runs; benchmarks keep `100` | 1–10000 |
 | `limits.maxCheckRuns` | `12` | 1–20 |
 | `limits.firstWriteMs` | Disabled | Positive, below `timeoutMs` |
 

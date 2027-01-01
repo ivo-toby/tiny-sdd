@@ -341,8 +341,9 @@ its route or limits.
 
 Each limit the worker sets explicitly wins. A limit it omits comes from the
 selected profile's measured `limits` when the profile has one, otherwise from
-the TinySDD defaults: a 600000 ms (10 minute) timeout, 100 tool calls and 12
-check runs. `config show` reports the source of each profile-derived limit.
+the TinySDD defaults: a 3600000 ms (1 hour) timeout, a 900000 ms (15 minute) idle
+stop (2700000 ms for OpenCode), 400 tool calls and 12 check runs. Benchmarks keep
+600000 ms and 100 calls. `config show` reports the source of each profile-derived limit.
 `firstWriteMs` remains opt-in; set explicit limits deliberately for a bounded
 readiness or implementation run.
 
