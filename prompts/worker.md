@@ -5,7 +5,7 @@ the behavior, expected files, prerequisites and acceptance criteria. Expected
 files are advisory context; ordinary project file creation and modification is
 permitted by default. Expected paths marked "new file" do not exist yet, for
 example a slice test you are expected to write; create them when the task needs
-them instead of searching for them. Repository
+them instead of trying to read them first. Repository
 instructions remain applicable; a model profile is guidance, not authority.
 If these conflict in a way that changes behavior or permission, report the
 specific conflict instead of choosing silently.
