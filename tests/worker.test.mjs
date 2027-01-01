@@ -1131,6 +1131,56 @@ describe("Pi worker capture and scope", () => {
     }
   });
 
+  test("marks expected paths that do not exist yet as new files to create, not try to read", async () => {
+    const project = await makeProject();
+    try {
+      const result = await runWorker({
+        projectRoot: project,
+        packet: packet(["src/allowed.txt", "tests/configuration/sources.test.ts"]),
+        worker: worker(),
+        runtime: runtime(undefined, "complete"),
+      });
+      assert.equal(result.outcome, "completed");
+      const prompt = await readFile(result.artifactPaths.prompt, "utf8");
+      assert.match(prompt, /- src\/allowed\.txt\n/u);
+      assert.match(prompt, /- tests\/configuration\/sources\.test\.ts \(new file, does not exist yet; create it if the task requires it, do not try to read it first\)/u);
+      assert.match(prompt, /Expected paths marked "new file" do not exist yet/u);
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
+  test("does not mark a path that only an earlier run of the base chain created as new", async () => {
+    const project = await makeProject();
+    const parentId = "worker-2026-09-06T00-00-00-000Z-parent01";
+    const childId = "worker-2026-09-06T00-00-00-000Z-child001";
+    try {
+      await writeRetainedRun(project, parentId, {
+        before: { "src/allowed.txt": "before\n" },
+        after: { "src/allowed.txt": "before\n", "tests/slice.test.ts": "parent\n", "tests/new/a.test.ts": "parent\n" },
+      });
+      await writeRetainedRun(project, childId, {
+        before: { "src/allowed.txt": "before\n", "tests/slice.test.ts": "parent\n", "tests/new/a.test.ts": "parent\n" },
+        after: { "src/allowed.txt": "child\n", "tests/slice.test.ts": "parent\n", "tests/new/a.test.ts": "parent\n" },
+        baseRun: { id: parentId },
+      });
+      const result = await runWorker({
+        projectRoot: project,
+        packet: packet(["src/allowed.txt", "tests/slice.test.ts", "tests/new", "tests/absent.test.ts"]),
+        worker: worker(),
+        baseRunId: childId,
+        runtime: runtime(undefined, "complete"),
+      });
+      assert.equal(result.outcome, "completed");
+      const prompt = await readFile(result.artifactPaths.prompt, "utf8");
+      assert.match(prompt, /- tests\/slice\.test\.ts\n/u);
+      assert.match(prompt, /- tests\/new\n/u);
+      assert.match(prompt, /- tests\/absent\.test\.ts \(new file, does not exist yet/u);
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
   test("retains brief path identity and loads its directory AGENTS guidance", async () => {
     const project = await makeProject();
     try {
