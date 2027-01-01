@@ -39,6 +39,7 @@ import { benchmarkWorker } from '../src/config.mjs';
 import { assertInternalPath, atomicWriteJson, canonicalProjectRoot, ensureDirectory, normalizeProjectRelative, readJsonFile, tinyError } from '../src/fs-utils.mjs';
 import { appendUsageRecord, importUsageRecords, USAGE_LEDGER_MAX_BYTES } from '../src/usage.mjs';
 import { isFailedWorkerOutcome } from '../src/outcomes.mjs';
+import { firstWriteProfileNotice } from '../src/model-registry.mjs';
 import { checkRunnerAvailable } from '../src/check-runner.mjs';
 import { buildRegistrationPlan } from '../src/change-format.mjs';
 import { exportSliceBundle } from '../src/slice-bundle.mjs';
@@ -420,7 +421,7 @@ async function startWorker(project, options) {
     pid: child.pid,
     statusCommand: `tinysdd worker status --id ${id}`,
     qualification,
-    preflight: { thinking: preflight.thinking, maxTokens: preflight.maxTokens, warnings: [...preflight.warnings, ...qualificationWarnings] },
+    preflight: { thinking: preflight.thinking, maxTokens: preflight.maxTokens, warnings: [...preflight.warnings, ...(firstWriteProfileNotice(resolved.limitProvenance, resolved.profile?.id) ? [firstWriteProfileNotice(resolved.limitProvenance, resolved.profile?.id)] : []), ...qualificationWarnings] },
     ...((warnings.length > 0 || qualificationWarnings.length > 0) ? { warnings: [...warnings, ...qualificationWarnings] } : {}),
   };
 }

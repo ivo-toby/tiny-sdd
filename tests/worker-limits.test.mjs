@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DEFAULT_TIMEOUT_MS, benchmarkWorker, parseLimitOption, validateConfigDocument } from '../src/config.mjs';
-import { applyProfileLimits, benchmarkLimitsView, isMeasuredProfile, validateRegistryFields } from '../src/model-registry.mjs';
+import { applyProfileLimits, benchmarkLimitsView, firstWriteProfileNotice, isMeasuredProfile, validateRegistryFields } from '../src/model-registry.mjs';
 import { continuationFor } from '../src/outcomes.mjs';
 import { piRuntimePreflight } from '../src/pi-environment.mjs';
 
@@ -37,6 +37,17 @@ test('the default idle limit depends on the worker type: 15 minutes for Pi, 45 f
   assert.equal(opencode({ timeoutMs: 1_800_000 }).idleMs, 1_800_000);
   assert.equal(opencode({ idleMs: 600_000 }).idleMs, 600_000);
   assert.equal(workerLimits({ timeoutMs: 1_200_000 }).idleMs, 900_000);
+});
+
+test('a measured profile firstWriteMs is not used for a real run, and the provenance and a notice say so', () => {
+  const applied = applyProfileLimits(RUN, { timeoutMs: 600_000, firstWriteMs: 120_000 }, [], { worker: 'w', profile: 'gemma-v1', measured: true });
+  assert.equal(applied.limits.firstWriteMs, undefined);
+  assert.equal(applied.provenance.firstWriteMs.effective, null);
+  assert.match(applied.provenance.firstWriteMs.note, /does not set a real-run firstWriteMs/u);
+  assert.equal(firstWriteProfileNotice(applied.provenance, 'gemma-v1'), 'profile gemma-v1 measured firstWriteMs 120000 is not used for a real run; set firstWriteMs on the worker to use it');
+  const unmeasured = applyProfileLimits(RUN, { timeoutMs: 600_000, firstWriteMs: 120_000 }, [], { worker: 'w', profile: 'p', measured: false });
+  assert.equal(unmeasured.limits.firstWriteMs, 120_000);
+  assert.equal(firstWriteProfileNotice(unmeasured.provenance, 'p'), null);
 });
 
 test('a profile timeout that is shorter than the default idle limit caps that default too', () => {
@@ -111,7 +122,7 @@ test('a measured profile value raises a default but never lowers it', () => {
 test('a measured profile firstWriteMs is benchmark-only and does not apply to a real run', () => {
   const applied = applyProfileLimits({ ...RUN }, { firstWriteMs: 300_000 }, [], { worker: 'w', profile: 'p', measured: true });
   assert.equal(applied.limits.firstWriteMs, undefined);
-  assert.deepEqual(applied.provenance.firstWriteMs, { measured: 300_000, effective: null, source: 'default' });
+  assert.deepEqual(applied.provenance.firstWriteMs, { measured: 300_000, effective: null, source: 'default', note: 'a measured profile does not set a real-run firstWriteMs; set firstWriteMs on the worker to use it' });
 });
 
 test('with no profile value the run default is kept', () => {
@@ -128,7 +139,10 @@ test('benchmarks pin the old limits: worker value, then profile value as written
     benchmarkLimitsView({ timeoutMs: 1_200_000, maxToolCalls: 400, maxCheckRuns: 12, idleMs: 900_000 }, { timeoutMs: 300_000, maxToolCalls: 50, maxCheckRuns: 7, firstWriteMs: 120_000 }, ['maxToolCalls'], { worker: 'w' }),
     { timeoutMs: 300_000, maxToolCalls: 400, maxCheckRuns: 7, idleMs: null, firstWriteMs: 120_000 },
   );
-  assert.throws(() => benchmarkLimitsView({ timeoutMs: 600_000, maxToolCalls: 100, maxCheckRuns: 12, idleMs: 900_000 }, { firstWriteMs: 700_000 }, [], { worker: 'w', profile: 'p' }), { code: 'PROFILE_LIMIT_CONFLICT' });
+  assert.throws(() => benchmarkLimitsView({ timeoutMs: 600_000, maxToolCalls: 100, maxCheckRuns: 12, idleMs: 900_000 }, { firstWriteMs: 700_000 }, [], { worker: 'w', profile: 'p' }), {
+    code: 'PROFILE_LIMIT_CONFLICT',
+    message: /firstWriteMs 700000 must stay below timeoutMs 600000 \(profile p\); benchmarks use timeoutMs 600000 unless the worker sets timeoutMs/u,
+  });
 });
 
 test('benchmarkWorker hands benchmarks the pinned limits, and the run limits stay on the worker', () => {

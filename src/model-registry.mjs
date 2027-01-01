@@ -296,7 +296,7 @@ export function applyProfileLimits(limits, profileLimits, explicitKeys, { worker
       merged[key] = value;
       provenance[key] = { measured: value, effective: value, source: 'profile' };
     } else if (key === 'firstWriteMs') {
-      provenance[key] = { measured: value, effective: null, source: 'default' };
+      provenance[key] = { measured: value, effective: null, source: 'default', note: 'a measured profile does not set a real-run firstWriteMs; set firstWriteMs on the worker to use it' };
     } else {
       const raised = value > limits[key];
       merged[key] = raised ? value : limits[key];
@@ -314,6 +314,13 @@ export function applyProfileLimits(limits, profileLimits, explicitKeys, { worker
   return { limits: merged, provenance };
 }
 
+// A warning for a measured profile's firstWriteMs, which a real run does not use (#299).
+export function firstWriteProfileNotice(limitProvenance, profile) {
+  const entry = limitProvenance?.firstWriteMs;
+  if (!entry || entry.effective !== null) return null;
+  return `profile ${profile} measured firstWriteMs ${entry.measured} is not used for a real run; set firstWriteMs on the worker to use it`;
+}
+
 // The limits benchmarks pin. They are the values worker limits had before real
 // runs got their own defaults, so benchmark results and identities stay comparable:
 // explicit worker value, then the profile's value as written, then the benchmark
@@ -324,8 +331,9 @@ export function benchmarkLimitsView(limits, profileLimits, explicitKeys, { worke
     if (explicitKeys.includes(key) && limits[key] !== undefined) view[key] = limits[key];
     else if (profileLimits?.[key] !== undefined) view[key] = profileLimits[key];
   }
+  // Benchmarks pin timeoutMs; a worker that sets only firstWriteMs would conflict with that pinned value, so say how to fix it.
   if (view.firstWriteMs !== undefined && view.firstWriteMs >= view.timeoutMs) {
-    throw tinyError('PROFILE_LIMIT_CONFLICT', `worker ${worker}: firstWriteMs ${view.firstWriteMs} must stay below timeoutMs ${view.timeoutMs} (profile ${profile})`);
+    throw tinyError('PROFILE_LIMIT_CONFLICT', `worker ${worker}: firstWriteMs ${view.firstWriteMs} must stay below timeoutMs ${view.timeoutMs}${profile ? ` (profile ${profile})` : ''}; benchmarks use timeoutMs ${view.timeoutMs} unless the worker sets timeoutMs, so set a timeoutMs above firstWriteMs or remove firstWriteMs`);
   }
   return view;
 }
