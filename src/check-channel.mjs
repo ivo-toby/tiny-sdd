@@ -257,6 +257,10 @@ export async function createCheckChannel({ manifest, sourceRoot, workspace, arti
   const abort = new AbortController();
   let queue = Promise.resolve();
   let busy = false;
+  // A request is being handled: the check may run for a while, and the worker
+  // must not count that time as silence. `lastHandledAt` covers the time just after.
+  let handling = false;
+  let lastHandledAt = 0;
   let closed = false;
   let deadline = 0;
   let count = 0;
@@ -347,7 +351,8 @@ export async function createCheckChannel({ manifest, sourceRoot, workspace, arti
       seen.set(entry.name, identity);
       if (!REQUEST_NAME.test(entry.name)) { await log({ error: { code: 'CHECK_REQUEST_INVALID', message: 'invalid request filename' } }); continue; }
       if (closed) break;
-      await handle(entry.name);
+      handling = true;
+      try { await handle(entry.name); } finally { handling = false; lastHandledAt = Date.now(); }
     }
   }
   return {
@@ -360,8 +365,10 @@ export async function createCheckChannel({ manifest, sourceRoot, workspace, arti
       busy = true;
       queue = scan().catch(async (error) => { failure = error; abort.abort(); await log({ error: { code: 'CHECK_CHANNEL_FAILED', message: String(error.message).slice(0, 512) } }); }).finally(() => { busy = false; });
     },
-    // A check runs inside a scan, so a scan in progress means a check may be running.
-    running() { return busy; },
+    // True while a request is handled. A scan in progress is not enough: scans run on every poll.
+    running() { return handling; },
+    // When check activity last happened (now while one runs), or 0 if none has.
+    activityAt() { return handling ? Date.now() : lastHandledAt; },
     cancel() { closed = true; abort.abort(); },
     async drain() { closed = true; abort.abort(); await queue; },
     async cleanup() { closed = true; abort.abort(); await queue; await rm(root, { recursive: true, force: true }); },

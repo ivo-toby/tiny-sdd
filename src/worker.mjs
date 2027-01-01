@@ -1481,8 +1481,9 @@ async function captureProcess({ runner, command, args, cwd, env, stdoutPath, std
       const bytes = outInfo.size + errInfo.size;
       latest.bytes = bytes;
       if (bytes > rawOutputLimit) stop("raw_output_limit");
-      // Activity is output growth or a check that is running; a silent model is not idle.
-      if (bytes !== lastBytes || checkChannel?.running?.()) lastActivityAt = Date.now();
+      if (bytes !== lastBytes) lastActivityAt = Date.now();
+      // A check that runs, or ended since the last poll, is activity: a silent model is not idle.
+      lastActivityAt = Math.max(lastActivityAt, checkChannel?.activityAt?.() ?? 0);
       lastBytes = bytes;
       const lines = await readStdoutLines(stdoutReader, scan, outInfo.size);
       if (lines.length > 0) {
@@ -1495,7 +1496,8 @@ async function captureProcess({ runner, command, args, cwd, env, stdoutPath, std
           let event;
           try { event = JSON.parse(line); } catch { continue; }
           const call = finishedCall(event);
-          if (call && nextRepeat(call) >= REPETITION_LIMIT && !forcedOutcome) {
+          // Benchmarks and qualification have no progress watchdog (idleMs null); they see no repetition stop.
+          if (call && idleMs !== null && !closed && nextRepeat(call) >= REPETITION_LIMIT && !forcedOutcome) {
             stop("no_progress", { reason: "repetition", tool: call.tool, repeats: REPETITION_LIMIT });
           }
         }

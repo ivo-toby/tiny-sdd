@@ -286,9 +286,19 @@ if (action === "silent") {
   await delay(3000);
   process.exit(0);
 }
+if (action === "silent-forever") {
+  console.log(JSON.stringify({type:"message_update",assistantMessageEvent:{type:"text_delta",delta:"start"}}));
+  await delay(60000);
+}
 if (action === "streaming") {
   for (let i = 0; i < 10; i += 1) { console.log(JSON.stringify({type:"message_update",assistantMessageEvent:{type:"text_delta",delta:"word " + i}})); await delay(120); }
   console.log(JSON.stringify({type:"message_end",message:{role:"assistant",stopReason:"stop",content:[{type:"text",text:"Streamed."}]}}));
+  process.exit(0);
+}
+if (action === "pause-then-check") {
+  await delay(250);
+  await runCheckTool("pause-then-check", { checkId: "first" });
+  console.log(JSON.stringify({type:"message_end",message:{role:"assistant",stopReason:"stop",content:[{type:"text",text:"Checked."}]}}));
   process.exit(0);
 }
 if (action === "check-slow") {
@@ -306,6 +316,16 @@ function finishStop() {
 }
 if (action === "repeat-same") {
   for (let i = 0; i < 14; i += 1) readCall("same-" + i, "src/allowed.txt", "same");
+  finishStop();
+}
+// A worker that loops on one call until it is stopped.
+if (action === "repeat-loop") {
+  for (let i = 0; ; i += 1) { readCall("loop-" + i, "src/allowed.txt", "same"); await delay(30); }
+}
+// Repeats printed in one burst just before exit: a poll can only see them after the process closed.
+if (action === "repeat-burst-exit") {
+  await delay(300);
+  for (let i = 0; i < 14; i += 1) readCall("burst-" + i, "src/allowed.txt", "same");
   finishStop();
 }
 if (action === "repeat-varied") {
@@ -1996,10 +2016,83 @@ describe("Pi worker capture and scope", () => {
     }
   });
 
+  test("stops a silent run that declares checks as idle, as it does without checks", async () => {
+    const project = await makeProject();
+    try {
+      const result = await runWorker({ projectRoot: project, packet: { ...packet(), checks: checksPacket(["first"]) }, worker: worker({ timeoutMs: 10_000, idleMs: 400 }), runtime: { ...runtime(undefined, "silent-forever"), checkRunner: async () => ({ exitCode: 0, signal: null, timedOut: false, durationMs: 1, output: { text: "ok\n", tail: "ok\n", totalBytes: 3, truncated: false } }) } });
+      assert.equal(result.outcome, "no_progress");
+      assert.equal(result.limitDetails.reason, "idle");
+      assert.ok(result.observed.processTermination.elapsedMs < 2_500);
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
+  test("a pause shorter than idleMs before a check is not a stop", async () => {
+    const project = await makeProject();
+    try {
+      const result = await runWorker({
+        projectRoot: project,
+        packet: { ...packet(), checks: checksPacket(["first"]) },
+        worker: worker({ timeoutMs: 10_000, idleMs: 1_000 }),
+        runtime: { ...runtime(undefined, "pause-then-check"), checkRunner: async () => ({ exitCode: 0, signal: null, timedOut: false, durationMs: 1, output: { text: "ok\n", tail: "ok\n", totalBytes: 3, truncated: false } }) },
+      });
+      assert.equal(result.outcome, "completed");
+      assert.equal(result.observed.toolCallsByName.run_checks, 1);
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
+  test("counts silence after a check from the check's end, not from its start", async () => {
+    const project = await makeProject();
+    try {
+      const checkRunner = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
+        return { exitCode: 0, signal: null, timedOut: false, durationMs: 1_500, output: { text: "ok\n", tail: "ok\n", totalBytes: 3, truncated: false } };
+      };
+      const result = await runWorker({
+        projectRoot: project,
+        packet: { ...packet(), checks: checksPacket(["first"]) },
+        worker: worker({ timeoutMs: 10_000, idleMs: 400 }),
+        runtime: { ...runtime(undefined, "check-watchdog"), checkRunner },
+      });
+      assert.equal(result.outcome, "no_progress");
+      assert.equal(result.limitDetails.reason, "idle");
+      // The check ran 1.5 s and the fake then stayed silent; the idle clock starts when the check ends.
+      assert.ok(result.observed.processTermination.elapsedMs >= 1_800, String(result.observed.processTermination.elapsedMs));
+      assert.ok(result.observed.processTermination.elapsedMs < 2_900, String(result.observed.processTermination.elapsedMs));
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
+  test("a benchmark run (no idle watchdog) is not stopped for repeated identical calls", async () => {
+    const project = await makeProject();
+    try {
+      const result = await runWorker({ projectRoot: project, packet: packet(), worker: worker({ timeoutMs: 1_500, maxToolCalls: 500, idleMs: null }), runtime: runtime(undefined, "repeat-loop") });
+      assert.equal(result.outcome, "timeout");
+      assert.equal(result.limitDetails.reason, undefined);
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
+  test("a run that finished on its own keeps its outcome when its last output repeats", async () => {
+    const project = await makeProject();
+    try {
+      const result = await runWorker({ projectRoot: project, packet: packet(), worker: worker({ timeoutMs: 10_000, maxToolCalls: 500, idleMs: 60_000 }), runtime: runtime(undefined, "repeat-burst-exit") });
+      assert.equal(result.outcome, "completed");
+      assert.equal(result.limitDetails, undefined);
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
   test("stops the same tool call with the same result 12 times in a row as no_progress", async () => {
     const project = await makeProject();
     try {
-      const result = await runWorker({ projectRoot: project, packet: packet(), worker: worker({ timeoutMs: 10_000, maxToolCalls: 50, idleMs: 60_000 }), runtime: runtime(undefined, "repeat-same") });
+      const result = await runWorker({ projectRoot: project, packet: packet(), worker: worker({ timeoutMs: 10_000, maxToolCalls: 500, idleMs: 60_000 }), runtime: runtime(undefined, "repeat-loop") });
       assert.equal(result.outcome, "no_progress");
       // Stops are polled every 100 ms, so calls printed in the same burst may also be counted.
       assert.equal(result.limitDetails.reason, "repetition");
