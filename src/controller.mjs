@@ -1048,16 +1048,25 @@ function acceptanceReasons({ task, approval, briefDigest, checksDigest, compiled
   return reasons;
 }
 
-async function inspectTask(projectRoot, state, task, seen = new Set()) {
+// One inspection per task for each read of the state: a dependency that several
+// tasks depend on is inspected once. A caller passes a fresh cache for each read
+// of the state, so nothing computed before a mutation is reused after it.
+async function inspectTask(projectRoot, state, task, seen = new Set(), cache = new Map()) {
   if (seen.has(task.id)) throw tinyError('STATE_MALFORMED', `dependency cycle reaches ${task.id}`);
-  const nextSeen = new Set(seen).add(task.id);
+  if (cache.has(task.id)) return cache.get(task.id);
+  const inspected = await inspectTaskUncached(projectRoot, state, task, new Set(seen).add(task.id), cache);
+  cache.set(task.id, inspected);
+  return inspected;
+}
+
+async function inspectTaskUncached(projectRoot, state, task, nextSeen, cache) {
   // Keep recursive inspection explicit rather than relying on mutable status.
   const originalTasks = state.tasks;
   const dependencyStates = [];
   for (const dependency of task.dependsOn) {
     const dependencyTask = originalTasks[dependency];
     if (!Object.hasOwn(originalTasks, dependency)) throw tinyError('STATE_MALFORMED', `missing dependency task: ${dependency}`);
-    dependencyStates.push(await inspectTask(projectRoot, state, dependencyTask, nextSeen));
+    dependencyStates.push(await inspectTask(projectRoot, state, dependencyTask, nextSeen, cache));
   }
   const briefDigest = await digestProjectFile(projectRoot, task.brief, taskBriefOptions()).catch(() => undefined);
   const compiledContext = task.context
@@ -1290,9 +1299,10 @@ export async function inspectTaskStatus(projectRoot, state, id) {
 export async function confirmationPlanFor(projectRoot, state, feature) {
   const tasks = [];
   const refused = [];
+  const cache = new Map();
   for (const task of Object.values(state.tasks).sort((left, right) => (left.id < right.id ? -1 : 1))) {
     if (task.feature !== feature || task.closure || task.review?.verdict !== 'accepted') continue;
-    const inspected = await inspectTask(projectRoot, state, task);
+    const inspected = await inspectTask(projectRoot, state, task, new Set(), cache);
     if (!inspected.staleAcceptance) continue;
     if (inspected.staleAcceptance.confirmable) tasks.push({ id: task.id, documents: inspected.sharedChanges });
     else refused.push({ id: task.id, status: inspected.status, files: inspected.staleAcceptance.files, reasons: inspected.staleAcceptance.reasons });
@@ -1301,26 +1311,43 @@ export async function confirmationPlanFor(projectRoot, state, feature) {
   return { tasks, refused, digest };
 }
 
-// A retained run's copy of a document whose bytes are the approved ones, for a
-// diff. Null when no recent run of the task holds them.
-export async function retainedOldCopy(projectRoot, taskId, path, approvedSha256) {
+// The retained runs of a change's tasks, read once per status call: a document's
+// old copy is the copy in a retained run whose bytes are the approved ones. The
+// task's own runs are tried first; sibling runs of the same change follow. Bounded
+// to the newest RETAINED_COPY_SCAN_LIMIT worker runs.
+export async function retainedCopyIndex(projectRoot, taskIds) {
   const runsDirectory = join(projectRoot, '.tinysdd', 'runs');
   const names = (await readdir(runsDirectory).catch(() => []))
     .filter((name) => name.startsWith('worker-'))
     .sort()
     .reverse()
     .slice(0, RETAINED_COPY_SCAN_LIMIT);
+  const runs = [];
   for (const name of names) {
     const result = await readFile(join(runsDirectory, name, 'result.json'), 'utf8').then((text) => JSON.parse(text), () => null);
-    if (result?.taskId !== taskId) continue;
-    const file = join(runsDirectory, name, 'workspace-before', ...path.split('/'));
-    const info = await lstat(file).catch(() => null);
-    if (!info?.isFile()) continue;
-    if (sha256(await readFile(file)) === approvedSha256) {
-      return { runId: name, path: `.tinysdd/runs/${name}/workspace-before/${path}` };
-    }
+    if (result && taskIds.has(result.taskId)) runs.push({ name, taskId: result.taskId });
   }
-  return null;
+  const digests = new Map();
+  const digestOf = async (name, path) => {
+    const key = `${name}\0${path}`;
+    if (!digests.has(key)) {
+      const file = join(runsDirectory, name, 'workspace-before', ...path.split('/'));
+      const info = await lstat(file).catch(() => null);
+      digests.set(key, info?.isFile() ? sha256(await readFile(file)) : null);
+    }
+    return digests.get(key);
+  };
+  return {
+    async find(taskId, path, approvedSha256) {
+      const ordered = [...runs.filter((run) => run.taskId === taskId), ...runs.filter((run) => run.taskId !== taskId)];
+      for (const run of ordered) {
+        if (await digestOf(run.name, path) === approvedSha256) {
+          return { runId: run.name, path: `.tinysdd/runs/${run.name}/workspace-before/${path}` };
+        }
+      }
+      return null;
+    },
+  };
 }
 
 export async function initProject(projectRoot, options = {}) {
@@ -3237,8 +3264,9 @@ export async function controllerStatus(projectRoot, { feature } = {}) {
   const info = await layout(root, { create: false });
   const state = await readState(info);
   const tasks = [];
+  const cache = new Map();
   for (const task of Object.values(state.tasks)) {
-    const inspected = await inspectTask(root, state, task);
+    const inspected = await inspectTask(root, state, task, new Set(), cache);
     const verifications = await latestVerifications(root, task, inspected);
     tasks.push({ ...publicTask(task, inspected), ...(verifications.length > 0 ? { verifications } : {}) });
   }

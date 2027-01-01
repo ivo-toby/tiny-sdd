@@ -293,3 +293,24 @@ test('change status prints no confirmation header when only refused slices exist
     await cleanup(root);
   }
 });
+
+test('an old copy with no run of its own task is taken from a run of a sibling slice of the same change', async () => {
+  const root = await acceptedFixture();
+  try {
+    // Only the runs of broker-s1 are removed; the other slices still hold the approved design bytes.
+    for (const name of await readdir(join(root, '.tinysdd', 'runs'))) {
+      if (!name.startsWith('worker-')) continue;
+      const result = JSON.parse(await readFile(join(root, '.tinysdd', 'runs', name, 'result.json'), 'utf8'));
+      if (result.taskId === 'broker-s1') await rm(join(root, '.tinysdd', 'runs', name), { recursive: true, force: true });
+    }
+    await editDesign(root, '\nrevised\n');
+    const view = await changeStatus(root);
+    const copy = view.confirmation.tasks.find((item) => item.id === 'broker-s1').documents.find((doc) => doc.path === `${CHANGE_DIR}/design.md`).oldCopy;
+    assert.match(copy.path, /^\.tinysdd\/runs\/worker-[^/]+\/workspace-before\/changes\/broker-recut\/design\.md$/u);
+    const runId = copy.path.split('/')[2];
+    const owner = JSON.parse(await readFile(join(root, '.tinysdd', 'runs', runId, 'result.json'), 'utf8')).taskId;
+    assert.notEqual(owner, 'broker-s1');
+  } finally {
+    await cleanup(root);
+  }
+});

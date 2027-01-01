@@ -12,7 +12,7 @@ import {
   inspectTaskStatus,
   mutateControllerState,
   readControllerState,
-  retainedOldCopy,
+  retainedCopyIndex,
 } from './controller.mjs';
 import { parseChangeDocument, readBounded, validateChange } from './change-format.mjs';
 import { parseChecksManifest } from './checks-manifest.mjs';
@@ -508,11 +508,13 @@ export async function changeStatus(projectRoot, options = {}) {
 // accepted slices that it cannot settle.
 async function confirmationView(root, state, id) {
   const plan = await confirmationPlanFor(root, state, id);
+  const featureTaskIds = new Set(Object.values(state.tasks).filter((task) => task.feature === id).map((task) => task.id));
+  const copies = await retainedCopyIndex(root, featureTaskIds);
   const tasks = [];
   for (const item of plan.tasks) {
     const documents = [];
     for (const doc of item.documents) {
-      const oldCopy = doc.approved.exists ? await retainedOldCopy(root, item.id, doc.path, doc.approved.sha256) : null;
+      const oldCopy = doc.approved.exists ? await copies.find(item.id, doc.path, doc.approved.sha256) : null;
       documents.push({
         path: doc.path,
         approved: doc.approved.exists ? { bytes: doc.approved.bytes, sha256: doc.approved.sha256 } : null,
