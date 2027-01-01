@@ -657,3 +657,30 @@ test('one confirmation settles a whole accepted chain with a shared document, an
     await cleanup(root);
   }
 });
+
+test("an edit to a registered slice's own brief source is reported as brief, not as a protected path", async () => {
+  const folders = { a: 'a', b: 'b' };
+  const root = await featureProject(folders);
+  try {
+    // The registered brief is a copy; its source sits in the slice folder and is a preparation file.
+    const source = `${CHANGE}/slices/a/brief.md`;
+    const text = await readFile(join(root, source), 'utf8');
+    await writeFiles(root, { '.tinysdd/tasks/a.md': text });
+    const preparation = preparationFor(folders);
+    await addTask(root, {
+      id: 'a',
+      feature: FEATURE,
+      brief: '.tinysdd/tasks/a.md',
+      allow: ['src/a.ts'],
+      protect: [FEATURE_TEST, CONTRACT, ...preparation],
+      preparation: preparation.map((path) => ({ path })),
+    });
+    await accept(root, 'a');
+    await writeFile(join(root, source), `${text}\nre-cut\n`);
+    const task = await taskOf(root, 'a');
+    assert.equal(task.status, 'stale');
+    assert.deepEqual(task.staleAcceptance.reasons, [{ code: 'brief', path: source }]);
+  } finally {
+    await cleanup(root);
+  }
+});
