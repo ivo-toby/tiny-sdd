@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { realpath } from 'node:fs/promises';
@@ -436,33 +436,55 @@ async function registerState(root, tasks) {
   await writeFile(join(root, '.tinysdd', 'runs', 'controller.json'), JSON.stringify({ schemaVersion: 1, tasks }));
 }
 
-test('a new slice whose brief, context or checks sits outside its slice folder is refused', async () => {
+// Sets one input of slice s1 to a path, copying the bytes of the file it replaces.
+async function moveSliceInput(root, kind, target) {
+  const slicePath = join(root, CHANGE_DIRECTORY, 'slices/s1/slice.json');
+  const slice = JSON.parse(await readFile(slicePath, 'utf8'));
+  const source = join(root, slice[kind]);
+  await mkdir(dirname(join(root, target)), { recursive: true });
+  await writeFile(join(root, target), await readFile(source));
+  slice[kind] = target;
+  await writeFile(slicePath, JSON.stringify(slice));
+}
+
+test('a new slice input inside another slice folder or deltas/ is refused', async () => {
   for (const kind of ['brief', 'context', 'checks']) {
-    const root = await fixtureProject();
-    try {
-      const slicePath = join(root, CHANGE_DIRECTORY, 'slices/s1/slice.json');
-      const slice = JSON.parse(await readFile(slicePath, 'utf8'));
-      slice[kind] = `${CHANGE_DIRECTORY}/slices/s2/${{ brief: 'brief.md', context: 'context.json', checks: 'checks.json' }[kind]}`;
-      await writeFile(slicePath, JSON.stringify(slice));
-      await assert.rejects(validateChange(root, `${CHANGE_DIRECTORY}/change.json`), { code: 'SLICE_INPUT_OUTSIDE_FOLDER' }, kind);
-    } finally {
-      await cleanup(root);
+    for (const target of [`${CHANGE_DIRECTORY}/slices/s2/${kind}-copy`, `${CHANGE_DIRECTORY}/deltas/${kind}-copy`]) {
+      const root = await fixtureProject();
+      try {
+        await moveSliceInput(root, kind, target);
+        await assert.rejects(validateChange(root, `${CHANGE_DIRECTORY}/change.json`), { code: 'SLICE_INPUT_IN_OTHER_FOLDER' }, `${kind} ${target}`);
+      } finally {
+        await cleanup(root);
+      }
     }
   }
 });
 
-test('a registered slice whose input sits outside its folder keeps it, with a warning', async () => {
+test('a new slice input outside every slice folder and deltas/ is allowed', async () => {
+  for (const kind of ['brief', 'context', 'checks']) {
+    for (const target of [`${CHANGE_DIRECTORY}/${kind}-copy`, `${CHANGE_DIRECTORY}/slices/${kind}-copy`, `examples/artifact-format/${kind}-copy`]) {
+      const root = await fixtureProject();
+      try {
+        await moveSliceInput(root, kind, target);
+        const result = await validateChange(root, `${CHANGE_DIRECTORY}/change.json`);
+        assert.equal(result.warnings.some((item) => item.code === 'SLICE_INPUT_IN_OTHER_FOLDER'), false, `${kind} ${target}`);
+      } finally {
+        await cleanup(root);
+      }
+    }
+  }
+});
+
+test('a registered slice whose input sits in another slice folder keeps it, with a warning', async () => {
   const root = await fixtureProject();
   try {
-    const slicePath = join(root, CHANGE_DIRECTORY, 'slices/s1/slice.json');
-    const slice = JSON.parse(await readFile(slicePath, 'utf8'));
-    slice.context = `${CHANGE_DIRECTORY}/slices/s2/context.json`;
-    await writeFile(slicePath, JSON.stringify(slice));
+    await moveSliceInput(root, 'context', `${CHANGE_DIRECTORY}/slices/s2/context-copy`);
     await registerState(root, { 'broker-s1': { id: 'broker-s1', feature: 'broker-recut' } });
     const result = await validateChange(root, `${CHANGE_DIRECTORY}/change.json`);
-    const warning = result.warnings.find((item) => item.code === 'SLICE_INPUT_OUTSIDE_FOLDER');
+    const warning = result.warnings.find((item) => item.code === 'SLICE_INPUT_IN_OTHER_FOLDER');
     assert.ok(warning, 'the registered slice gets a warning');
-    assert.match(warning.message, /slice broker-s1 context must be in the slice folder/u);
+    assert.match(warning.message, /slice broker-s1 context is in another slice's folder or in deltas\//u);
   } finally {
     await cleanup(root);
   }

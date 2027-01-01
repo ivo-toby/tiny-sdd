@@ -508,6 +508,16 @@ function makeReadinessIssue(code, message, details = undefined) {
  * so callers can export the same preparation identity without rereading large
  * untrusted inputs. No controller state is read or modified here.
  */
+// A slice's brief, context or checks may not sit in another slice's folder or in
+// deltas/: an edit there would stale this slice through a file it does not own,
+// and a delta is shared by the whole change. Every other place is allowed.
+function inAnotherSliceOrDeltas(filePath, changeDirectory, ownFolder) {
+  const parts = posix.relative(changeDirectory, filePath).split('/');
+  if (parts[0] === 'deltas') return parts.length > 1;
+  if (parts[0] !== 'slices' || parts.length < 3) return false;
+  return posix.join(changeDirectory, 'slices', parts[1]) !== ownFolder;
+}
+
 // The controller tasks of this change, keyed by slice id. A state file that is
 // missing or unreadable registers nothing, so every slice counts as new.
 async function registeredChangeTasks(root, changeId) {
@@ -604,6 +614,7 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
   const requirementMap = specRequirements(deltas);
   const registered = await registeredChangeTasks(root, change.id);
   const registrationWarnings = [];
+  const changeDirectory = posix.dirname(changePath);
 
   const slices = [];
   const sliceIds = new Set();
@@ -618,15 +629,15 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
     const brief = await readBounded(root, value.brief, { label: `slice ${value.id} brief` });
     const context = await readBounded(root, value.context, { label: `slice ${value.id} context` });
     const checks = await readBounded(root, value.checks, { label: `slice ${value.id} checks` });
-    // A slice's own brief, context and checks are its own wherever they sit; a
-    // sibling's folder may not hold them. A registered slice keeps its inputs, so
-    // it gets a warning, and only a new slice is refused.
+    // A new slice's brief, context and checks may not sit in another slice's
+    // folder or in deltas/. A registered slice keeps such an input, so it gets a
+    // warning instead, and only a new slice is refused.
     const sliceFolder = posix.dirname(slicePath);
     for (const [kind, filePath] of [['brief', value.brief], ['context', value.context], ['checks', value.checks]]) {
-      if (posix.dirname(filePath) === sliceFolder) continue;
-      const message = `slice ${value.id} ${kind} must be in the slice folder ${sliceFolder}: ${filePath}`;
-      if (!registered.has(value.id)) throw tinyError('SLICE_INPUT_OUTSIDE_FOLDER', message, { sliceId: value.id, kind, path: filePath, folder: sliceFolder });
-      registrationWarnings.push({ code: 'SLICE_INPUT_OUTSIDE_FOLDER', message: `${message}; the slice is already registered, so it keeps this input and an edit to it stales the slice. Move it into the folder and run task update for the slice while it is open`, details: { sliceId: value.id, kind, path: filePath, folder: sliceFolder } });
+      if (!inAnotherSliceOrDeltas(filePath, changeDirectory, sliceFolder)) continue;
+      const message = `slice ${value.id} ${kind} is in another slice's folder or in deltas/: ${filePath}`;
+      if (!registered.has(value.id)) throw tinyError('SLICE_INPUT_IN_OTHER_FOLDER', message, { sliceId: value.id, kind, path: filePath });
+      registrationWarnings.push({ code: 'SLICE_INPUT_IN_OTHER_FOLDER', message: `${message}; the slice is already registered, so it keeps this input and an edit to it stales the slice. Move it and run task update for the slice while it is open`, details: { sliceId: value.id, kind, path: filePath } });
     }
     addRead(files, brief);
     addRead(files, context);
@@ -706,7 +717,6 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
   const sliceById = new Map(slices.map((item) => [item.value.id, item]));
   // A protected path inside the change's slice or delta folders would let a later
   // edit pass as a sibling or shared change in acceptance, so it is refused here.
-  const changeDirectory = posix.dirname(changePath);
   const sharedFolders = [`${changeDirectory}/slices/`, `${changeDirectory}/deltas/`];
   const protectedEntries = [
     ...change.featureTests.map((item) => ({ path: item, source: 'change.featureTests' })),
