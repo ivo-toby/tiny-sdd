@@ -2,7 +2,7 @@ import test from 'node:test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -244,6 +244,62 @@ test('profiles import validates a full profile file before writing it to the use
     await writeFile(taken, JSON.stringify(profile('gemma-v1', 'titan/gemma')));
     const existing = await box.cli('profiles', 'import', '--file', taken);
     assert.equal(existing.error.code, 'PROFILE_EXISTS');
+  } finally {
+    await box.cleanup();
+  }
+});
+
+test('profiles import refuses an unsafe id or file and writes nothing', async () => {
+  const box = await sandbox();
+  try {
+    const sources = join(box.root, 'sources');
+    await mkdir(sources);
+    const before = (await readdir(box.root)).sort();
+    for (const id of ['../../escaped', 'nested/evil', 'x.json', 'Bad Name']) {
+      const source = join(sources, 'unsafe.json');
+      await writeFile(source, JSON.stringify(profile(id, 'titan/unsafe')));
+      const result = await box.cli('profiles', 'import', '--file', source);
+      assert.equal(result.error.code, 'PROFILE_INVALID', id);
+    }
+    assert.deepEqual((await readdir(box.root)).sort(), before);
+    await assert.rejects(stat(join(box.config, 'profiles')), { code: 'ENOENT' });
+
+    const directory = join(sources, 'as-directory.json');
+    await mkdir(directory);
+    assert.equal((await box.cli('profiles', 'import', '--file', directory)).error.code, 'INVALID_FILE');
+    assert.equal((await box.cli('profiles', 'import', '--file', join(sources, 'missing.json'))).error.code, 'INVALID_FILE');
+
+    const fifo = join(sources, 'pipe.json');
+    await exec('mkfifo', [fifo]);
+    const fifoRun = await exec(process.execPath, [CLI, '--json', '--project', box.project, 'profiles', 'import', '--file', fifo], { env: box.env, timeout: 5000 }).then(
+      () => null,
+      (error) => error,
+    );
+    assert.equal(fifoRun.killed, false, 'importing a FIFO must not hang');
+    assert.equal(JSON.parse(fifoRun.stdout).error.code, 'INVALID_FILE');
+  } finally {
+    await box.cleanup();
+  }
+});
+
+test('profiles import keeps an existing profile file and refuses a directory with the same name', async () => {
+  const box = await sandbox();
+  try {
+    const source = join(box.root, 'first.json');
+    await writeFile(source, JSON.stringify(profile('kept-v1', 'titan/kept', { limitations: ['first'] })));
+    assert.equal((await box.cli('profiles', 'import', '--file', source)).ok, true);
+    const path = join(box.config, 'profiles', 'kept-v1.json');
+    const original = await readFile(path, 'utf8');
+
+    const other = join(box.root, 'second.json');
+    await writeFile(other, JSON.stringify(profile('kept-v1', 'titan/other', { limitations: ['second'] })));
+    assert.equal((await box.cli('profiles', 'import', '--file', other)).error.code, 'PROFILE_EXISTS');
+    assert.equal(await readFile(path, 'utf8'), original);
+
+    await mkdir(join(box.config, 'profiles', 'dir-v1.json'), { recursive: true });
+    const dirTarget = join(box.root, 'dir.json');
+    await writeFile(dirTarget, JSON.stringify(profile('dir-v1', 'titan/dir')));
+    assert.equal((await box.cli('profiles', 'import', '--file', dirTarget)).error.code, 'PROFILE_EXISTS');
   } finally {
     await box.cleanup();
   }

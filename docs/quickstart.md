@@ -1274,7 +1274,11 @@ reasoning, family, quantization and server (empty skips a question), and writes 
 `--thinking-format` and `--thinking-budget-low` answer questions without a
 terminal. `tinysdd profiles import --file PATH` validates and copies a full
 profile JSON file (for example one from the repository's `profiles/` catalog)
-into the same directory. Add instructions to its `instructions` field yourself.
+into the same directory. It refuses a missing, directory or non-regular file, or a
+file over 1 MiB, with `INVALID_FILE`; malformed JSON or an id that is not a valid
+profile id with `PROFILE_INVALID`; and an id that already exists in any profile
+location with `PROFILE_EXISTS`, leaving the existing file unchanged. Add
+instructions to its `instructions` field yourself.
 Contribute a benchmarked profile to the shared registry with a PR to the
 repository's `profiles/`.
 

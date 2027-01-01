@@ -751,7 +751,10 @@ location, settings and the newest whole-suite baseline pass@1/pass@2. `init
 a terminal, pass `--route`), and an id that already exists in any profile
 location fails with `PROFILE_EXISTS`. `--thinking` accepts `off`, `minimal`,
 `low`, `medium` or `high`. `tinysdd profiles import --file PATH` validates a
-full profile document and writes it to the same directory.
+full profile document and writes it to the same directory. It fails with
+`INVALID_FILE` for a missing, directory, non-regular or oversized file,
+`PROFILE_INVALID` for malformed JSON or an unsafe id, and `PROFILE_EXISTS` when
+the id is already in a profile location; an existing file is never overwritten.
 
 If a worker omits `limits.timeoutMs` or `limits.maxToolCalls`, the effective
 defaults are 600000 ms (10 minutes; range 1–3600000) and 100 tool calls (range

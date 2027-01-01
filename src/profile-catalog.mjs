@@ -1,4 +1,4 @@
-import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { validateProfileDocument } from './config.mjs';
@@ -189,13 +189,29 @@ export async function writeLocalProfile(projectRoot, profile, { env = process.en
   const dir = join(tinysddConfigDir(env), 'profiles');
   await mkdir(dir, { recursive: true });
   const path = join(dir, `${profile.id}.json`);
-  await writeFile(path, `${JSON.stringify(profile, null, 2)}\n`, { flag: 'wx', mode: 0o644 });
+  try {
+    await writeFile(path, `${JSON.stringify(profile, null, 2)}\n`, { flag: 'wx', mode: 0o644 });
+  } catch (error) {
+    // A file or directory named like the id can exist without being a profile TinySDD reads.
+    if (error?.code === 'EEXIST') throw tinyError('PROFILE_EXISTS', `profile ${profile.id} already exists: ${path}; choose another id`);
+    throw error;
+  }
   return { path, profile };
 }
 
 // Imports a full profile document (for example one fetched from the repository catalog) after
 // the same validation every other profile gets. An existing id anywhere is refused.
 export async function importLocalProfile(projectRoot, filePath, { env = process.env } = {}) {
+  let info;
+  try {
+    info = await stat(filePath);
+  } catch (error) {
+    if (error?.code === 'ENOENT') throw tinyError('INVALID_FILE', `profile file does not exist: ${filePath}`);
+    throw error;
+  }
+  if (info.isDirectory()) throw tinyError('INVALID_FILE', `profile file is a directory, not a JSON file: ${filePath}`);
+  if (!info.isFile()) throw tinyError('INVALID_FILE', `profile file must be a regular file: ${filePath}`);
+  if (info.size > MAX_PROFILE_BYTES) throw tinyError('INVALID_FILE', `profile file is larger than ${MAX_PROFILE_BYTES} bytes`);
   const bytes = await readFile(filePath);
   if (bytes.length > MAX_PROFILE_BYTES) throw tinyError('INVALID_FILE', `profile file is larger than ${MAX_PROFILE_BYTES} bytes`);
   let raw;
@@ -205,6 +221,8 @@ export async function importLocalProfile(projectRoot, filePath, { env = process.
     throw tinyError('PROFILE_INVALID', `malformed profile JSON: ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
   }
   const profile = validateProfileDocument(raw, filePath);
+  // The id becomes a file name in the profiles directory, so it gets the same check as a new profile.
+  if (!isProfileId(profile.id)) throw tinyError('PROFILE_INVALID', `invalid profile id: ${profile.id} (use lowercase letters, digits, dot, dash and underscore)`);
   return writeLocalProfile(projectRoot, profile, { env });
 }
 
