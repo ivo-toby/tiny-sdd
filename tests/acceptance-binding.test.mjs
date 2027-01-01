@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-import { addTask, approveTask, initProject, mutateControllerState, resolveTaskPacket } from '../src/controller.mjs';
+import { acceptedPreparationChanges, addTask, approveTask, initProject, mutateControllerState, resolveTaskPacket } from '../src/controller.mjs';
 import { sha256 } from '../src/fs-utils.mjs';
 import { EVIDENCE, accept, rawState, statusOf, taskOf, writeFiles } from './helpers/acceptance-run.mjs';
 
@@ -607,3 +607,28 @@ for (const kind of ['context', 'checks']) {
     }
   });
 }
+
+test('the preparation an accepted task binds: a file the change adds is not a difference, a file it drops is named', async () => {
+  const folders = { a: 'a', b: 'b' };
+  const root = await featureProject(folders);
+  try {
+    await register(root, folders, 'a');
+    await register(root, folders, 'b');
+    await accept(root, 'a');
+    const task = (await rawState(root)).tasks.a;
+    const records = [];
+    for (const entry of task.preparation) {
+      const text = await readFile(join(root, entry.path), 'utf8');
+      records.push({ path: entry.path, exists: true, bytes: Buffer.byteLength(text), sha256: sha256(text) });
+    }
+    assert.equal((await acceptedPreparationChanges(root, task, records)).ok, true, 'same bytes');
+    const added = [...records, { path: 'src/added.ts', exists: false }];
+    assert.equal((await acceptedPreparationChanges(root, task, added)).ok, true, 'a file the task does not bind');
+    const dropped = records.filter((record) => record.path !== `${CHANGE}/design.md`);
+    const result = await acceptedPreparationChanges(root, task, dropped);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.blocking.map((change) => change.path), [`${CHANGE}/design.md`]);
+  } finally {
+    await cleanup(root);
+  }
+});
