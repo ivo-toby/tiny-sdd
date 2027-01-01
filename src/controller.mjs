@@ -1019,8 +1019,6 @@ export function acceptedPreparationChanges(task, currentRecords) {
 // where the stored data names one, the path. Reported together, not just the first.
 // The candidate reason names the candidate files the acceptance covers: the changed
 // one is among them, and the stored digest does not say which.
-export const ACCEPTANCE_REASON_CODES = Object.freeze(['approval', 'brief', 'context', 'checks', 'shape', 'dependency', 'evidence', 'candidate', 'slice-tests', 'protected', 'other-input', 'shared']);
-
 function acceptanceReasons({ task, approval, briefDigest, checksDigest, compiledContext, dependencyAcceptances, shapeBindsApproval, evidenceDigest, allowedDigest, coreBase, sliceReviewFresh, changes, protectMatchesApproval }) {
   const review = task.review;
   const reasons = [];
