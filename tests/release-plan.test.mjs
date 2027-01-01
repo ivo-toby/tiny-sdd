@@ -171,6 +171,6 @@ test('package smoke strips inherited npm credentials and verifies an offline pac
     sourceEnv: { ...process.env, NODE_AUTH_TOKEN: 'secret', NPM_TOKEN: 'secret' },
   });
   assert.equal(result.version, packageJson.version);
-  assert.equal(result.resources, 14);
+  assert.equal(result.resources, 17);
   assert.equal(result.initialized, true);
 });
