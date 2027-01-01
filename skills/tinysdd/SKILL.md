@@ -190,6 +190,7 @@ stale and asks for approval again (`change approve`, `change skip`; see
 `references/cli-workflow.md`). Still open: plan-level approval for anything
 else (specs, deltas, phase records, the constitution's own flow) and the #38
 engagement semantics. Do not extend this meaning to them or invent one.
+The operator decides whether to run `change confirm` for accepted slices after a shared document changed. Show them the differences and the digest from `change status`. Never run `change confirm` yourself. `--by` is only a label.
 
 ## Approval, implementation and review
 

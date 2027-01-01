@@ -302,6 +302,7 @@ tinysdd --json change status --id reservations
 tinysdd change approve --id reservations --doc brief --by operator --digest "$DIGEST"
 tinysdd change skip --id reservations --doc design --by operator --reason "small change"
 tinysdd change approve --id reservations --doc slices --by operator --digest "$DIGEST"
+tinysdd change confirm --id reservations --by operator --digest "$CONFIRM_DIGEST"   # only after a shared document changed
 tinysdd change register --id reservations
 tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
 ```
@@ -332,6 +333,26 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
   left alone, so a rerun after a failure registers the rest. It never approves a
   task: each one still needs `task approve`, and review, apply and `feature
   accept` keep their authority.
+- An accepted slice stays accepted when another slice's files change. An edit,
+  addition or deletion inside a sibling's slice folder (`changes/<id>/slices/<dir>/`)
+  does not stale it. Its own folder, candidate files, feature tests, protected
+  contracts, constitution and cited excerpts still do. Approval and everything
+  that uses it (dispatch, apply, `task approve`, review, verify) stays as strict
+  as before, so an open slice bound to the edited file still needs `task approve`.
+- A changed shared document (`change.json`, `proposal.md`, `design.md`,
+  `feature-checks.json`, `deltas/`) makes each accepted slice it binds `stale`
+  until the operator confirms it. Approve the new document, then read the digest
+  and the list under `confirmation` in `change status --json`, and confirm that
+  exact list in one action: `change confirm --id ID --by LABEL --digest DIGEST`.
+  It refuses a stale document (`CHANGE_DOC_STALE`), a digest that no longer
+  matches (`CHANGE_CONFIRM_DIGEST_MISMATCH`) and an empty list
+  (`CHANGE_NOTHING_TO_CONFIRM`). A slice whose candidate files or checks changed
+  is never confirmed; it is listed under `refused`. Confirming is the operator's
+  decision: `--by` only records a label.
+- `change status` gives, for each changed document, the project-relative path of
+  an older copy kept in a recent run's `workspace-before/` (for a diff), or says
+  to use git. `status --json` shows a stale accepted task's changed files as
+  `staleAcceptance`, with whether `change confirm` can settle it.
 - Approvals are controller state in `.tinysdd/runs/controller.json` under the
   optional `changeApprovals` key, written only by these commands. No source
   document carries an approval flag.
