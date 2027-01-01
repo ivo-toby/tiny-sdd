@@ -22,14 +22,14 @@ async function project() {
   return root;
 }
 
-async function configuredCheckWorker() {
+async function configuredCheckWorker({ dependencyMounts = [] } = {}) {
   const root = await project();
   const agentDir = await mkdtemp(join(canonicalTmpdir, 'tinysdd-launch-agent-'));
   try {
     await mkdir(join(root, '.tinysdd', 'tasks'), { recursive: true });
     await writeFile(join(root, '.tinysdd', 'tasks', 'one.checks.json'), JSON.stringify({
       schemaVersion: 1,
-      dependencyMounts: [],
+      dependencyMounts,
       checks: [{ id: 'unit', argv: ['node', '--test', 't.test.mjs'], timeoutMs: 1000 }],
     }));
     await addTask(root, { id: 'one', brief: 'docs/brief.md', checks: '.tinysdd/tasks/one.checks.json', allow: ['src/new-file.ts'] });
@@ -130,6 +130,34 @@ test('worker start fails before detaching when Pi cannot honor the thinking requ
       },
     );
     await assert.rejects(readdir(join(root, '.tinysdd', 'launches')), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(agentDir, { recursive: true, force: true });
+  }
+});
+
+test('worker start refuses a missing dependency mount before it writes a launch', { skip: checkRunnerAvailable().available ? false : 'requires an available check runner' }, async () => {
+  const { root, agentDir } = await configuredCheckWorker({ dependencyMounts: ['node_modules'] });
+  try {
+    await assert.rejects(
+      exec(process.execPath, [cli.pathname, '--json', '--project', root, 'worker', 'start', '--task', 'one'], {
+        env: { ...process.env, PI_CODING_AGENT_DIR: agentDir },
+      }),
+      (error) => {
+        const result = JSON.parse(error.stdout);
+        assert.equal(result.ok, false);
+        assert.equal(result.error.code, 'DEPENDENCY_MOUNT_MISSING');
+        assert.deepEqual(result.error.details.missing, ['node_modules']);
+        return true;
+      },
+    );
+    await assert.rejects(readdir(join(root, '.tinysdd', 'launches')), { code: 'ENOENT' });
+    const runs = await readdir(join(root, '.tinysdd', 'runs')).catch((error) => {
+      if (error?.code === 'ENOENT') return [];
+      throw error;
+    });
+    // controller.json is the state file; a run would add a directory beside it.
+    assert.deepEqual(runs.filter((name) => name !== 'controller.json'), []);
   } finally {
     await rm(root, { recursive: true, force: true });
     await rm(agentDir, { recursive: true, force: true });

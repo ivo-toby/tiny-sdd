@@ -10,7 +10,7 @@ import { compileContext } from "../src/context-compiler.mjs";
 import { checkRunnerAvailable } from "../src/check-runner.mjs";
 import { piRuntimePreflight, preparePiEnvironment } from "../src/pi-environment.mjs";
 import { piBubblewrapInvocation } from "../src/runners/pi.mjs";
-import { buildBubblewrapArgs, copyProjectTree, runWorker } from "../src/worker.mjs";
+import { buildBubblewrapArgs, copyProjectTree, refuseMissingDependencyMounts, runWorker } from "../src/worker.mjs";
 import { buildSessionContext } from "./pi100-session-projection.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -1539,6 +1539,51 @@ describe("Pi worker capture and scope", () => {
       await rm(parent.artifactPaths.runtime);
       const oldRevision = await runWorker({ projectRoot: await realpath(project), packet: { ...packet(), checks }, worker: worker(), runtime: checkRuntime, baseRunId: parent.runId });
       assert.equal(oldRevision.runChecks.baselineComparison.status, "unknown");
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses with DEPENDENCY_MOUNT_MISSING before anything is written when a declared mount is absent", async () => {
+    const project = await realpath(await makeProject());
+    try {
+      const checksText = JSON.stringify({ schemaVersion: 1, dependencyMounts: ["node_modules"], checks: [{ id: "unit", argv: ["node", "-e", "0"], timeoutMs: 1000 }] });
+      const checks = { path: ".tinysdd/tasks/checks.json", text: checksText, sha256: createHash("sha256").update(checksText).digest("hex") };
+      const checkRuntime = { ...runtime(undefined, "complete"), checkRunner: async () => ({ exitCode: 0, signal: null, timedOut: false, durationMs: 1, output: { text: "ok", tail: "ok", totalBytes: 2, truncated: false } }) };
+      await assert.rejects(
+        runWorker({ projectRoot: project, packet: { ...packet(), checks }, worker: worker(), runtime: checkRuntime }),
+        (error) => {
+          assert.equal(error.code, "DEPENDENCY_MOUNT_MISSING");
+          assert.equal(error.message, "The project's dependencies are not installed: the folder node_modules is missing. Install them in the project, for example with npm ci, then start again.");
+          assert.deepEqual(error.details, { missing: ["node_modules"] });
+          return true;
+        },
+      );
+      await assert.rejects(readdir(join(project, ".tinysdd", "runs")), { code: "ENOENT" });
+      // A file in place of the folder is the same refusal.
+      await writeFile(join(project, "node_modules"), "not a directory");
+      await assert.rejects(
+        runWorker({ projectRoot: project, packet: { ...packet(), checks }, worker: worker(), runtime: checkRuntime }),
+        { code: "DEPENDENCY_MOUNT_MISSING" },
+      );
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
+  test("the launch refusal applies only when run_checks can use the declared mount", async () => {
+    const project = await realpath(await makeProject());
+    try {
+      const checksText = JSON.stringify({ schemaVersion: 1, dependencyMounts: ["node_modules"], checks: [{ id: "unit", argv: ["node", "-e", "0"], timeoutMs: 1000 }] });
+      const checks = { path: ".tinysdd/tasks/checks.json", text: checksText, sha256: createHash("sha256").update(checksText).digest("hex") };
+      await refuseMissingDependencyMounts({ projectRoot: project, checks, availability: { available: false, reason: "no runner" } });
+      await refuseMissingDependencyMounts({ projectRoot: project, checks: null, availability: { available: true, reason: null } });
+      await assert.rejects(
+        refuseMissingDependencyMounts({ projectRoot: project, checks, availability: { available: true, reason: null } }),
+        { code: "DEPENDENCY_MOUNT_MISSING", details: { missing: ["node_modules"] } },
+      );
+      await mkdir(join(project, "node_modules"));
+      await refuseMissingDependencyMounts({ projectRoot: project, checks, availability: { available: true, reason: null } });
     } finally {
       await rm(project, { recursive: true, force: true });
     }

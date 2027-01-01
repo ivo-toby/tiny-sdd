@@ -74,6 +74,11 @@ convention; if none exists, propose docs/tasks/<change-name>.md. Do not create
 a parallel set of requirements, design and planning documents for the same
 small change.
 
+Give a new brief the template's optional "For the operator" section: under the
+labels "What gets built:" and "Done when:", a few bullets in plain product
+words for the person who approves it, with no paths or internal names. Never add
+it to an existing brief: an approval binds the brief's bytes.
+
 For a change using the #20 portable format, keep the canonical layout under one
 changes/<change-id>/ directory: proposal.md, design.md, feature-checks.json,
 deltas/*.json and slices/<slice-id>/{slice.json,brief.md,context.json,checks.json}.
@@ -167,8 +172,12 @@ plan, slice, write-tests, review and rescue. Record observed frontier usage
 with known model, attribution and nonnegative counts. Missing telemetry is
 UNKNOWN, never zero or estimated-as-observed. Do not rename accounting phases
 or silently recount a frozen feature snapshot.
-Do not invent the #39 plan-level approval meaning or #38 engagement semantics;
-they are outside this skill.
+Decided for #39, for the brief, design and slices of a change only: an
+approval binds the exact bytes of the document, and any later change makes it
+stale and asks for approval again (`change approve`, `change skip`; see
+`references/cli-workflow.md`). Still open: plan-level approval for anything
+else (specs, deltas, phase records, the constitution's own flow) and the #38
+engagement semantics. Do not extend this meaning to them or invent one.
 
 ## Approval, implementation and review
 
