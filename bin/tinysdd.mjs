@@ -1316,7 +1316,7 @@ function describeCause(reason) {
     case 'context': return 'context changed';
     case 'checks': return 'checks changed';
     case 'shape': return 'task shape changed';
-    case 'dependency': return `dependency ${reason.task} is not current`;
+    case 'dependency': return `dependency ${reason.task} no longer matches this approval`;
     case 'evidence': return 'evidence changed';
     case 'candidate': return `candidate files changed (${reason.paths.join(', ')})`;
     case 'slice-tests': return 'slice test review changed';
@@ -1328,21 +1328,23 @@ function describeCause(reason) {
 
 // The causes that make the slice stale, then the one next step. Kept sibling files
 // and confirmed documents are not causes; --json still lists every file.
-function describeStaleAcceptance(stale) {
+function describeStaleAcceptance(stale, task) {
   const own = stale.reasons.filter((reason) => reason.settles !== true);
   const causes = (own.length > 0 ? own : stale.reasons).map(describeCause);
   const next = stale.confirmable && stale.reasons.some((reason) => reason.code === 'shared')
-    ? 'confirm it with change confirm, on the operator\'s decision'
-    : stale.reasons.some((reason) => reason.code === 'approval')
-      ? 'review the slice again'
-      : 'approve and review it again, on the operator\'s decision';
+    ? 'confirm it with change confirm once the change documents are approved, on the operator\'s decision'
+    : task.blockedBy?.length
+      ? `settle ${task.blockedBy.join(', ')} first`
+      : task.approval?.current && stale.reasons.some((reason) => reason.code === 'approval')
+        ? 'review the slice again'
+        : 'approve and review it again, on the operator\'s decision';
   return `${causes.join('; ')}; ${next}`;
 }
 
 function describeStatusTask(task) {
   let description = `${task.id}  ${describeTask(task)}`;
   if (task.status === 'accepted' && task.applied) description += ` (applied from ${task.applied.runId})`;
-  if (task.staleAcceptance) description += ` (stale: ${describeStaleAcceptance(task.staleAcceptance)})`;
+  if (task.staleAcceptance) description += ` (stale: ${describeStaleAcceptance(task.staleAcceptance, task)})`;
   if (task.blockedBy?.length) description += ` (requires ${task.blockedBy.join(', ')})`;
   for (const verification of task.verifications ?? []) description += ` (verify ${verification.runId}: ${verification.status}${verification.current ? '' : `, stale: ${verification.staleReasons.join('/')}`})`;
   for (const shift of task.contextShifts ?? []) description += ` (cited ${shift.path}:${shift.from.join('-')} shifted to ${shift.to.join('-')})`;

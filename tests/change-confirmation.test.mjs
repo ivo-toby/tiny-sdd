@@ -315,6 +315,37 @@ test('an old copy with no run of its own task is taken from a run of a sibling s
   }
 });
 
+test('the next step that the human status names is one the CLI accepts', async () => {
+  const root = await acceptedFixture();
+  try {
+    const env = { ...process.env, TYPESAFE_API_KEY: 'stub' };
+    const line = async (id) => (await exec(process.execPath, [cli, '--project', root, 'status', '--feature', ID], { env })).stdout.split('\n').find((text) => text.includes(`${id}  `));
+    const dependent = 'broker-s5b';
+    const brief = join(root, CHANGE_DIR, 'slices', 's5a', 'brief.md');
+    const edit = async () => writeFile(brief, `${await readFile(brief, 'utf8')}\nedited\n`);
+    await edit();
+    assert.match(await line('broker-s5a'), /approve and review it again/u);
+    assert.match(await line(dependent), /settle broker-s5a first/u);
+    await refused(root, 'PREREQUISITES_NOT_ACCEPTED', 'task', 'approve', '--id', dependent, '--by', 'operator', '--reason', 'again');
+
+    await ok(root, 'task', 'approve', '--id', 'broker-s5a', '--by', 'operator', '--reason', 'again');
+    assert.match(await line('broker-s5a'), /review the slice again/u);
+    await ok(root, 'task', 'review', '--id', 'broker-s5a', '--verdict', 'accepted', '--evidence', EVIDENCE, '--by', 'operator');
+    assert.match(await line('broker-s5a'), /^\S*.*broker-s5a {2}accepted/u);
+    // The dependency is accepted again, so the dependent's own approval is what is out of date.
+    assert.match(await line(dependent), /dependency broker-s5a no longer matches this approval; approve and review it again/u);
+
+    // An edit after an approval needs a new approval before a review.
+    await edit();
+    await ok(root, 'task', 'approve', '--id', 'broker-s5a', '--by', 'operator', '--reason', 'again');
+    await edit();
+    assert.match(await line('broker-s5a'), /approve and review it again/u);
+    await refused(root, 'APPROVAL_STALE', 'task', 'review', '--id', 'broker-s5a', '--verdict', 'accepted', '--evidence', EVIDENCE, '--by', 'operator');
+  } finally {
+    await cleanup(root);
+  }
+});
+
 test('the human status names only the causes that make an accepted slice stale, and one next step', async () => {
   const root = await acceptedFixture();
   try {
@@ -324,7 +355,7 @@ test('the human status names only the causes that make an accepted slice stale, 
     const staleLines = status.stdout.split('\n').filter((line) => line.includes('(stale: '));
     assert.ok(staleLines.length > 0);
     for (const line of staleLines) {
-      assert.ok(line.includes('(stale: design.md changed; confirm it with change confirm, on the operator\'s decision)'), line);
+      assert.ok(line.includes('(stale: design.md changed; confirm it with change confirm once the change documents are approved, on the operator\'s decision)'), line);
       assert.doesNotMatch(line, /sibling|files:|reasons:/u);
     }
 

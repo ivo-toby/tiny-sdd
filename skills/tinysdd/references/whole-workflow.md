@@ -163,8 +163,8 @@ then the agent runs `tinysdd task update --id SLICE --by OPERATOR --reason "TEXT
 as the [staleness rule](#staleness) requires:
 
 1. Operator says yes to the slices. Agent: `tinysdd --json change status --id ID`
-   gives the digest; then `tinysdd change approve --id ID --doc slices --by
-   OPERATOR --digest DIGEST`. Approve a changed brief or design the same way.
+   gives the digest; then `tinysdd change approve --id ID --doc slices --by OPERATOR
+   --digest DIGEST`. Approve what changed in this order: brief, design, slices.
 2. If `change status` lists accepted slices waiting for a confirmation, the
    operator decides: the agent shows the changed documents and the digest, and
    waits for a yes. Then `tinysdd change confirm --id ID --by OPERATOR --digest

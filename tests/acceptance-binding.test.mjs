@@ -608,6 +608,40 @@ for (const kind of ['context', 'checks']) {
   });
 }
 
+// Small slices often have the same context or checks bytes. The file in the slice's own folder is the source then.
+for (const kind of ['context', 'checks']) {
+  test(`a sibling's ${kind} file with the same bytes is not the slice's own: only an edit to the own file stales it`, async () => {
+    const folders = { a: 'a', b: 'b' };
+    const root = await featureProject(folders);
+    try {
+      const own = `${CHANGE}/slices/a/${kind}.json`;
+      const sibling = `${CHANGE}/slices/b/${kind}.json`;
+      const manifest = kind === 'context'
+        ? { schemaVersion: 1, facts: [], resources: [{ path: CONTRACT, startLine: 1, endLine: 1, purpose: 'the contract' }] }
+        : { schemaVersion: 1, dependencyMounts: [], checks: [{ id: 'slice', argv: ['node', 'tests/slice.test.mjs'], criteria: ['C1'] }] };
+      const text = `${JSON.stringify(manifest)}\n`;
+      await writeFiles(root, { [own]: text, [sibling]: text, [`.tinysdd/tasks/a.${kind}.json`]: text, 'tests/slice.test.mjs': 'slice\n' });
+      const preparation = preparationFor(folders, [own, sibling]);
+      await addTask(root, {
+        id: 'a',
+        feature: FEATURE,
+        brief: `${CHANGE}/slices/a/brief.md`,
+        allow: ['src/a.ts'],
+        [kind]: `.tinysdd/tasks/a.${kind}.json`,
+        protect: [FEATURE_TEST, CONTRACT, ...preparation],
+        preparation: preparation.map((path) => ({ path })),
+      });
+      await accept(root, 'a');
+      await writeFile(join(root, sibling), `${text}\n`);
+      assert.equal(await statusOf(root, 'a'), 'accepted');
+      await writeFile(join(root, own), `${text}\n`);
+      assert.equal(await statusOf(root, 'a'), 'stale');
+    } finally {
+      await cleanup(root);
+    }
+  });
+}
+
 test('the preparation an accepted task binds: a file the change adds is not a difference, a file it drops is named', async () => {
   const folders = { a: 'a', b: 'b' };
   const root = await featureProject(folders);

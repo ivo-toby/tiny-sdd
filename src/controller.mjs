@@ -957,9 +957,12 @@ function changeLayoutFor(task, approval, ownContextDigest) {
     if (folder !== null) folders.add(folder);
   }
   const own = new Set([briefMatches[0].path]);
-  for (const entry of preparation) {
-    if (entry.exists !== true) continue;
-    if (entry.sha256 === ownContextDigest || (typeof approval.checksDigest === 'string' && entry.sha256 === approval.checksDigest)) own.add(entry.path);
+  for (const digest of [ownContextDigest, approval.checksDigest]) {
+    if (typeof digest !== 'string') continue;
+    const matches = preparation.filter((entry) => entry.exists === true && entry.sha256 === digest);
+    // A match in the own folder is the source; a sibling's identical file is not.
+    if (matches.some((entry) => sliceFolderOf(entry.path, slicesPrefix) === ownFolder)) continue;
+    for (const entry of matches) own.add(entry.path);
   }
   return {
     sharedPaths: new Set(SHARED_DOCUMENT_NAMES.map((name) => `${changeDir}/${name}`)),
