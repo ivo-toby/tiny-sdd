@@ -25,6 +25,7 @@ import {
   withExclusiveLock,
 } from './fs-utils.mjs';
 import {
+  checkWorkerProfileLimits,
   defaultConfig,
   loadProfile,
   parseLimitOption,
@@ -1163,6 +1164,7 @@ function publicWorkerEntry(worker) {
     model: worker.model,
     ...(worker.opencodeConfig === undefined ? {} : { opencodeConfig: worker.opencodeConfig }),
     ...(worker.profile === undefined ? {} : { profile: worker.profile }),
+    ...(worker.limits === undefined ? {} : { limits: worker.limits }),
   };
 }
 
@@ -1249,6 +1251,7 @@ export async function setWorker(projectRoot, options = {}) {
     if (existing !== undefined && existing.type !== kind.type) warnings.push(`worker ${name} changes from ${existing.type} to ${kind.type}; provider ${provider} and model ${model} must exist for the new type`);
     if (existing?.modelMetadata !== undefined && modelChanged) warnings.push(`workers.${name}.modelMetadata describes the previous model; review it in .tinysdd/config.json`);
     document.workers[name] = next;
+    await checkWorkerProfileLimits(root, name, next);
     const created = existing === undefined;
     if (created && document.defaultWorker === undefined) document.defaultWorker = name;
     const open = Object.values(state.tasks).filter((task) => task.worker === name && task.approval !== undefined && task.closure === undefined).map((task) => task.id).sort();
@@ -1256,7 +1259,7 @@ export async function setWorker(projectRoot, options = {}) {
     return {
       worker: name,
       created,
-      changed: created || stableStringify(publicWorkerEntry(next)) !== stableStringify(previous) || stableStringify(next.limits) !== stableStringify(existing.limits),
+      changed: created || stableStringify(publicWorkerEntry(next)) !== stableStringify(previous),
       previous: previous ?? null,
       current: publicWorkerEntry(next),
       profile,

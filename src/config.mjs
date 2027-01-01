@@ -379,6 +379,14 @@ export async function loadProfile(projectRoot, reference) {
   return { data: validateProfileDocument(parsed, reference), source: { location: 'project', path: reference } };
 }
 
+// The profile limit merge `resolveConfig` runs for one worker. A write that
+// would make it fail is refused before the config file changes.
+export async function checkWorkerProfileLimits(projectRoot, name, worker) {
+  if (worker.profile === undefined) return;
+  const loaded = await loadProfile(projectRoot, worker.profile);
+  if (loaded.data.limits) applyProfileLimits(worker.limits ?? {}, loaded.data.limits, Object.keys(worker.limits ?? {}), { worker: name, profile: loaded.data.id });
+}
+
 async function validateReferencedPaths(projectRoot, workers, explicitLimits = {}) {
   for (const [name, worker] of Object.entries(workers)) {
     if (worker.profile !== undefined) {

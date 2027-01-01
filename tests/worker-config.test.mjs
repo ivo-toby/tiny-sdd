@@ -106,7 +106,7 @@ test('worker set changes the model, takes the profile of the new route and keeps
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.data.created, false);
     assert.equal(result.data.changed, true);
-    assert.deepEqual(result.data.previous, { type: 'pi', provider: 'homelab', model: 'titan/gemma', profile: 'gemma-v1' });
+    assert.deepEqual(result.data.previous, { type: 'pi', provider: 'homelab', model: 'titan/gemma', profile: 'gemma-v1', limits: { timeoutMs: 120000 } });
     assert.equal(result.data.profile.id, 'qwen-v1');
     assert.equal(result.data.profile.previous, 'gemma-v1');
     const after = await box.config();
@@ -462,6 +462,81 @@ test('worker set refuses limits outside the config rules and writes nothing', as
     const unchanged = await box.cli('worker', 'set', '--worker', 'coder', '--timeout-ms', '3600000');
     assert.equal(unchanged.data.changed, false);
     assert.notEqual(await box.rawConfig(), before);
+  } finally {
+    await box.cleanup();
+  }
+});
+
+test('worker set refuses a limit that conflicts with the profile, the same way config show would, and writes nothing', async () => {
+  const slow = { ...profile('slow-v1', 'titan/slow'), limits: { firstWriteMs: 300000, timeoutMs: 600000 } };
+  const box = await sandbox([slow, profile('gemma-v1', 'titan/gemma')]);
+  try {
+    assert.equal((await box.cli('init', '--worker', 'coder', '--provider', 'homelab', '--model', 'titan/slow')).ok, true);
+    const before = await box.rawConfig();
+    const conflict = await box.cli('worker', 'set', '--worker', 'coder', '--timeout-ms', '60000');
+    assert.equal(conflict.error.code, 'PROFILE_LIMIT_CONFLICT');
+    assert.match(conflict.error.message, /firstWriteMs 300000 must stay below timeoutMs 60000/u);
+    assert.equal(await box.rawConfig(), before);
+    assert.equal((await box.cli('config', 'show')).ok, true);
+
+    assert.equal((await box.cli('worker', 'set', '--worker', 'coder', '--model', 'titan/gemma', '--timeout-ms', '900000')).ok, true);
+    const explicit = await box.rawConfig();
+    const moved = await box.cli('worker', 'set', '--worker', 'coder', '--model', 'titan/slow', '--timeout-ms', '60000');
+    assert.equal(moved.error.code, 'PROFILE_LIMIT_CONFLICT');
+    assert.equal(await box.rawConfig(), explicit);
+    assert.equal((await box.cli('config', 'validate')).ok, true);
+  } finally {
+    await box.cleanup();
+  }
+});
+
+test('worker set can repair a worker whose configuration already conflicts, and another broken worker does not block it', async () => {
+  const slow = { ...profile('slow-v1', 'titan/slow'), limits: { firstWriteMs: 300000, timeoutMs: 600000 } };
+  const box = await sandbox([slow, profile('gemma-v1', 'titan/gemma')]);
+  try {
+    assert.equal((await box.cli('init', '--worker', 'coder', '--provider', 'homelab', '--model', 'titan/gemma')).ok, true);
+    assert.equal((await box.cli('worker', 'set', '--worker', 'other', '--provider', 'homelab', '--model', 'titan/slow')).ok, true);
+    const document = await box.config();
+    document.workers.coder.profile = 'slow-v1';
+    document.workers.coder.limits = { timeoutMs: 60000 };
+    document.workers.other.limits = { timeoutMs: 60000 };
+    await writeFile(box.configPath, `${JSON.stringify(document, null, 2)}\n`);
+    assert.equal((await box.cli('config', 'show')).error.code, 'PROFILE_LIMIT_CONFLICT');
+
+    const repaired = await box.cli('worker', 'set', '--worker', 'coder', '--timeout-ms', '900000');
+    assert.equal(repaired.ok, true, JSON.stringify(repaired));
+    assert.equal(repaired.data.changed, true);
+    assert.equal((await box.config()).workers.coder.limits.timeoutMs, 900000);
+    const stillBroken = await box.cli('config', 'show');
+    assert.equal(stillBroken.error.code, 'PROFILE_LIMIT_CONFLICT');
+    assert.match(stillBroken.error.message, /^worker other:/u);
+    assert.equal((await box.cli('worker', 'set', '--worker', 'other', '--timeout-ms', '900000')).ok, true);
+    const shown = await box.cli('config', 'show');
+    assert.equal(shown.ok, true, JSON.stringify(shown));
+    assert.equal(shown.data.config.workers.coder.limits.timeoutMs, 900000);
+  } finally {
+    await box.cleanup();
+  }
+});
+
+test('worker set reports the configured limits in previous and current, so a limits-only change is visible', async () => {
+  const box = await sandbox();
+  try {
+    await box.cli('init', '--worker', 'coder', '--provider', 'homelab', '--model', 'titan/gemma');
+    const first = await box.cli('worker', 'set', '--worker', 'coder', '--timeout-ms', '120000');
+    assert.equal(first.ok, true);
+    assert.equal(first.data.changed, true);
+    assert.equal(first.data.previous.limits, undefined);
+    assert.deepEqual(first.data.current.limits, { timeoutMs: 120000 });
+    const second = await box.cli('worker', 'set', '--worker', 'coder', '--timeout-ms', '240000');
+    assert.equal(second.data.changed, true);
+    assert.deepEqual(second.data.previous.limits, { timeoutMs: 120000 });
+    assert.deepEqual(second.data.current.limits, { timeoutMs: 240000 });
+    const human = await box.run(['worker', 'set', '--worker', 'coder', '--timeout-ms', 'default']);
+    assert.equal(human.code, 0, human.stderr);
+    assert.match(human.stdout, /Changed worker coder \(pi\): homelab \/ titan\/gemma, .* limits back to defaults\./u);
+    const again = await box.run(['worker', 'set', '--worker', 'coder', '--max-tool-calls', '50']);
+    assert.match(again.stdout, /limits maxToolCalls 50\./u);
   } finally {
     await box.cleanup();
   }

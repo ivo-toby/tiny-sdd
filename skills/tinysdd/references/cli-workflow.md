@@ -760,7 +760,9 @@ If a worker omits `limits.timeoutMs` or `limits.maxToolCalls`, the effective
 defaults are 600000 ms (10 minutes; range 1–3600000) and 100 tool calls (range
 1–10000). `limits.maxCheckRuns` defaults to 12 (range 1–20); `firstWriteMs`
 remains opt-in and must stay below `timeoutMs`. Inspect the resolved values before
-dispatch when a project uses an explicit budget.
+dispatch when a project uses an explicit budget. `worker set` refuses a
+limit that conflicts with the worker's profile (`PROFILE_LIMIT_CONFLICT`) and writes
+nothing, as `config show` would fail on it.
 
 Worker mode requires Linux with bubblewrap or macOS with `sandbox-exec`; a `pi`
 worker also needs Pi in

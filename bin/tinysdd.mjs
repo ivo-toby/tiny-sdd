@@ -1388,7 +1388,8 @@ function writeResult(result, json) {
     const data = result.data;
     const entry = data.current;
     const profile = data.profile.id === undefined ? 'no profile' : `profile ${data.profile.id} (${data.profile.measured ? 'measured' : data.profile.status})`;
-    process.stdout.write(`${data.created ? 'Added' : data.changed ? 'Changed' : 'Unchanged'} worker ${data.worker} (${entry.type}): ${entry.provider} / ${entry.model}, ${profile}.\n`);
+    const limits = entry.limits ? `, limits ${Object.entries(entry.limits).map(([key, value]) => `${key} ${value}`).join(', ')}` : data.previous?.limits ? ', limits back to defaults' : '';
+    process.stdout.write(`${data.created ? 'Added' : data.changed ? 'Changed' : 'Unchanged'} worker ${data.worker} (${entry.type}): ${entry.provider} / ${entry.model}, ${profile}${limits}.\n`);
     if (data.changed) process.stdout.write('Takes effect at the next worker start; approvals are not changed.\n');
     for (const warning of data.warnings) process.stderr.write(`Warning: ${warning}\n`);
     return;
