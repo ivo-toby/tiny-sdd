@@ -744,11 +744,14 @@ location, settings and the newest whole-suite baseline pass@1/pass@2. `init
 `worker set --profile` changes it later.
 `tinysdd profiles new` asks configuration questions only (or takes `--route`,
 `--id`, `--context-window`, `--parallel`, `--max-tokens`, `--timeout-ms`,
-`--thinking`, `--family`, `--quantization`, `--server`) and writes a `proposed`
-profile to `~/.config/tiny-sdd/profiles/`; the route is required (with `--json` or
-without a terminal, pass `--route`), and an id
-that already exists in any profile location fails with `PROFILE_EXISTS`.
-`--thinking` accepts `off`, `minimal`, `low`, `medium` or `high`.
+`--thinking`, `--reasoning`, `--thinking-format`, `--supports-developer-role`,
+`--thinking-token-budget-field`, `--thinking-budget-minimal|low|medium|high`,
+`--family`, `--quantization`, `--server`) and writes a `proposed` profile to
+`~/.config/tiny-sdd/profiles/`; the route is required (with `--json` or without
+a terminal, pass `--route`), and an id that already exists in any profile
+location fails with `PROFILE_EXISTS`. `--thinking` accepts `off`, `minimal`,
+`low`, `medium` or `high`. `tinysdd profiles import --file PATH` validates a
+full profile document and writes it to the same directory.
 
 If a worker omits `limits.timeoutMs` or `limits.maxToolCalls`, the effective
 defaults are 600000 ms (10 minutes; range 1–3600000) and 100 tool calls (range

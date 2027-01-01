@@ -59,7 +59,7 @@ import {
 } from '../src/qualification-store.mjs';
 import { buildQualificationRecord, rescoreQualificationRecord, summarizeConfigurationCauses } from '../src/qualification.mjs';
 import { CLI_VERSION, runSetup, updateProfiles, updateSkills } from '../src/setup.mjs';
-import { THINKING_LEVELS, buildLocalProfile, defaultProfileId, listProfiles, readRegistryInfo, writeLocalProfile } from '../src/profile-catalog.mjs';
+import { THINKING_LEVELS, buildLocalProfile, defaultProfileId, importLocalProfile, listProfiles, readRegistryInfo, writeLocalProfile } from '../src/profile-catalog.mjs';
 import { isProfileId } from '../src/model-registry.mjs';
 import { STOP_WAIT_MS_DEFAULT, STOP_WAIT_MS_MAX, commandHelp, topLevelHelp, unknownCommandHelp, unknownSubcommandHelp, usageHintForArgs } from '../src/cli-help.mjs';
 
@@ -163,10 +163,10 @@ function parseCommand(args) {
     return { command, subcommand, values: {} };
   }
   if (command === 'profiles') {
-    if (!['new', 'update'].includes(subcommand)) throw cliError(`profiles requires new or update.\n\n${commandHelp('profiles')}`);
+    if (!['new', 'update', 'import'].includes(subcommand)) throw cliError(`profiles requires new, import or update.\n\n${commandHelp('profiles')}`);
     const allowed = subcommand === 'new'
       ? new Map(PROFILE_WIZARD_FIELDS.map((field) => [field.flag, 'value']))
-      : new Map();
+      : subcommand === 'import' ? new Map([['file', 'value']]) : new Map();
     const { values, positional } = parseFlags(rest, allowed, hintFor(subcommand));
     if (positional.length) throw cliError(`unexpected argument: ${positional[0]}`);
     return { command, subcommand, values };
@@ -859,9 +859,17 @@ const PROFILE_WIZARD_FIELDS = [
   { flag: 'max-tokens', key: 'maxTokens', question: 'Max response tokens (Pi maxTokens)' },
   { flag: 'timeout-ms', key: 'timeoutMs', question: 'Worker timeout in ms' },
   { flag: 'thinking', key: 'thinking', question: `Thinking level (${THINKING_LEVELS.join(', ')})` },
+  { flag: 'reasoning', key: 'reasoning', question: 'Model accepts reasoning controls (true or false)' },
   { flag: 'family', key: 'family', question: 'Model family, e.g. gemma4-26b-a4b' },
   { flag: 'quantization', key: 'quantization', question: 'Quantization, e.g. Q4_K_M' },
   { flag: 'server', key: 'server', question: 'Inference server, e.g. llama.cpp' },
+  { flag: 'thinking-format', key: 'thinkingFormat', question: 'Thinking format (openai, qwen-chat-template, ...)', ask: false },
+  { flag: 'supports-developer-role', key: 'supportsDeveloperRole', question: 'Supports developer role (true or false)', ask: false },
+  { flag: 'thinking-token-budget-field', key: 'thinkingTokenBudgetField', question: 'Thinking token budget field', ask: false },
+  { flag: 'thinking-budget-minimal', key: 'thinkingBudgetMinimal', question: 'Minimal thinking token cap', ask: false },
+  { flag: 'thinking-budget-low', key: 'thinkingBudgetLow', question: 'Low thinking token cap', ask: false },
+  { flag: 'thinking-budget-medium', key: 'thinkingBudgetMedium', question: 'Medium thinking token cap', ask: false },
+  { flag: 'thinking-budget-high', key: 'thinkingBudgetHigh', question: 'High thinking token cap', ask: false },
 ];
 
 async function profileWizardAnswers(values, interactive) {
@@ -875,7 +883,7 @@ async function profileWizardAnswers(values, interactive) {
   const lines = prompt[Symbol.asyncIterator]();
   try {
     for (const field of PROFILE_WIZARD_FIELDS) {
-      if (answers[field.key] !== undefined) continue;
+      if (field.ask === false || answers[field.key] !== undefined) continue;
       const fallback = field.defaultFrom && answers.route ? field.defaultFrom(answers) : undefined;
       process.stderr.write(`${field.question}${fallback ? ` [${fallback}]` : field.required ? '' : ' (empty to skip)'}: `);
       const next = await lines.next();
@@ -937,6 +945,11 @@ async function run(argv) {
     if (projectSpecified) throw tinyError('SETUP_PROJECT_UNSUPPORTED', `${parsed.command} update is global and cannot be combined with --project`);
     data = parsed.command === 'skills' ? await updateSkills({ version: VERSION }) : await updateProfiles({ version: VERSION });
     presentation = `${parsed.command}-update`;
+  }
+  else if (parsed.command === 'profiles' && parsed.subcommand === 'import') {
+    const file = requiredOption(parsed.values, 'file');
+    data = await importLocalProfile(project, file);
+    presentation = 'profiles-import';
   }
   else if (parsed.command === 'profiles') {
     const answers = await profileWizardAnswers(parsed.values, !json && process.stdin.isTTY === true && process.stderr.isTTY === true);
@@ -1358,6 +1371,10 @@ function writeResult(result, json) {
   }
   if (result.presentation === 'profiles-new') {
     process.stdout.write(`Created profile ${result.data.profile.id}: ${result.data.path}\nAdd instructions to its \"instructions\" field, then select it with init --profile or worker --profile.\n`);
+    return;
+  }
+  if (result.presentation === 'profiles-import') {
+    process.stdout.write(`Imported profile ${result.data.profile.id}: ${result.data.path}\n`);
     return;
   }
   if (result.presentation === 'init') {
