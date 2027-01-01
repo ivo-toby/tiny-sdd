@@ -288,15 +288,16 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
   folder is the one whose `brief.md` holds the brief bytes the approval bound; when
   more than one bound file holds those bytes, no folder counts as a sibling. The
   slice's own brief, context and checks are its own wherever their files sit, so
-  an edit to them stales it, even inside a sibling's folder. The own folder, the
+  an edit to them stales it, wherever the file sits. The own folder, the
   own brief, context and checks, candidate files, feature tests, protected
   contracts, the constitution and cited excerpts still stale an accepted slice.
-  `change validate` refuses a new slice whose brief, context or checks is not in
-  its slice folder (`SLICE_INPUT_OUTSIDE_FOLDER`), and a new `protect` entry,
-  feature test or constitution inside a change's `slices/` or `deltas/` folder
-  (`PROTECTED_PATH_IN_CHANGE_FOLDER`). A slice that is already registered keeps
-  such a path, with a warning, and an edit to it still stales that slice; move
-  the path out and update an open slice with `task update --protect`. Approval
+  `change validate` refuses a new slice whose brief, context or checks sits in
+  another slice's folder or in `deltas/` (`SLICE_INPUT_IN_OTHER_FOLDER`), and a
+  new `protect` entry, feature test or constitution inside a change's `slices/`
+  or `deltas/` folder (`PROTECTED_PATH_IN_CHANGE_FOLDER`). A slice that is already
+  registered keeps such an input or path, with a warning, and an edit to it still
+  stales that slice; move it and update an open slice (`task update`, and
+  `--protect` for a protect path). Approval
   and everything that uses it (dispatch, apply, `task approve`, review, verify)
   stays as strict as before, so an open slice bound to the edited file still
   needs `task approve`.

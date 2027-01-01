@@ -133,7 +133,7 @@ const COMMANDS = [
   {
     command: 'change validate',
     group: 'Tasks',
-    summary: 'Validate a change file and report its readiness for task registration. A new slice\'s brief, context and checks must be in its slice folder; a new protect entry may not be in slices/ or deltas/. Registered slices get a warning instead.',
+    summary: 'Validate a change file and report its readiness for task registration. A new slice\'s brief, context or checks may not sit in another slice\'s folder or in deltas/; a new protect entry may not be in slices/ or deltas/. Registered slices get a warning instead.',
     usage: 'tinysdd [--json] [--project PATH] change validate --change PATH [--ready]',
     flags: [
       { flag: '--change PATH', description: 'path to the change file', required: true },

@@ -35,8 +35,8 @@ task `stale_approval`. An accepted slice stays accepted only when a sibling's
 `brief.md`, `slice.json`, `checks.json` or `context.json` changed, or when the
 operator confirmed a changed shared document (`change.json`, `proposal.md`,
 `design.md`, `feature-checks.json`, `deltas/NAME.json`). Any other bound change
-makes it `stale`, and its dependents `blocked`. Keep each slice's brief, context and checks
-in its own folder; `change validate` refuses a new slice that does not.
+makes it `stale`, and its dependents `blocked`. Keep each slice's brief, context and checks in its own folder (advice);
+`change validate` refuses a new slice only when one sits in another slice's folder or in `deltas/`.
 
 ## Steps
 
