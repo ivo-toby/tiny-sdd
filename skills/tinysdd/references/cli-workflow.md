@@ -670,6 +670,11 @@ recorded, and a qualification of the old identity no longer matches (a warning,
 a refusal in `enforce` mode). A foreground `worker run` is invisible to the
 commands.
 
+An agent changes a worker's provider, model, profile or limits only when the
+operator has decided that change, and reports every change it makes. Approvals
+stay current after a change, so nothing else tells the operator which settings
+the next start uses.
+
 `--timeout-ms N` and `--max-tool-calls N` set `limits.timeoutMs` (1 to
 3600000, default 600000) and `limits.maxToolCalls` (1 to 10000, default 100)
 with the config loader's rules and leave the other `limits` keys alone; the

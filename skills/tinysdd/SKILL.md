@@ -193,7 +193,8 @@ For CLI use, read references/cli-workflow.md. Initialize project config without
 changing the outer harness model or global settings. Register the brief and
 dependencies, record caller approval, and inspect next. Implement with the
 host's normal tools or dispatch one explicit named worker. Never silently fall
-back to another model. Selected skills must match available tools; the first
+back to another model. Change a worker's provider, model, profile or limits only
+when the operator has decided it, and report every change. Selected skills must match available tools; the first
 worker adapter does not provide MCP or arbitrary extensions. It returns a
 disposable candidate and patch without applying changes to the source project.
 A Pi or OpenCode worker with declared checks and an available host runner can

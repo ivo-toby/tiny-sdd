@@ -685,8 +685,7 @@ const FLOW = 'setup → init → task add → task approve → worker start → 
 const NOTE = [
   // The change stage commands carry no top-level row so the overview stays on one screen.
   'Change stages (brief, design, slices of a feature, approved by the operator): `change new|list|status|approve|skip|register`; run `tinysdd change --help`.',
-  'Worker config (change a project\'s workers, never while a launch of that worker runs): `worker set|remove|default`; run `tinysdd worker --help`.',
-  'Usage phases: specify, research, plan, slice, write-tests, review, rescue.',
+  'Worker config (change a project\'s workers; set and remove refuse while a launch of that worker runs): `worker set|remove|default`; run `tinysdd worker --help`.',
   'Retired (closed or superseded) tasks leave `next`, cannot be approved, reviewed or dispatched, and are refused while open tasks depend on them.',
   '`task update` keeps shape history and requires explicit reapproval after bound inputs change. Accepted tasks cannot be updated; `task supersede` still refuses a current acceptance and open dependents.',
   'Workers return isolated candidates and patches; they never apply or accept them. `task apply` copies a reviewed run\'s retained eligible actual files into the project and records the run; apply before `task review`, because acceptance binds the project\'s files.',
@@ -713,7 +712,7 @@ export function topLevelHelp(version) {
     for (const entry of entries) lines.push(`  ${pad(entry.command, width)}  ${entry.summary}`);
     lines.push('');
   }
-  lines.push(`Global flags: ${GLOBAL_FLAGS.map((flag) => flag.flag).join(', ')}.`);
+  lines.push(`Global flags: ${GLOBAL_FLAGS.map((flag) => flag.flag).join(', ')}. Usage phases: specify, research, plan, slice, write-tests, review, rescue.`);
   lines.push('');
   lines.push(...NOTE);
   return `${lines.join('\n')}\n`;

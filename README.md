@@ -353,8 +353,9 @@ tinysdd worker default --worker NAME
 ```
 
 `set`, `remove` and `default` change the workers of an existing project in
-`.tinysdd/config.json`. Profile selection works as in `init`. They refuse while a
-launch of that worker runs. `--type opencode --opencode-config /abs/path` makes an
+`.tinysdd/config.json`. Profile selection works as in `init`. `set` and `remove`
+refuse while a launch of that worker runs; `default` does not check launches. A
+foreground `worker run` is not seen by these checks. `--type opencode --opencode-config /abs/path` makes an
 OpenCode worker. Approvals bind a task's worker name, not the worker's model, so
 a change keeps them. See `docs/quickstart.md`, "Configure a worker".
 

@@ -1080,9 +1080,10 @@ again. `config show` reports the effective values under `config.workers.<name>.l
 and where each comes from under `provenance.workers.<name>.limitSources`
 (`worker`, `profile` or `default`).
 
-All three refuse while a launch of that worker is running
-(`WORKER_LAUNCH_RUNNING`; wait or `worker stop`), and when `config.local.json`
-overrides the same worker or `defaultWorker` (`WORKER_LOCAL_OVERRIDE`).
+`set` and `remove` refuse while a launch of that worker is running
+(`WORKER_LAUNCH_RUNNING`; wait or `worker stop`). `default` does not check
+launches. All three refuse when `config.local.json` overrides the same worker or
+`defaultWorker` (`WORKER_LOCAL_OVERRIDE`).
 `worker remove` also refuses the default worker (`WORKER_IS_DEFAULT`: choose
 another with `worker default`, or add one first), a worker named by
 `workerTiers` or a phase gate (`WORKER_REFERENCED`), and a worker that an open
