@@ -31,6 +31,7 @@ import {
   recordPhase,
   phaseStatus,
   advancePhase,
+  readControllerState,
   supersedeTask,
   updateTask,
   verifyTask,
@@ -43,7 +44,7 @@ import { firstWriteProfileNotice } from '../src/model-registry.mjs';
 import { checkRunnerAvailable } from '../src/check-runner.mjs';
 import { buildRegistrationPlan } from '../src/change-format.mjs';
 import { exportSliceBundle } from '../src/slice-bundle.mjs';
-import { approveChangeDocument, changeStatus, confirmChangeAcceptance, createChange, listChanges, registerChange, skipChangeDocument } from '../src/change-stages.mjs';
+import { approveChangeDocument, changeStatus, confirmChangeAcceptance, createChange, listChanges, planDifferences, registerChange, skipChangeDocument } from '../src/change-stages.mjs';
 import { inspectEffectiveModelSettings } from '../src/effective-model-settings.mjs';
 import { isLaunchLauncher } from '../src/launcher-process.mjs';
 import { workerRunner } from '../src/runners/index.mjs';
@@ -194,7 +195,7 @@ function parseCommand(args) {
       approve: new Map([['id', 'value'], ['doc', 'value'], ['by', 'value'], ['digest', 'value']]),
       confirm: new Map([['id', 'value'], ['by', 'value'], ['digest', 'value']]),
       skip: new Map([['id', 'value'], ['doc', 'value'], ['by', 'value'], ['reason', 'value']]),
-      register: new Map([['id', 'value']]),
+      register: new Map([['id', 'value'], ['update', 'flag'], ['by', 'value'], ['reason', 'value'], ['digest', 'value']]),
     };
     const { values, positional } = parseFlags(rest, allowedByCommand[subcommand], hintFor(subcommand));
     if (positional.length) throw cliError(`unexpected argument: ${positional[0]}`);
@@ -372,6 +373,7 @@ async function startWorker(project, options) {
     availability: probeCheckRunner({ test: false }, undefined, workerRunner(resolved.worker.type)),
   });
   const warnings = declaredRunCheckWarningsForPacket(packet);
+  const planWarnings = await planWarningsFor(project, options.task);
   const qualification = await assessQualification({
     projectRoot: resolved.projectRoot,
     resolved,
@@ -423,7 +425,7 @@ async function startWorker(project, options) {
     statusCommand: `tinysdd worker status --id ${id}`,
     qualification,
     preflight: { thinking: preflight.thinking, maxTokens: preflight.maxTokens, warnings: [...preflight.warnings, ...(firstWriteProfileNotice(resolved.limitProvenance, resolved.profile?.id) ? [firstWriteProfileNotice(resolved.limitProvenance, resolved.profile?.id)] : []), ...qualificationWarnings] },
-    ...((warnings.length > 0 || qualificationWarnings.length > 0) ? { warnings: [...warnings, ...qualificationWarnings] } : {}),
+    ...((warnings.length > 0 || qualificationWarnings.length > 0 || planWarnings.length > 0) ? { warnings: [...warnings, ...qualificationWarnings, ...planWarnings] } : {}),
   };
 }
 
@@ -991,7 +993,11 @@ async function run(argv) {
     ? await configShow(project, { worker: parsed.values.worker, profile: parsed.values.profile })
     : await configValidate(project, { worker: parsed.values.worker, profile: parsed.values.profile });
   else if (parsed.command === 'status') {
-    data = await controllerStatus(project, { feature: parsed.values.feature });
+    const state = await readControllerState(project);
+    data = await controllerStatus(project, { feature: parsed.values.feature, state });
+    const plan = await planStatusFor(project, data.tasks, state);
+    if (plan.changes.length > 0) data = { ...data, planChanges: plan.changes };
+    if (plan.problems.length > 0) data = { ...data, planProblems: plan.problems };
     return { ok: true, data, presentation: 'status' };
   }
   else if (parsed.command === 'next') data = await controllerNext(project);
@@ -1048,7 +1054,13 @@ async function run(argv) {
     presentation = 'change-skip';
   }
   else if (parsed.command === 'change' && parsed.subcommand === 'register') {
-    data = await registerChange(project, { id: requiredOption(parsed.values, 'id') });
+    data = await registerChange(project, {
+      id: requiredOption(parsed.values, 'id'),
+      update: parsed.values.update === true,
+      by: parsed.values.by,
+      reason: parsed.values.reason,
+      digest: parsed.values.digest,
+    });
     presentation = 'change-register';
   }
   else if (parsed.command === 'change' && parsed.subcommand === 'export') {
@@ -1102,6 +1114,8 @@ async function run(argv) {
       by: parsed.values.by,
       reason: parsed.values.reason,
     });
+    const planWarnings = await planWarningsFor(project, data.task.id);
+    if (planWarnings.length > 0) data = { ...data, warnings: planWarnings };
     presentation = 'task-approve';
   }
   else if (parsed.command === 'task' && parsed.subcommand === 'packet') data = await resolveTaskPacket(project, parsed.values.id);
@@ -1351,6 +1365,126 @@ function describeStatusTask(task) {
   return description;
 }
 
+// The registered tasks follow a re-cut plan only after `change register --update`; these name the changes that do not yet (#304).
+// A plan that cannot be checked is a problem of its own: status still succeeds and names it.
+async function planStatusFor(project, tasks, state) {
+  const features = [...new Set(tasks.map((task) => task.feature).filter((feature) => feature !== undefined))].sort();
+  const changes = [];
+  const problems = [];
+  for (const feature of features) {
+    const diff = await planDifferences(project, feature, { state });
+    if (diff?.problem) {
+      problems.push({ feature, ...diff.problem });
+      continue;
+    }
+    if (diff === null || diff.updates.length + diff.named.length + diff.news.length === 0) continue;
+    changes.push({ feature, digest: diff.digest, open: diff.updates.map((item) => item.id), named: diff.named.map((item) => ({ id: item.id, status: item.status })), news: diff.news });
+  }
+  return { changes, problems };
+}
+
+function planProblemText(problem) {
+  return `${problem.code}: ${problem.message}${problem.slice ? `; slice ${problem.slice}` : ''}`;
+}
+
+// A warning for task approve and worker start when the task differs from the approved plan of its change.
+async function planWarningsFor(project, taskId) {
+  const state = await readControllerState(project);
+  const feature = state.tasks[taskId]?.feature;
+  if (feature === undefined) return [];
+  const diff = await planDifferences(project, feature, { state });
+  const entry = diff === null || diff.problem !== undefined ? undefined : [...diff.updates, ...diff.named].find((item) => item.id === taskId && item.status !== 'closed');
+  if (entry === undefined) return [];
+  const what = entry.status === 'open' ? `differs in ${entry.fields.join(', ')}` : entry.status;
+  return [`task ${taskId} ${what} from the approved plan of change ${feature}; run tinysdd change register --id ${feature} to list the differences`];
+}
+
+// A register run that renewed tasks: no differences are left to list and the renewed ids are named.
+function isRenewal(report) {
+  return Array.isArray(report.updated) && report.updated.length > 0;
+}
+
+// One line per task, in plain words. The file list of the change is named once, with its counts, on the
+// first task that carries it; protect entries that are only those preparation files are left out of the lines
+// (--json keeps every field).
+function describeDifferences(items) {
+  const shownFileList = { done: false };
+  // The file list of the change is the same for every task: accepted tasks show its files in protect too.
+  const listed = new Set(items.flatMap((item) => [...(item.changes?.preparation?.added ?? []), ...(item.changes?.preparation?.removed ?? [])]));
+  return items.map((item) => {
+    const parts = [];
+    for (const field of item.fields) {
+      const change = item.changes?.[field];
+      if (field === 'brief' || field === 'context') {
+        parts.push(`${field}: the registered copy ${change.registered ?? change.path} is replaced by ${change.source}`);
+      } else if (field === 'checks') {
+        parts.push(...checkParts(change));
+      } else if (field === 'allow') {
+        const signed = signedChanges(change.from, change.to);
+        if (signed) parts.push(`allow: ${signed}`);
+      } else if (field === 'protect') {
+        const signed = signedChanges(change.from.filter((path) => !listed.has(path)), change.to.filter((path) => !listed.has(path)));
+        if (signed) parts.push(`protect: ${signed}`);
+      } else if (field === 'dependsOn') {
+        const before = new Set(change.from);
+        const after = new Set(change.to);
+        for (const id of change.to.filter((value) => !before.has(value))) parts.push(`also waits for ${id}`);
+        for (const id of change.from.filter((value) => !after.has(value))) parts.push(`no longer waits for ${id}`);
+      } else if (field === 'worker') {
+        parts.push(`worker: ${change.from.worker ?? 'none'} -> ${change.to.worker}`);
+      } else if (field === 'preparation' && !shownFileList.done) {
+        const counts = [change.added.length > 0 ? `${change.added.length} new` : null, change.removed.length > 0 ? `${change.removed.length} gone` : null].filter(Boolean);
+        parts.push(`file list of the change (${counts.join(', ')})`);
+        shownFileList.done = true;
+      }
+    }
+    // The applied files of a run that is not accepted are still in the project after the renewal.
+    if (item.applied !== undefined) parts.push(`applied files of run ${item.applied.runId} (${item.applied.files} file(s)) stay in the project`);
+    if (item.status === 'open') return `${item.id} (open): ${parts.join('; ') || 'file list of the change (named above)'}`;
+    if (item.status === 'accepted') return `${item.id} (accepted, not renewed): ${[...parts, item.command ?? item.message].join('; ')}`;
+    if (item.status === 'active') return `${item.id} (worker running, refuses the update): ${item.message}; ${item.command}`;
+    return `${item.id} (${item.status}): ${item.message}${item.command ? `; ${item.command}` : ''}`;
+  });
+}
+
+// A checks copy against its planned checks, per check id. Long values are shortened in the middle.
+function checkParts(change) {
+  if (!change.detail) return [`checks: the registered copy ${change.registered ?? change.path} is replaced by ${change.source}`];
+  const parts = [];
+  for (const id of change.detail.added) parts.push(`check ${id} is new`);
+  for (const id of change.detail.removed) parts.push(`check ${id} is gone`);
+  for (const entry of change.detail.changed) parts.push(`check ${entry.id} changed: ${entry.fields.map((field) => `${field.field} ${shortened(field.from)} -> ${shortened(field.to)}`).join('; ')}`);
+  if (change.detail.dependencyMounts) parts.push(`dependencyMounts ${shortened(change.detail.dependencyMounts.from)} -> ${shortened(change.detail.dependencyMounts.to)}`);
+  if (parts.length === 0) parts.push(`checks: no check changed, only the text of the file; ${change.registered ?? change.path} is replaced by ${change.source}`);
+  return parts;
+}
+
+function shortened(value) {
+  const text = value === null || value === undefined ? 'none' : Array.isArray(value) ? value.join(' ') : typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length <= 120 ? text : `${text.slice(0, 50)} … ${text.slice(-50)}`;
+}
+
+// The signed entries that go from one list to another: +x for an added entry, -x for a dropped one.
+function signedChanges(from, to) {
+  const before = new Set(from);
+  const after = new Set(to);
+  return [...to.filter((path) => !before.has(path)).map((path) => `+${path}`), ...from.filter((path) => !after.has(path)).map((path) => `-${path}`)].join(' ');
+}
+
+// The steps after an update, in the order they must be taken: confirm the accepted slices that wait,
+// then approve the renewed tasks, dependencies first.
+function renewalNextSteps(report) {
+  const steps = [];
+  if (report.confirmation) {
+    steps.push(`  ${steps.length + 1}. tinysdd change confirm --id ${report.id} --by OPERATOR --digest ${report.confirmation.digest} (accepted slices waiting: ${report.confirmation.tasks.join(', ')}; a task that waits for one cannot be approved before)`);
+  }
+  const [first, ...rest] = report.approvalOrder ?? [];
+  if (first !== undefined) {
+    steps.push(`  ${steps.length + 1}. tinysdd task approve --id ${first} --by OPERATOR --reason TEXT${rest.length > 0 ? `, then ${rest.join(', then ')}` : ''} (dependencies first; a task is approved only after every task it waits for is accepted)`);
+  }
+  return steps;
+}
+
 function renderStatusTree(data) {
   const tasks = data.tasks ?? [];
   if (tasks.length === 0) {
@@ -1491,6 +1625,12 @@ function writeResult(result, json) {
   }
   if (result.presentation === 'status') {
     renderStatusTree(result.data);
+    for (const change of result.data.planChanges ?? []) {
+      process.stdout.write(`Change ${change.feature}: the approved plan differs from ${change.open.length + change.named.length + change.news.length} task(s) (${[...change.open, ...change.named.map((item) => item.id), ...change.news].join(', ')}); run tinysdd change register --id ${change.feature} to list them.\n`);
+    }
+    for (const problem of result.data.planProblems ?? []) {
+      process.stdout.write(`Change ${problem.feature}: the plan cannot be checked (${planProblemText(problem)}); fix it, then run tinysdd change validate --change changes/${problem.feature}/change.json --ready.\n`);
+    }
     return;
   }
   if (result.presentation === 'task-approve') {
@@ -1498,6 +1638,7 @@ function writeResult(result, json) {
     const again = result.data.task.review?.verdict === 'accepted' ? '; it must be reviewed again' : '';
     process.stdout.write(`${result.data.task.id}: ${describeTask(result.data.task)}${again}\n`);
     for (const warning of result.data.sizing?.warnings ?? []) process.stderr.write(`Warning: ${warning}\n`);
+    for (const warning of result.data.warnings ?? []) process.stderr.write(`Warning: ${warning}\n`);
     return;
   }
   if (result.presentation === 'task-verify') {
@@ -1564,6 +1705,13 @@ function writeResult(result, json) {
 `);
       }
     }
+    if (report.registration.problem) {
+      process.stdout.write(`  the plan cannot be checked (${planProblemText({ ...report.registration.problem, feature: report.id })}); fix it, then run tinysdd change validate --change changes/${report.id}/change.json --ready\n`);
+    }
+    if (report.registration.differences) {
+      const differences = report.registration.differences;
+      process.stdout.write(`  the plan differs from the registered tasks (digest ${differences.digest}): ${[...differences.open, ...differences.named.map((item) => item.id), ...differences.news].join(', ')}; run \`tinysdd change register --id ${report.id}\` to list them\n`);
+    }
     if (report.confirmation.refused.length > 0) {
       process.stdout.write(`  accepted slices not settled by change confirm:\n`);
       for (const item of report.confirmation.refused) process.stdout.write(`    ${item.id}: ${item.reasons.map(describeCause).join('; ')}\n`);
@@ -1590,7 +1738,23 @@ function writeResult(result, json) {
   }
   if (result.presentation === 'change-register') {
     const report = result.data;
-    process.stdout.write(`Change ${report.id}: registered ${report.registered.length} task(s)${report.alreadyRegistered.length > 0 ? `, ${report.alreadyRegistered.length} already registered` : ''}. Approve each with \`task approve\`.\n`);
+    if (isRenewal(report)) {
+      process.stdout.write(`Change ${report.id}: renewed ${report.updated.length} open task(s) (${report.updated.join(', ') || 'none'}) and registered ${report.registered.length} (${report.registered.join(', ') || 'none'}). Their approvals are removed.\n`);
+    } else {
+      const approve = report.differences.length === 0 || report.registered.length > 0 ? ' Approve each with `task approve`.' : '';
+      process.stdout.write(`Change ${report.id}: registered ${report.registered.length} task(s)${report.alreadyRegistered.length > 0 ? `, ${report.alreadyRegistered.length} already registered` : ''}.${approve}\n`);
+    }
+    if ((report.stillDiffering ?? []).length > 0) {
+      process.stdout.write('Still differs, not renewed by this update:\n');
+      for (const line of describeDifferences(report.stillDiffering)) process.stdout.write(`  ${line}\n`);
+    }
+    if (isRenewal(report)) for (const line of renewalNextSteps(report)) process.stdout.write(`${line}\n`);
+    if (report.differences.length > 0) {
+      process.stdout.write(`Differences from the approved plan (digest ${report.digest}):\n`);
+      for (const line of describeDifferences(report.differences)) process.stdout.write(`  ${line}\n`);
+      const open = report.differences.filter((item) => item.status === 'open');
+      if (open.length > 0) process.stdout.write(`To renew the open task(s) (${open.map((item) => item.id).join(', ')}): tinysdd change register --id ${report.id} --update --by OPERATOR --reason TEXT --digest ${report.digest}\n`);
+    }
     for (const warning of report.warnings) process.stderr.write(`Warning: ${warning.message}\n`);
     return;
   }

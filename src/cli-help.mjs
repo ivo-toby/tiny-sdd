@@ -209,10 +209,16 @@ const COMMANDS = [
   {
     command: 'change register',
     group: 'Changes',
-    summary: 'Register all slices of a change with approved documents as tasks, dependencies first. Tasks still need `task approve`.',
-    usage: 'tinysdd [--json] [--project PATH] change register --id ID',
-    flags: [{ flag: '--id ID', description: 'change id', required: true }],
-    example: 'tinysdd change register --id reservations',
+    summary: 'Register the slices of a change with approved documents as tasks, dependencies first, and list the registered tasks that differ from the approved slices. `--update` renews the open ones after the operator confirms the listed digest.',
+    usage: 'tinysdd [--json] [--project PATH] change register --id ID [--update --by OPERATOR --reason TEXT --digest DIGEST]',
+    flags: [
+      { flag: '--id ID', description: 'change id', required: true },
+      { flag: '--update', description: 'renew the open tasks the plan changed, in one action with the new slices; refused as a whole when one is invalid' },
+      { flag: '--by OPERATOR', description: 'who confirmed the renewal (with --update)' },
+      { flag: '--reason TEXT', description: 'why the tasks are renewed (with --update)' },
+      { flag: '--digest DIGEST', description: 'the digest of the list that was shown, checked before anything is written (with --update)' },
+    ],
+    example: 'tinysdd change register --id reservations --update --by operator --reason "split s3" --digest DIGEST',
   },
   {
     command: 'change export',

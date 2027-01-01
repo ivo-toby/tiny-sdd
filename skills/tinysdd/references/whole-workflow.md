@@ -155,23 +155,23 @@ approved first. No file is removed. `design.md` still holds one sentence, such a
    slice, dependencies first, and copies the brief, context and checks to
    `.tinysdd/tasks/`.
 
-**After registration.** `change register` does not update a task that already
-exists. To change a registered slice that is not accepted, the operator decides,
-then the agent runs `tinysdd task update --id SLICE --by OPERATOR --reason "TEXT"
---brief changes/ID/slices/DIR/brief.md`, adding `--context`, `--checks`, `--allow`,
-`--protect`, `--preparation` or `--depends-on` for each other changed input. Then,
-as the [staleness rule](#staleness) requires:
+**After registration.** A re-cut of the slices reaches the registered tasks
+through `change register`, with one confirmation; `task update` stays the route
+for one task.
 
-1. Operator says yes to the slices. Agent: `tinysdd --json change status --id ID`
-   gives the digest; then `tinysdd change approve --id ID --doc slices --by OPERATOR
-   --digest DIGEST`. Approve what changed in this order: brief, design, slices.
-2. If `change status` lists accepted slices waiting for a confirmation, the
-   operator decides: the agent shows the changed documents and the digest, and
-   waits for a yes. Then `tinysdd change confirm --id ID --by OPERATOR --digest
-   DIGEST` settles the listed slices in one action.
-3. Each slice still stale or `stale_approval`, in dependency order, on the
-   operator's yes: `tinysdd task approve --id SLICE --by OPERATOR --reason TEXT`.
-   An accepted slice approved again needs `task review` before it counts again.
+1. First approve the changed documents ([staleness rule](#staleness)).
+2. Agent: `tinysdd --json change register --id ID` (no `--update`) registers new
+   slices and lists each registered task that differs from the approved slices,
+   with a digest. Changed bytes alone are not listed; `task approve` binds them.
+3. Operator says yes to the list. Agent: `tinysdd change register --id ID --update
+   --by OPERATOR --reason TEXT --digest DIGEST`. It renews the listed open tasks in
+   one action, or none. A renewed task loses its approval. Stop a running launch
+   first; give a slice with a closed id a new id; `task close` a removed slice after.
+4. If `change status` lists accepted slices waiting: on the operator's yes,
+   `tinysdd change confirm --id ID --by OPERATOR --digest DIGEST`.
+5. Each renewed or new slice, dependencies first, on the operator's yes and only
+   once its dependencies are accepted: `tinysdd task approve --id SLICE --by
+   OPERATOR --reason TEXT`. A stale accepted slice approved again needs `task review`.
 
 Check the result with `tinysdd status --feature ID`. An old verification can
 still say `stale: approval`. Only the task state counts.

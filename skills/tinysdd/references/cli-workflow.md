@@ -278,9 +278,28 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
   any document is not approved or skipped (`CHANGE_DOC_NOT_APPROVED`) or is stale
   (`CHANGE_DOC_STALE`), and when a slice id is already a task of another feature
   (`CHANGE_TASK_CONFLICT`, nothing registered). Slices that are already tasks are
-  left alone, so a rerun after a failure registers the rest. It never approves a
+  left alone, and a run lists the ones that differ; a rerun after a failure registers the rest. It never approves a
   task: each one still needs `task approve`, and review, apply and `feature
   accept` keep their authority.
+- `change register --update --by OPERATOR --reason TEXT --digest DIGEST` renews
+  the open tasks whose registered brief, context, checks, allowed paths, protect
+  entries, dependsOn or worker differ from the approved slices, or whose preparation
+  file list gained or lost a file (changed bytes alone are not a difference; a changed
+  check is listed by id with its fields),
+  in one action with the new slices. Run it after a run without `--update` has
+  listed the differences and their digest; a digest that no longer matches is
+  refused and nothing is written. A renewed task loses its approval and keeps its
+  old shape in `revisions`; its `applied` record moves into that revision, and
+  retained runs stay. Planned slices are checked together first: a cycle, a
+  dependency on a closed or unregistered task, a closed task with a planned id
+  (`CHANGE_TASK_CLOSED`: it needs a new id) or a running worker launch of a
+  renewed task (`WORKER_LAUNCH_RUNNING`) refuses the whole action. An accepted
+  task is never renewed; it is listed with `task supersede`. A task whose slice
+  names no worker keeps the worker the operator chose. A run that finds no
+  difference changes no task. A foreground `worker run` is not seen by the
+  launch check: stop it first. `--base-run` accepts a run from before the update
+  when its changes pass the task's protect, input and preparation rules; it does
+  not compare them with the new allowed paths.
 - An accepted slice stays accepted when another slice's files change, but only
   for four files: a sibling's `brief.md`, `slice.json`, `checks.json` or
   `context.json` under `changes/<id>/slices/<dir>/`. Any other file in a sibling's
