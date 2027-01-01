@@ -1304,11 +1304,20 @@ function describeTask(task) {
   return task.status ?? 'registered';
 }
 
-// Names the changed files and whether `change confirm` can settle the acceptance.
+// One stable reason code with the path, paths or task it names, when it names one.
+function describeReason(reason) {
+  if (reason.paths !== undefined) return `${reason.code} (${reason.paths.join(', ')})`;
+  if (reason.path !== undefined) return `${reason.code} ${reason.path}`;
+  if (reason.task !== undefined) return `${reason.code} ${reason.task}`;
+  return reason.code;
+}
+
+// Names the reasons the acceptance is not current, the changed files, and whether `change confirm` can settle it.
 function describeStaleAcceptance(stale) {
   const files = stale.files.map((file) => `${file.path} (${file.kind})`);
+  const reasons = stale.reasons.map(describeReason);
   const tail = stale.confirmable ? 'change confirm can settle it, on the operator\'s decision' : 'not settled by change confirm';
-  return `${files.length > 0 ? `${files.join(', ')}; ` : ''}${tail}`;
+  return `reasons: ${reasons.join('; ')}${files.length > 0 ? `; files: ${files.join(', ')}` : ''}; ${tail}`;
 }
 
 function describeStatusTask(task) {
@@ -1520,13 +1529,16 @@ function writeResult(result, json) {
       if (value.approvable && !value.approvable.ok) process.stdout.write(`    cannot approve yet: [${value.approvable.code}] ${value.approvable.message}\n`);
     }
     process.stdout.write(`  tasks: ${report.registration.registered.length}/${report.registration.expected.length} registered\n`);
-    if (report.confirmation.tasks.length > 0 || report.confirmation.refused.length > 0) {
+    if (report.confirmation.tasks.length > 0) {
       process.stdout.write(`  accepted slices waiting for a confirmation (digest ${report.confirmation.digest}; \`change confirm --digest\` only on the operator\x27s decision):\n`);
       for (const item of report.confirmation.tasks) {
         process.stdout.write(`    ${item.id}: ${item.documents.map((doc) => `${doc.path} (${doc.current ? 'changed' : 'deleted'}${doc.oldCopy ? `, old copy ${doc.oldCopy.path}` : ', no old copy retained: use git'})`).join('; ')}
 `);
       }
-      for (const item of report.confirmation.refused) process.stdout.write(`    ${item.id}: not settled by change confirm${item.files.length > 0 ? `: ${item.files.map((file) => file.path).join(', ')}` : ''}\n`);
+    }
+    if (report.confirmation.refused.length > 0) {
+      process.stdout.write(`  accepted slices not settled by change confirm:\n`);
+      for (const item of report.confirmation.refused) process.stdout.write(`    ${item.id}: ${item.reasons.map(describeReason).join('; ')}\n`);
     }
     return;
   }
@@ -1540,7 +1552,7 @@ function writeResult(result, json) {
   if (result.presentation === 'change-confirm') {
     const report = result.data;
     process.stdout.write(`Change ${report.id}: confirmed ${report.confirmed.length} accepted slice(s) for ${report.digest} (${report.confirmed.map((item) => `${item.id} ${item.status}`).join(', ') || 'none'}).\n`);
-    for (const item of report.refused) process.stdout.write(`Not confirmed: ${item.id} (${item.status})${item.files.length > 0 ? `: ${item.files.map((file) => file.path).join(', ')}` : ''}\n`);
+    for (const item of report.refused) process.stdout.write(`Not confirmed: ${item.id} (${item.status}): ${item.reasons.map(describeReason).join('; ')}\n`);
     return;
   }
   if (result.presentation === 'change-skip') {

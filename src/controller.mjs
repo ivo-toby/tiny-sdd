@@ -1015,6 +1015,39 @@ export function acceptedPreparationChanges(task, currentRecords) {
   return { ok: blocking.length === 0, changes, blocking };
 }
 
+// Every reason an accepted task is not current, each with a stable code and,
+// where the stored data names one, the path. Reported together, not just the first.
+// The candidate reason names the candidate files the acceptance covers: the changed
+// one is among them, and the stored digest does not say which.
+export const ACCEPTANCE_REASON_CODES = Object.freeze(['approval', 'brief', 'context', 'checks', 'shape', 'dependency', 'evidence', 'candidate', 'slice-tests', 'protected', 'other-input', 'shared']);
+
+function acceptanceReasons({ task, approval, briefDigest, checksDigest, compiledContext, dependencyAcceptances, shapeBindsApproval, evidenceDigest, allowedDigest, coreBase, sliceReviewFresh, changes, protectMatchesApproval }) {
+  const review = task.review;
+  const reasons = [];
+  if (!approval || review.approvalDigest !== approval.approvalDigest) reasons.push({ code: 'approval' });
+  if (approval?.briefDigest !== briefDigest || review.briefDigest !== briefDigest) reasons.push({ code: 'brief', path: task.brief });
+  if (!(approval && contextDigestMatches(approval.contextDigest ?? null, compiledContext))) reasons.push({ code: 'context', path: task.context });
+  if ((approval?.checksDigest ?? null) !== checksDigest) reasons.push({ code: 'checks', path: task.checks });
+  if (!shapeBindsApproval) reasons.push({ code: 'shape' });
+  for (const dependency of task.dependsOn) {
+    const bound = Object.hasOwn(approval?.dependencyAcceptances ?? {}, dependency) && approval.dependencyAcceptances[dependency] === dependencyAcceptances[dependency];
+    if (!bound) reasons.push({ code: 'dependency', task: dependency });
+  }
+  if (review.evidenceDigest !== evidenceDigest) reasons.push({ code: 'evidence', path: review.evidence });
+  // The candidate is only read when the rest of the approval binds; otherwise it is not known.
+  if (coreBase && !acceptedCandidateMatches(review, allowedDigest)) reasons.push({ code: 'candidate', paths: candidatePathsForTask(task) });
+  if (!sliceReviewFresh) reasons.push({ code: 'slice-tests' });
+  for (const change of changes) {
+    if (change.kind === 'shared' && change.confirmed) continue;
+    if (change.kind === 'sibling') continue;
+    if (change.kind === 'shared') reasons.push({ code: 'shared', path: change.path });
+    else reasons.push({ code: task.protect?.includes(change.path) ? 'protected' : 'other-input', path: change.path });
+  }
+  if (!protectMatchesApproval && !changes.some((change) => change.kind === 'other')) reasons.push({ code: 'protected' });
+  if (reasons.length === 0) reasons.push({ code: 'approval' });
+  return reasons;
+}
+
 async function inspectTask(projectRoot, state, task, seen = new Set()) {
   if (seen.has(task.id)) throw tinyError('STATE_MALFORMED', `dependency cycle reaches ${task.id}`);
   const nextSeen = new Set(seen).add(task.id);
@@ -1146,6 +1179,21 @@ async function inspectTask(projectRoot, state, task, seen = new Set()) {
     ? {
       confirmable,
       files: changes.map(({ path, kind, confirmed }) => ({ path, kind, ...(kind === 'shared' ? { confirmed } : {}) })),
+      reasons: acceptanceReasons({
+        task,
+        approval,
+        briefDigest,
+        checksDigest,
+        compiledContext,
+        dependencyAcceptances,
+        shapeBindsApproval,
+        evidenceDigest,
+        allowedDigest,
+        coreBase,
+        sliceReviewFresh,
+        changes,
+        protectMatchesApproval,
+      }),
     }
     : undefined;
   return {
@@ -1247,7 +1295,7 @@ export async function confirmationPlanFor(projectRoot, state, feature) {
     const inspected = await inspectTask(projectRoot, state, task);
     if (!inspected.staleAcceptance) continue;
     if (inspected.staleAcceptance.confirmable) tasks.push({ id: task.id, documents: inspected.sharedChanges });
-    else refused.push({ id: task.id, status: inspected.status, files: inspected.staleAcceptance.files });
+    else refused.push({ id: task.id, status: inspected.status, files: inspected.staleAcceptance.files, reasons: inspected.staleAcceptance.reasons });
   }
   const digest = digestJson(tasks.map((item) => ({ taskId: item.id, documents: item.documents })));
   return { tasks, refused, digest };

@@ -256,3 +256,40 @@ test('an edited design.md of a skipped design is a shared change in the list, an
     await cleanup(root);
   }
 });
+
+test('change status names every reason a slice is not settled, and has no confirmation header when nothing waits', async () => {
+  const root = await acceptedFixture();
+  try {
+    await editDesign(root, '\nrevised\n');
+    await writeFile(join(root, 'src/s3-backend.mjs'), 'edited by hand\n');
+    const view = await changeStatus(root);
+    assert.equal(view.confirmation.tasks.length, 5);
+    assert.deepEqual(view.confirmation.refused.map((item) => item.id), ['broker-s3']);
+    // The candidate reason names the candidate files (the changed one among them), then the shared change.
+    const [candidate, shared] = view.confirmation.refused[0].reasons;
+    assert.equal(candidate.code, 'candidate');
+    assert.ok(candidate.paths.includes('src/s3-backend.mjs'));
+    assert.deepEqual(shared, { code: 'shared', path: `${CHANGE_DIR}/design.md` });
+    assert.equal(view.confirmation.refused[0].reasons.length, 2);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('change status prints no confirmation header when only refused slices exist', async () => {
+  const root = await acceptedFixture();
+  try {
+    await writeFile(join(root, 'src/s3-backend.mjs'), 'edited by hand\n');
+    const view = await changeStatus(root);
+    assert.equal(view.confirmation.tasks.length, 0);
+    assert.deepEqual(view.confirmation.refused.map((item) => item.id), ['broker-s3']);
+    assert.deepEqual(view.confirmation.refused[0].reasons.map((reason) => reason.code), ['candidate']);
+    const env = { ...process.env, TYPESAFE_API_KEY: 'stub' };
+    const human = await exec(process.execPath, [cli, '--project', root, 'change', 'status', '--id', ID], { env });
+    assert.doesNotMatch(human.stdout, /waiting for a confirmation/u);
+    assert.match(human.stdout, /accepted slices not settled by change confirm:/u);
+    assert.match(human.stdout, /broker-s3: candidate \(src\/s3-backend\.mjs, /u);
+  } finally {
+    await cleanup(root);
+  }
+});

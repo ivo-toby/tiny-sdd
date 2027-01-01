@@ -127,7 +127,7 @@ test('every shared document makes an accepted slice stale and confirmable, and a
     await writeFile(join(root, `${CHANGE}/design.md`), '# Design, revised\n');
     let task = await taskOf(root, 'a');
     assert.equal(task.status, 'stale');
-    assert.deepEqual(task.staleAcceptance, { confirmable: true, files: [{ path: `${CHANGE}/design.md`, kind: 'shared', confirmed: false }] });
+    assert.deepEqual(task.staleAcceptance, { confirmable: true, files: [{ path: `${CHANGE}/design.md`, kind: 'shared', confirmed: false }], reasons: [{ code: 'shared', path: `${CHANGE}/design.md` }] });
     // The open approval of b binds the design too, so it is stale as well.
     assert.equal((await taskOf(root, 'b')).status, 'stale_approval');
 
@@ -160,7 +160,7 @@ test('a deleted shared document is stale and not confirmable', async () => {
     await rm(join(root, `${CHANGE}/design.md`));
     const task = await taskOf(root, 'a');
     assert.equal(task.status, 'stale');
-    assert.deepEqual(task.staleAcceptance, { confirmable: false, files: [{ path: `${CHANGE}/design.md`, kind: 'other' }] });
+    assert.deepEqual(task.staleAcceptance, { confirmable: false, files: [{ path: `${CHANGE}/design.md`, kind: 'other' }], reasons: [{ code: 'protected', path: `${CHANGE}/design.md` }] });
   } finally {
     await cleanup(root);
   }
@@ -469,7 +469,7 @@ for (const [label, path] of [
       await writeFile(join(root, path), edited);
       const task = await taskOf(root, 'a');
       assert.equal(task.status, 'stale');
-      assert.deepEqual(task.staleAcceptance, { confirmable: true, files: [{ path, kind: 'shared', confirmed: false }] });
+      assert.deepEqual(task.staleAcceptance, { confirmable: true, files: [{ path, kind: 'shared', confirmed: false }], reasons: [{ code: 'shared', path }] });
       await mutateControllerState(root, (state) => {
         state.tasks.a.review.documentConfirmation = { by: 'operator', confirmedAt: '2027-01-01T00:00:00.000Z', documents: { [path]: { path, exists: true, bytes: edited.byteLength, sha256: sha256(edited) } } };
       });
@@ -492,7 +492,7 @@ test('a delta that is not a direct deltas/<name>.json is never confirmable', asy
       await writeFile(join(root, path), `${original}edited\n`);
       const task = await taskOf(root, 'a');
       assert.equal(task.status, 'stale', path);
-      assert.deepEqual(task.staleAcceptance, { confirmable: false, files: [{ path, kind: 'other' }] }, path);
+      assert.deepEqual(task.staleAcceptance, { confirmable: false, files: [{ path, kind: 'other' }], reasons: [{ code: 'protected', path }] }, path);
       await writeFile(join(root, path), original);
     }
   } finally {
@@ -568,3 +568,4 @@ test("a task's own checks file is not a sibling file even inside a sibling folde
     await cleanup(root);
   }
 });
+
