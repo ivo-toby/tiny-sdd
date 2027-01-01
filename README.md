@@ -330,6 +330,7 @@ tinysdd worker run --task ID [--worker NAME] [--profile ID|PATH] [--base-run RUN
 tinysdd worker start --task ID [--worker NAME] [--profile ID|PATH] [--base-run RUN_ID] [--baseline-run RUN_ID] [--escalated-from RUN_ID]
 tinysdd worker status --id LAUNCH_ID
 tinysdd worker stop --id LAUNCH_ID [--wait-ms N]
+tinysdd worker events --run RUN_ID [--after N] [--limit N]
 ```
 
 `run` waits for completion. `start` detaches the worker from the caller's shell;
@@ -342,6 +343,9 @@ freshness/identity checks, not permission to reuse arbitrary output.
 does not complete and `workerTiers` lists a stronger worker, the result suggests
 that command; the controller never starts it itself.
 `stop` preserves evidence and finalizes a stopped run; it is Linux-only.
+`events` reads the normalized events of one run, also while it runs, and changes
+nothing. It exits 0 whatever the run's outcome; the outcome is in `data.outcome`.
+See the [quickstart](docs/quickstart.md).
 
 ### Benchmarks and qualification
 

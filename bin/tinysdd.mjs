@@ -1143,8 +1143,10 @@ async function run(argv) {
     presentation = 'slice-test-review-report';
   }
   else throw cliError('unsupported command');
-  const failedOutcome = isFailedWorkerOutcome(data?.outcome);
-  const scopeViolations = Array.isArray(data?.scopeViolations) && data.scopeViolations.length > 0;
+  // `worker events` only reads a run: the run's outcome is data it reports, not this command's result.
+  const readsRun = parsed.command === 'worker' && parsed.subcommand === 'events';
+  const failedOutcome = !readsRun && isFailedWorkerOutcome(data?.outcome);
+  const scopeViolations = !readsRun && Array.isArray(data?.scopeViolations) && data.scopeViolations.length > 0;
   if (failedOutcome || scopeViolations) {
     return {
       ok: false,
