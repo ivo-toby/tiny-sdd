@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-import { addTask, approveTask, initProject, mutateControllerState } from '../src/controller.mjs';
+import { addTask, approveTask, initProject, mutateControllerState, resolveTaskPacket } from '../src/controller.mjs';
 import { sha256 } from '../src/fs-utils.mjs';
 import { EVIDENCE, accept, rawState, statusOf, taskOf, writeFiles } from './helpers/acceptance-run.mjs';
 
@@ -350,6 +350,100 @@ test('a changed cited excerpt stales an accepted slice and is never confirmable'
     assert.equal(task.status, 'stale');
     assert.equal(task.staleAcceptance.confirmable, false);
     assert.deepEqual(task.staleAcceptance.files, []);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+// A <- B <- C: B depends on A and C depends on B. Once A is not current, neither B
+// nor C may report a current acceptance, and C may not be dispatched.
+async function buildChain(root, folders, { cAccepted, extraA = [] }) {
+  await register(root, folders, 'a', { extra: extraA });
+  await accept(root, 'a');
+  await register(root, folders, 'b', { dependsOn: ['a'] });
+  await accept(root, 'b');
+  await register(root, folders, 'c', { dependsOn: ['b'] });
+  if (cAccepted) await accept(root, 'c');
+  else await approveTask(root, { id: 'c', by: 'operator', reason: 'scope' });
+}
+
+async function assertChainHeld(root, cAccepted, label) {
+  assert.notEqual((await taskOf(root, 'a')).status, 'accepted', `${label}: a`);
+  const b = await taskOf(root, 'b');
+  assert.equal(b.status, 'blocked', `${label}: b`);
+  assert.notEqual(b.review?.current, true, `${label}: b is not current`);
+  const c = await taskOf(root, 'c');
+  assert.equal(c.status, 'blocked', `${label}: c`);
+  assert.notEqual(c.review?.current, true, `${label}: c is not current`);
+  if (!cAccepted) {
+    await assert.rejects(resolveTaskPacket(root, 'c'), { code: 'TASK_NOT_READY' }, `${label}: c is not dispatchable`);
+  }
+}
+
+const CHAIN_SCENARIOS = [
+  ['candidate file of a edited', async (root) => writeFile(join(root, 'src/a.ts'), 'a edited\n')],
+  // The digest the acceptance recorded for a's evidence no longer matches; the files are untouched.
+  ['changed evidence digest of a', async (root) => mutateControllerState(root, (state) => {
+    state.tasks.a.review.evidenceDigest = '0'.repeat(64);
+  })],
+  ['unconfirmed shared change bound by a only', async (root) => writeFile(join(root, `${CHANGE}/deltas/only-a.json`), '{"edited":true}\n')],
+  ['a reviewed as revision', async (root) => mutateControllerState(root, (state) => {
+    state.tasks.a.review.verdict = 'revision';
+    delete state.tasks.a.review.candidatePaths;
+  })],
+];
+
+for (const cAccepted of [false, true]) {
+  for (const [label, breakA] of CHAIN_SCENARIOS) {
+    test(`a dependent of a broken acceptance is held back (${label}, c ${cAccepted ? 'accepted' : 'approved'})`, async () => {
+      const folders = { a: 'a', b: 'b', c: 'c' };
+      const root = await featureProject(folders);
+      try {
+        await writeFiles(root, { [`${CHANGE}/deltas/only-a.json`]: '{}\n' });
+        await buildChain(root, folders, { cAccepted, extraA: [`${CHANGE}/deltas/only-a.json`] });
+        assert.equal(await statusOf(root, 'c'), cAccepted ? 'accepted' : 'ready');
+        await breakA(root);
+        await assertChainHeld(root, cAccepted, label);
+      } finally {
+        await cleanup(root);
+      }
+    });
+  }
+}
+
+test('a dependent of a dependency whose own dependency is stale is held back (grand-dependency)', async () => {
+  const folders = { z: 'z', a: 'a', b: 'b', c: 'c' };
+  const root = await featureProject(folders);
+  try {
+    await register(root, folders, 'z');
+    await accept(root, 'z');
+    await register(root, folders, 'a', { dependsOn: ['z'] });
+    await accept(root, 'a');
+    await register(root, folders, 'b', { dependsOn: ['a'] });
+    await accept(root, 'b');
+    await register(root, folders, 'c', { dependsOn: ['b'] });
+    await approveTask(root, { id: 'c', by: 'operator', reason: 'scope' });
+    await writeFile(join(root, 'src/z.ts'), 'z edited\n');
+    assert.equal(await statusOf(root, 'z'), 'stale');
+    assert.equal((await taskOf(root, 'a')).status, 'blocked');
+    assert.notEqual((await taskOf(root, 'a')).review?.current, true);
+    assert.equal((await taskOf(root, 'b')).status, 'blocked');
+    assert.notEqual((await taskOf(root, 'b')).review?.current, true);
+    assert.equal((await taskOf(root, 'c')).status, 'blocked');
+    await assert.rejects(resolveTaskPacket(root, 'c'), { code: 'TASK_NOT_READY' });
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('a sibling edit keeps a whole accepted chain accepted', async () => {
+  const folders = { a: 'a', b: 'b', c: 'c', d: 'd' };
+  const root = await featureProject(folders);
+  try {
+    await buildChain(root, folders, { cAccepted: true });
+    await writeFile(join(root, `${CHANGE}/slices/d/brief.md`), '# Slice d, re-cut\n');
+    for (const id of ['a', 'b', 'c']) assert.equal(await statusOf(root, id), 'accepted', id);
+    assert.equal((await taskOf(root, 'c')).review.current, true);
   } finally {
     await cleanup(root);
   }

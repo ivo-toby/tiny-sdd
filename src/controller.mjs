@@ -1088,7 +1088,10 @@ async function inspectTask(projectRoot, state, task, seen = new Set()) {
       && task.review.evidenceDigest === evidenceDigest
       && acceptedCandidateMatches(task.review, allowedDigest),
   );
-  const acceptedCurrent = acceptedCore && (approvalFresh || sharedConfirmed);
+  // A dependency that is not current (stale, or reviewed again) also holds its
+  // dependents back: the stored acceptance alone must never keep them current.
+  const dependenciesCurrent = dependencyBinds(dependencyAcceptances);
+  const acceptedCurrent = acceptedCore && (approvalFresh || (dependenciesCurrent && sharedConfirmed));
   const confirmable = acceptedCore && !approvalFresh && !sharedConfirmed;
   const acceptanceDigest = acceptedCurrent ? task.review.acceptanceDigest : undefined;
   const blockedBy = dependencyStates.filter((item) => !item.acceptanceDigest).map((item) => item.id);
