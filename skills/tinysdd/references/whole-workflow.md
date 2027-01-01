@@ -327,11 +327,11 @@ limits and the same slice, after a failure, is not a next step.
 
 | Outcome | Cause in the evidence | Next step to propose |
 | --- | --- | --- |
-| `timeout` | The run used its time limit (`limitDetails.timeoutMs`). | Split the slice. Or continue from a clean candidate with `--base-run`. Or the operator raises the time limit with `worker set --timeout-ms`. |
-| `tool_limit` | The run used its tool calls (`limitDetails.maxToolCalls`). | Split the slice. Or narrow the context. Or the operator raises the limit with `worker set --max-tool-calls`. |
-| `response_token_limit` | One model response hit its output cap (`limitDetails`). | Split the slice, so each response is shorter. Or the operator picks a profile with a larger output cap (`profiles new --max-tokens`, then `worker set --profile`). |
+| `timeout` | The run used its time limit (`limitDetails.timeoutMs`). | If it changed files and is scope-clean, continue with the `continueWith` command (`--base-run`). Or split the slice. Or the operator raises the time limit with `worker set --timeout-ms`. |
+| `tool_limit` | The run used its tool calls (`limitDetails.maxToolCalls`). | If it changed files and is scope-clean, continue with `continueWith`. Or split the slice. Or the operator raises the limit with `worker set --max-tool-calls`. |
+| `response_token_limit` | One model response hit its output cap (`limitDetails`). | If it changed files and is scope-clean, continue with `continueWith`. Or split the slice, so each response is shorter. Or the operator picks a profile with a larger output cap (`profiles new --max-tokens`, then `worker set --profile`). |
 | `raw_output_limit` | The captured output reached TinySDD's cap. | Split the slice or narrow the context. No setting raises this cap. |
-| `no_progress` | No write call came before the first-write limit. | Make the brief say exactly what to edit first. Or narrow the context. |
+| `no_progress` | No write call came before the first-write limit (`reason` `first-write`), the run was silent for `idleMs` (`reason` `idle`), or it repeated one call 12 times (`reason` `repetition`). | Make the brief say exactly what to edit first. Or narrow the context. If it changed files and is scope-clean, continue with `continueWith`; do not continue unchanged twice in a row without new changes. Or the operator raises `--idle-ms`. |
 | `failed` | The model run or its process failed. | Read `stderr.txt` and the events first. If the worker is the cause, propose a stronger worker. If the environment is the cause, fix it, then start again. |
 | `stopped` | The operator stopped the run. | Ask the operator whether to start again. |
 

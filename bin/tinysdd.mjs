@@ -34,9 +34,10 @@ import {
   updateTask,
   verifyTask,
 } from '../src/controller.mjs';
+import { benchmarkWorker } from '../src/config.mjs';
 import { assertInternalPath, atomicWriteJson, canonicalProjectRoot, ensureDirectory, normalizeProjectRelative, readJsonFile, tinyError } from '../src/fs-utils.mjs';
 import { appendUsageRecord, importUsageRecords, USAGE_LEDGER_MAX_BYTES } from '../src/usage.mjs';
-import { isFailedWorkerOutcome } from '../src/outcomes.mjs';
+import { continuationFor, isFailedWorkerOutcome } from '../src/outcomes.mjs';
 import { checkRunnerAvailable } from '../src/check-runner.mjs';
 import { buildRegistrationPlan } from '../src/change-format.mjs';
 import { exportSliceBundle } from '../src/slice-bundle.mjs';
@@ -217,7 +218,7 @@ function parseCommand(args) {
   if (command === 'worker') {
     if (!['run', 'start', 'status', 'stop', 'settings', 'events', 'set', 'remove', 'default'].includes(subcommand)) throw cliError(`worker requires run, start, status, stop, events, settings, set, remove, or default.\n\n${commandHelp('worker')}`);
     const allowedBySubcommand = {
-      set: new Map([['worker', 'value'], ['provider', 'value'], ['model', 'value'], ['profile', 'value'], ['type', 'value'], ['opencode-config', 'value'], ['timeout-ms', 'value'], ['max-tool-calls', 'value']]),
+      set: new Map([['worker', 'value'], ['provider', 'value'], ['model', 'value'], ['profile', 'value'], ['type', 'value'], ['opencode-config', 'value'], ['timeout-ms', 'value'], ['idle-ms', 'value'], ['max-tool-calls', 'value']]),
       remove: new Map([['worker', 'value']]),
       default: new Map([['worker', 'value']]),
       settings: new Map([['worker', 'value'], ['profile', 'value'], ['entry-kind', 'value'], ['observed-reasoning-tokens', 'value']]),
@@ -510,17 +511,18 @@ async function runBenchmarkCommand(project, options) {
   const suite = await resolveBenchmarkSuite(resolved.projectRoot, options.suite ?? resolved.config?.qualification?.suite ?? 'bench');
   const settingsConfirmation = { entryKind: options['entry-kind'], settingsDigest: options['confirm-settings'], acknowledgedFindings: options['ack-finding'] ?? [], observedReasoningTokens: observedReasoningTokens(options) };
   process.stderr.write(`Benchmark ${suite.relative} started with worker ${resolved.workerName}.\n`);
+  const pinned = benchmarkWorker(resolved);
   const result = await runBenchmark({
     projectRoot: resolved.projectRoot,
     suiteRoot: suite.root,
     suitePath: suite.path,
     repeat,
     settingsConfirmation,
-    worker: resolved.worker,
+    worker: pinned,
     workerName: resolved.workerName,
     profile: resolved.profile,
     model: resolved.worker.modelMetadata,
-    maxCheckRuns: resolved.worker.limits.maxCheckRuns,
+    maxCheckRuns: pinned.limits.maxCheckRuns,
   });
   const warnings = [
     ...(result.config.checkRunner.available ? [] : [`run_checks unavailable: ${result.config.checkRunner.reason}`]),
@@ -541,14 +543,15 @@ function qualificationApplicabilityUnavailable() {
 async function currentQualificationIdentity(project, suite, workerName) {
   const resolved = await configShow(project, { worker: workerName });
   if (!resolved.workerName || !resolved.worker) return { resolved, applicability: qualificationApplicabilityUnavailable() };
+  const pinned = benchmarkWorker(resolved);
   const current = await inspectBenchmarkIdentity({
     projectRoot: resolved.projectRoot,
     suiteRoot: suite.root,
     suitePath: suite.path,
-    worker: resolved.worker,
+    worker: pinned,
     profile: resolved.profile,
     model: resolved.worker.modelMetadata,
-    maxCheckRuns: resolved.worker.limits.maxCheckRuns,
+    maxCheckRuns: pinned.limits.maxCheckRuns,
   });
   return { resolved, current };
 }
@@ -702,7 +705,19 @@ async function workerStatus(project, options) {
   const result = await readJsonFile(join(location.directory, 'result.json'), { code: 'LAUNCH_MALFORMED' });
   const stop = await readJsonFile(join(location.directory, 'stop.json'), { code: 'LAUNCH_MALFORMED' });
   const stopFields = stop ? { stopRequestedAt: stop.value?.requestedAt ?? null } : {};
-  if (result) return { id, status: 'finished', ...stopFields, request, result: result.value };
+  if (result) {
+    // The continue command is computed from the stored result, so launches made before it existed get it too (#299).
+    const data = result.value?.data;
+    const continuation = data?.outcome === undefined ? null : continuationFor({
+      outcome: data.outcome,
+      runId: data.runId,
+      taskId: request.taskId,
+      worker: request.worker,
+      scopeViolations: data.scopeViolations ?? [],
+      changedPaths: data.changedPaths ?? [],
+    });
+    return { id, status: 'finished', ...stopFields, request, result: result.value, ...(continuation ?? {}) };
+  }
   if (!pidAlive(pid)) return { id, status: 'interrupted', ...stopFields, request };
   return { id, status: stop ? 'stopping' : 'running', ...stopFields, request };
 }
@@ -1107,7 +1122,7 @@ async function run(argv) {
     reason: parsed.values.reason,
   });
   else if (parsed.command === 'worker' && parsed.subcommand === 'set') {
-    data = await setWorker(project, { ...parsed.values, opencodeConfig: parsed.values['opencode-config'], timeoutMs: parsed.values['timeout-ms'], maxToolCalls: parsed.values['max-tool-calls'] });
+    data = await setWorker(project, { ...parsed.values, opencodeConfig: parsed.values['opencode-config'], timeoutMs: parsed.values['timeout-ms'], idleMs: parsed.values['idle-ms'], maxToolCalls: parsed.values['max-tool-calls'] });
     presentation = 'worker-set';
   }
   else if (parsed.command === 'worker' && parsed.subcommand === 'remove') {
@@ -1248,7 +1263,7 @@ async function run(argv) {
         code: scopeViolations ? 'WORKER_SCOPE_VIOLATION' : 'WORKER_FAILED',
         message: scopeViolations
           ? 'worker changed paths outside packet.allowedPaths'
-          : `worker ended with outcome ${data.outcome}${data.escalation ? `; suggested next worker: ${data.escalation.suggestedWorker} (${data.escalation.command})` : ''}`,
+          : `worker ended with outcome ${data.outcome}${data.escalation ? `; suggested next worker: ${data.escalation.suggestedWorker} (${data.escalation.command})` : ''}${data.continueWith ? `; continue with: ${data.continueWith}` : data.continueNote ? `; a fresh start is needed: ${data.continueNote}` : ''}`,
         details: { outcome: data?.outcome, scopeViolations: data?.scopeViolations ?? [] },
       },
       data,
@@ -1334,6 +1349,12 @@ function writeRunCheckWarnings(result) {
     ...(result.error?.details?.qualification?.warnings ?? []),
   ].filter((warning) => typeof warning === 'string');
   for (const warning of [...new Set(warnings)]) process.stderr.write(`Warning: ${warning}\n`);
+}
+
+// The command that continues a run from its candidate, or why a fresh start is needed (#299).
+function writeContinuation(data) {
+  if (data.continueWith) process.stdout.write(`Continue from the candidate: ${data.continueWith}\n`);
+  else if (data.continueNote) process.stdout.write(`A fresh start is needed: ${data.continueNote}.\n`);
 }
 
 function writeResult(result, json) {
@@ -1507,6 +1528,9 @@ function writeResult(result, json) {
     const data = result.data;
     if (typeof data?.stopRequested === 'boolean') {
       process.stdout.write(`Launch ${data.id}: ${describeStop(data)}\n`);
+      writeContinuation(data);
+    } else if (data?.status === 'finished') {
+      writeContinuation(data);
     } else if (data?.outcome) {
       process.stdout.write(`Worker ${data.outcome}; verification and review are pending.\n`);
       for (const change of data.changedPaths ?? []) process.stdout.write(`  ${change.change}: ${change.path}\n`);

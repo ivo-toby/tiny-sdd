@@ -686,8 +686,10 @@ the operator's decisions. Approvals
 stay current after a change, so nothing else tells the operator which settings
 the next start uses.
 
-`--timeout-ms N` and `--max-tool-calls N` set `limits.timeoutMs` (1 to
-3600000, default 600000) and `limits.maxToolCalls` (1 to 10000, default 100)
+`--timeout-ms N`, `--idle-ms N` and `--max-tool-calls N` set `limits.timeoutMs`
+(1 to 14400000, default 3600000), `limits.idleMs` (1 to 14400000, default
+900000, not above `timeoutMs`) and `limits.maxToolCalls` (1 to 10000, default
+400)
 with the config loader's rules and leave the other `limits` keys alone; the
 value `default` removes the key, so the default (or the profile's limit) applies
 again. `config show` reports the effective values under `config.workers.<name>.limits`
@@ -773,8 +775,11 @@ full profile document and writes it to the same directory. It fails with
 the id is already in a profile location; an existing file is never overwritten.
 
 If a worker omits `limits.timeoutMs` or `limits.maxToolCalls`, the effective
-defaults are 600000 ms (10 minutes; range 1–3600000) and 100 tool calls (range
-1–10000). `limits.maxCheckRuns` defaults to 12 (range 1–20); `firstWriteMs`
+defaults are 3600000 ms (1 hour; range 1–14400000), 400 tool calls (range
+1–10000) and `limits.idleMs` 900000 (15 minutes; a run that makes no progress for
+that long stops as `no_progress`, and so does the same call repeated 12 times with
+the same result). Benchmarks keep 600000 ms and 100 calls with no idle stop.
+`limits.maxCheckRuns` defaults to 12 (range 1–20); `firstWriteMs`
 remains opt-in and must stay below `timeoutMs`. Inspect the resolved values before
 dispatch when a project uses an explicit budget. `worker set` refuses a
 limit that conflicts with the worker's profile (`PROFILE_LIMIT_CONFLICT`) and writes
@@ -906,7 +911,11 @@ the outcome in `data.outcome` (unlike `worker run`, which exits 1 with
 Every non-completed worker result includes `candidateState`, which reports the
 allowed paths changed and the sorted allowed paths left untouched. If any
 allowed path changed, review the candidate before discarding it.
-A scope-clean `timeout` or `tool_limit` run is also a valid `--base-run`: the
+A scope-clean `timeout`, `tool_limit`, `no_progress`, `response_token_limit` or
+`stopped` run is also a valid `--base-run`. `worker status` and `worker run` print
+the continue command (`continueWith` in `--json`) for such a run; a run with no
+changes or a scope violation gets `continueWith: null` and `continueNote`. The
+revision
 revision continues from its retained candidate and records the incomplete
 outcome in `result.baseRun.outcome` (and on its `baseRun.chain` entry). `apply`
 still refuses the incomplete run itself; only a completed revision built on it

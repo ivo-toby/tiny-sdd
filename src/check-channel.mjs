@@ -360,6 +360,8 @@ export async function createCheckChannel({ manifest, sourceRoot, workspace, arti
       busy = true;
       queue = scan().catch(async (error) => { failure = error; abort.abort(); await log({ error: { code: 'CHECK_CHANNEL_FAILED', message: String(error.message).slice(0, 512) } }); }).finally(() => { busy = false; });
     },
+    // A check runs inside a scan, so a scan in progress means a check may be running.
+    running() { return busy; },
     cancel() { closed = true; abort.abort(); },
     async drain() { closed = true; abort.abort(); await queue; },
     async cleanup() { closed = true; abort.abort(); await queue; await rm(root, { recursive: true, force: true }); },

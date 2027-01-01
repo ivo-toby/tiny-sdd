@@ -36,7 +36,7 @@ try {
   const scopeViolations = Array.isArray(data?.scopeViolations) && data.scopeViolations.length > 0;
   const stopped = data?.outcome === 'stopped';
   let code = 'WORKER_FAILED';
-  let message = `worker ended with outcome ${data?.outcome}${data?.escalation ? `; suggested next worker: ${data.escalation.suggestedWorker} (${data.escalation.command})` : ''}`;
+  let message = `worker ended with outcome ${data?.outcome}${data?.escalation ? `; suggested next worker: ${data.escalation.suggestedWorker} (${data.escalation.command})` : ''}${data?.continueWith ? `; continue with: ${data.continueWith}` : ''}`;
   if (scopeViolations) {
     code = 'WORKER_SCOPE_VIOLATION';
     message = 'worker retained ineligible candidate changes';

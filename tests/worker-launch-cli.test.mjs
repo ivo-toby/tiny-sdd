@@ -462,6 +462,44 @@ test('worker stop refuses to signal a live process that is not this launch\'s la
   }
 });
 
+test('worker status of a run that stopped at a limit names the command that continues from its candidate', async () => {
+  const root = await project();
+  const id = 'launch-22222222-3333-4444-5555-666666666666';
+  const runId = 'worker-2026-01-01T00-00-00-000Z-abcd';
+  try {
+    const directory = join(root, '.tinysdd', 'launches', id);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'request.json'), JSON.stringify({ schemaVersion: 1, id, taskId: 'one', worker: 'qwen', status: 'running', pid: 0 }));
+    const data = { outcome: 'no_progress', runId, changedPaths: [{ path: 'src/a.txt', change: 'modified' }], scopeViolations: [] };
+    await writeFile(join(directory, 'result.json'), JSON.stringify({ ok: false, error: { code: 'WORKER_FAILED', message: 'x' }, data }));
+    const { stdout } = await exec(process.execPath, [cli.pathname, '--json', '--project', root, 'worker', 'status', '--id', id]);
+    assert.equal(JSON.parse(stdout).data.continueWith, `tinysdd worker start --task one --worker qwen --base-run ${runId}`);
+    const human = (await exec(process.execPath, [cli.pathname, '--project', root, 'worker', 'status', '--id', id])).stdout;
+    assert.equal(human, `Continue from the candidate: tinysdd worker start --task one --worker qwen --base-run ${runId}\n`);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('worker status of a limit-stopped run with no changes says a fresh start is needed, and gives no command', async () => {
+  const root = await project();
+  const id = 'launch-33333333-4444-5555-6666-777777777777';
+  try {
+    const directory = join(root, '.tinysdd', 'launches', id);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'request.json'), JSON.stringify({ schemaVersion: 1, id, taskId: 'one', worker: 'qwen', status: 'running', pid: 0 }));
+    const data = { outcome: 'timeout', runId: 'worker-2026-01-01T00-00-00-000Z-none', changedPaths: [], scopeViolations: [] };
+    await writeFile(join(directory, 'result.json'), JSON.stringify({ ok: false, error: { code: 'WORKER_FAILED', message: 'x' }, data }));
+    const finished = JSON.parse((await exec(process.execPath, [cli.pathname, '--json', '--project', root, 'worker', 'status', '--id', id])).stdout).data;
+    assert.equal(finished.continueWith, null);
+    assert.equal(finished.continueNote, 'the run changed no files, so there is nothing to continue from');
+    const human = (await exec(process.execPath, [cli.pathname, '--project', root, 'worker', 'status', '--id', id])).stdout;
+    assert.match(human, /^A fresh start is needed: the run changed no files/u);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('worker stop on a finished launch returns its result without signaling anything', async () => {
   const root = await project();
   const other = sleeper();
