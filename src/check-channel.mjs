@@ -104,7 +104,7 @@ async function readRequest(path) {
   } finally { await handle.close(); }
 }
 
-async function freezeCandidate(source, destination, excluded, allowedPaths, signal, deadline) {
+export async function freezeCandidate(source, destination, excluded, allowedPaths, signal, deadline) {
   let bytes = 0;
   let files = 0;
   const allowedDigests = Object.fromEntries(allowedPaths.map((path) => [path, null]));

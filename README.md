@@ -304,6 +304,7 @@ tinysdd task update --id ID --by LABEL --reason TEXT [--brief PATH] [--context P
 tinysdd task approve --id ID --by LABEL --reason TEXT
 tinysdd task packet --id ID
 tinysdd task apply --id ID --run RUN_ID --by LABEL [--exclude FILE[,FILE]]
+tinysdd task verify --id ID --run RUN_ID
 tinysdd task review --id ID --verdict accepted|revision|blocked --evidence PATH --by LABEL [--candidate-paths FILE[,FILE]]
 tinysdd task close --id ID --by LABEL --reason TEXT
 tinysdd task supersede --id ID --with ID[,ID] --by LABEL --reason TEXT
@@ -317,6 +318,12 @@ tinysdd task supersede --id ID --with ID[,ID] --by LABEL --reason TEXT
   unless `--worker` is given there.
 - `--by` and `--reason` record attribution and intent; labels do not authenticate
   the operator or grant permission.
+- `task verify` runs the task's approved checks against a completed run's
+  retained candidate in the host check runner and records the result with the run
+  as acceptance evidence produced by the CLI (not by the worker). It exits 1 with
+  `VERIFY_CHECKS_FAILED` when a check fails, and it never applies, reviews or
+  accepts. `status --json` lists the latest verification per run and whether it
+  is still current for the candidate, the checks and the approval.
 - Review the isolated candidate before `task apply`. Apply before recording
   `task review --verdict accepted`, which binds the applied project files.
 - Closed/superseded tasks leave the active queue. Retirement is refused while
@@ -330,6 +337,7 @@ tinysdd worker run --task ID [--worker NAME] [--profile ID|PATH] [--base-run RUN
 tinysdd worker start --task ID [--worker NAME] [--profile ID|PATH] [--base-run RUN_ID] [--baseline-run RUN_ID] [--escalated-from RUN_ID]
 tinysdd worker status --id LAUNCH_ID
 tinysdd worker stop --id LAUNCH_ID [--wait-ms N]
+tinysdd worker events --run RUN_ID [--after N] [--limit N]
 ```
 
 `run` waits for completion. `start` detaches the worker from the caller's shell;
@@ -342,6 +350,9 @@ freshness/identity checks, not permission to reuse arbitrary output.
 does not complete and `workerTiers` lists a stronger worker, the result suggests
 that command; the controller never starts it itself.
 `stop` preserves evidence and finalizes a stopped run; it is Linux-only.
+`events` reads the normalized events of one run, also while it runs, and changes
+nothing. It exits 0 whatever the run's outcome; the outcome is in `data.outcome`.
+See the [quickstart](docs/quickstart.md).
 
 ### Benchmarks and qualification
 

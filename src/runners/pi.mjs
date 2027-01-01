@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { PI_DEFAULT_MAX_TOKENS, preflightPiWorker, preparePiEnvironment, validatePiWorker } from "../pi-environment.mjs";
 import { relayPiProvider } from "../inference-relay.mjs";
 import { stableStringify } from "../deterministic-compaction.mjs";
+import { boundText, checkRunEvents, isoTime, toolPath, usageEvent } from "./events.mjs";
 import { executablePath, existingAbsoluteDirectory, fail, writeJson } from "../worker-host.mjs";
 
 const MAX_CLAIM_BYTES = 128 * 1024;
@@ -226,6 +227,47 @@ export function parseEvents(text) {
   return { assistant: authoritative, finalMessage, stopReason, errorMessage, usage: finalMessage?.usage ?? null, toolCalls, writeCalls, toolCallsByName, readPaths, compactions, toolLoadout, cumulativeUsage, claims, claimsTruncated: truncated };
 }
 
+// Pi streams message_update and tool_execution_update for every delta, and
+// turn_end repeats the message_end; none of them carries anything new.
+const PI_QUIET_EVENTS = new Set(["agent_start", "turn_start", "message_start", "message_update", "tool_execution_update", "turn_end", "agent_end"]);
+
+function resultText(result) {
+  if (!Array.isArray(result?.content)) return "";
+  return result.content.map((part) => (typeof part?.text === "string" ? part.text : "")).join("");
+}
+
+/** Normalized events for one raw Pi `--mode json` event (see src/worker-events.mjs). */
+export function normalizeEvent(event) {
+  if (!event || typeof event !== "object") return [];
+  if (event.type === "message_end" && event.message?.role === "assistant") {
+    const message = event.message;
+    const time = isoTime(message.timestamp ?? event.timestamp);
+    const events = [];
+    for (const part of Array.isArray(message.content) ? message.content : []) {
+      if (part?.type === "text" && typeof part.text === "string") events.push({ time, kind: "assistant_text", ...boundText(part.text) });
+      else if (part?.type === "thinking" && typeof part.thinking === "string") events.push({ time, kind: "reasoning", ...boundText(part.thinking) });
+    }
+    if (message.usage && typeof message.usage === "object") events.push(usageEvent(time, message.usage));
+    return events;
+  }
+  if (event.type === "message_end") return [];
+  const time = isoTime(event.timestamp);
+  if (event.type === "tool_execution_start") {
+    return [{ time, kind: "tool_call", tool: typeof event.toolName === "string" ? event.toolName : "unknown", path: toolPath(event.args) }];
+  }
+  if (event.type === "tool_execution_end") {
+    const tool = typeof event.toolName === "string" ? event.toolName : "unknown";
+    const text = resultText(event.result);
+    if (tool === "run_checks" && event.isError !== true) {
+      const checks = checkRunEvents([event.result?.details, text], time);
+      if (checks) return checks;
+    }
+    return [{ time, kind: "tool_result", tool, ok: event.isError !== true, ...boundText(text) }];
+  }
+  if (PI_QUIET_EVENTS.has(event.type)) return [];
+  return [{ time, kind: "other", type: typeof event.type === "string" ? event.type : "unknown" }];
+}
+
 export const piRunner = Object.freeze({
   type: "pi",
   label: "Pi",
@@ -240,5 +282,6 @@ export const piRunner = Object.freeze({
   routeInference,
   responseTokenLimit,
   parseEvents,
+  normalizeEvent,
   checkTool: "pi-extension",
 });

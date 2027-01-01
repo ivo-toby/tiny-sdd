@@ -29,6 +29,7 @@ import {
   advancePhase,
   supersedeTask,
   updateTask,
+  verifyTask,
 } from '../src/controller.mjs';
 import { assertInternalPath, atomicWriteJson, canonicalProjectRoot, ensureDirectory, normalizeProjectRelative, readJsonFile, tinyError } from '../src/fs-utils.mjs';
 import { appendUsageRecord, importUsageRecords, USAGE_LEDGER_MAX_BYTES } from '../src/usage.mjs';
@@ -38,6 +39,7 @@ import { buildRegistrationPlan } from '../src/change-format.mjs';
 import { exportSliceBundle } from '../src/slice-bundle.mjs';
 import { inspectEffectiveModelSettings } from '../src/effective-model-settings.mjs';
 import { workerRunner } from '../src/runners/index.mjs';
+import { EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT, readWorkerEvents } from '../src/worker-events.mjs';
 import { inspectBenchmarkIdentity, runBenchmark } from '../src/benchmark-runner.mjs';
 import { assessQualification, resolveBenchmarkSuite as resolveCurrentBenchmarkSuite } from '../src/qualification-dispatch.mjs';
 import { BENCHMARK_ROLES } from '../src/benchmark-schema.mjs';
@@ -181,13 +183,14 @@ function parseCommand(args) {
     return { command, subcommand, values };
   }
   if (command === 'task') {
-    if (!['add', 'update', 'approve', 'packet', 'apply', 'review', 'close', 'supersede'].includes(subcommand)) throw cliError(`task requires add, update, approve, packet, apply, review, close, or supersede.\n\n${commandHelp('task')}`);
+    if (!['add', 'update', 'approve', 'packet', 'apply', 'verify', 'review', 'close', 'supersede'].includes(subcommand)) throw cliError(`task requires add, update, approve, packet, apply, verify, review, close, or supersede.\n\n${commandHelp('task')}`);
     const allowedByCommand = {
       add: new Map([['id', 'value'], ['brief', 'value'], ['context', 'value'], ['checks', 'value'], ['depends-on', 'list'], ['allow', 'list'], ['protect', 'list'], ['preparation', 'list'], ['feature', 'value'], ['worker', 'value'], ['worker-reason', 'value']]),
       update: new Map([['id', 'value'], ['by', 'value'], ['reason', 'value'], ['brief', 'value'], ['context', 'value'], ['checks', 'value'], ['allow', 'list'], ['protect', 'list'], ['preparation', 'list'], ['depends-on', 'list'], ['worker', 'value'], ['worker-reason', 'value']]),
       approve: new Map([['id', 'value'], ['by', 'value'], ['reason', 'value']]),
       packet: new Map([['id', 'value']]),
       apply: new Map([['id', 'value'], ['run', 'value'], ['by', 'value'], ['exclude', 'list']]),
+      verify: new Map([['id', 'value'], ['run', 'value']]),
       review: new Map([['id', 'value'], ['by', 'value'], ['verdict', 'value'], ['evidence', 'value'], ['candidate-paths', 'list']]),
       close: new Map([['id', 'value'], ['by', 'value'], ['reason', 'value']]),
       supersede: new Map([['id', 'value'], ['with', 'list'], ['by', 'value'], ['reason', 'value']]),
@@ -198,17 +201,22 @@ function parseCommand(args) {
     return { command, subcommand, values };
   }
   if (command === 'worker') {
-    if (!['run', 'start', 'status', 'stop', 'settings'].includes(subcommand)) throw cliError(`worker requires run, start, status, stop, or settings.\n\n${commandHelp('worker')}`);
+    if (!['run', 'start', 'status', 'stop', 'settings', 'events'].includes(subcommand)) throw cliError(`worker requires run, start, status, stop, events, or settings.\n\n${commandHelp('worker')}`);
     const allowedBySubcommand = {
       settings: new Map([['worker', 'value'], ['profile', 'value'], ['entry-kind', 'value'], ['observed-reasoning-tokens', 'value']]),
       status: new Map([['id', 'value']]),
       stop: new Map([['id', 'value'], ['wait-ms', 'value']]),
+      events: new Map([['run', 'value'], ['after', 'value'], ['limit', 'value']]),
     };
     const allowed = allowedBySubcommand[subcommand]
       ?? new Map([['task', 'value'], ['worker', 'value'], ['profile', 'value'], ['base-run', 'value'], ['baseline-run', 'value'], ['escalated-from', 'value']]);
     const { values, positional } = parseFlags(rest, allowed, hintFor(subcommand));
     if (positional.length) throw cliError(`unexpected argument: ${positional[0]}`);
     if (subcommand === 'stop') values['wait-ms'] = parseWaitMs(values['wait-ms']);
+    if (subcommand === 'events') {
+      values.after = parseEventsNumber('--after', values.after, 0, 0);
+      values.limit = Math.min(parseEventsNumber('--limit', values.limit, 1, EVENTS_DEFAULT_LIMIT), EVENTS_MAX_LIMIT);
+    }
     return { command, subcommand, values };
   }
   if (command === 'bench') {
@@ -630,6 +638,41 @@ function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error?.code === 'EPERM'; }
 }
 
+function parseEventsNumber(flag, raw, min, fallback) {
+  if (raw === undefined) return fallback;
+  const value = /^\d+$/u.test(raw) ? Number(raw) : Number.NaN;
+  if (!Number.isSafeInteger(value) || value < min) throw cliError(`${flag} must be an integer of at least ${min}`);
+  return value;
+}
+
+async function workerEvents(project, options) {
+  return readWorkerEvents(project, requiredOption(options, 'run'), { after: options.after, limit: options.limit });
+}
+
+// Worker-written text reaches the terminal: one line, no control or format characters.
+function terminalText(value) {
+  if (typeof value !== 'string') return value;
+  return value.replace(/[\p{Cc}\p{Cf}\u2028\u2029\s]+/gu, ' ').trim().slice(0, 100);
+}
+
+function describeEvent(event) {
+  const time = terminalText(event.time)?.slice(11, 19) || '--:--:--';
+  let detail;
+  if (event.kind === 'tool_call') detail = `${terminalText(event.tool)}${event.path ? ` ${terminalText(event.path)}` : ''}`;
+  else if (event.kind === 'tool_result') detail = `${terminalText(event.tool)} ${event.ok ? 'ok' : 'error'} ${terminalText(event.text)}`;
+  else if (event.kind === 'check_run') detail = `${terminalText(event.checkId) ?? '?'} ${event.passed ? 'passed' : `failed (exit ${event.exitCode ?? 'none'}${event.timedOut ? ', timed out' : ''})`}`;
+  else if (event.kind === 'usage') detail = `input ${event.input ?? '?'} output ${event.output ?? '?'} total ${event.totalTokens ?? '?'}`;
+  else if (event.kind === 'outcome') detail = terminalText(event.outcome);
+  else if (event.kind === 'other') detail = terminalText(event.type);
+  else detail = terminalText(event.text);
+  return `${event.index} ${time} ${terminalText(event.kind)} ${detail}`.trimEnd();
+}
+
+function renderWorkerEvents(data) {
+  for (const event of data.events) process.stdout.write(`${describeEvent(event)}\n`);
+  process.stdout.write(`next --after ${data.nextCursor}${data.hasMore ? ' (more)' : ''}${data.complete ? ` (complete${data.outcome ? `, outcome ${terminalText(data.outcome)}` : ''})` : ''}\n`);
+}
+
 async function workerStatus(project, options) {
   const { id, location, pid, request } = await loadLaunch(project, options.id);
   const result = await readJsonFile(join(location.directory, 'result.json'), { code: 'LAUNCH_MALFORMED' });
@@ -983,6 +1026,10 @@ async function run(argv) {
     by: parsed.values.by,
     exclude: parsed.values.exclude,
   });
+  else if (parsed.command === 'task' && parsed.subcommand === 'verify') {
+    data = await verifyTask(project, { id: requiredOption(parsed.values, 'id'), run: requiredOption(parsed.values, 'run') });
+    presentation = 'task-verify';
+  }
   else if (parsed.command === 'task' && parsed.subcommand === 'review') data = await reviewTask(project, {
     id: parsed.values.id,
     verdict: parsed.values.verdict,
@@ -1005,6 +1052,10 @@ async function run(argv) {
   else if (parsed.command === 'worker' && parsed.subcommand === 'run') data = await runWorkerCommand(project, parsed.values);
   else if (parsed.command === 'worker' && parsed.subcommand === 'start') data = await startWorker(project, parsed.values);
   else if (parsed.command === 'worker' && parsed.subcommand === 'status') data = await workerStatus(project, parsed.values);
+  else if (parsed.command === 'worker' && parsed.subcommand === 'events') {
+    data = await workerEvents(project, parsed.values);
+    presentation = 'worker-events';
+  }
   else if (parsed.command === 'worker' && parsed.subcommand === 'stop') data = await workerStop(project, { id: parsed.values.id, waitMs: parsed.values['wait-ms'] });
   else if (parsed.command === 'bench' && parsed.subcommand === 'run') data = await runBenchmarkCommand(project, parsed.values);
   else if (parsed.command === 'bench' && parsed.subcommand === 'qualify') {
@@ -1103,8 +1154,23 @@ async function run(argv) {
     presentation = 'slice-test-review-report';
   }
   else throw cliError('unsupported command');
-  const failedOutcome = isFailedWorkerOutcome(data?.outcome);
-  const scopeViolations = Array.isArray(data?.scopeViolations) && data.scopeViolations.length > 0;
+  if (presentation === 'task-verify' && data.verification.status !== 'passed') {
+    const failing = data.verification.checks.filter((check) => check.outcome !== 'passed').map((check) => `${check.id} (${check.outcome})`);
+    return {
+      ok: false,
+      error: {
+        code: 'VERIFY_CHECKS_FAILED',
+        message: `verification of run ${data.runId} failed: ${failing.join(', ')}; the result is recorded at ${data.verification.path}`,
+        details: { verificationId: data.verification.verificationId, failing: failing.length },
+      },
+      data,
+      presentation,
+    };
+  }
+  // `worker events` only reads a run: the run's outcome is data it reports, not this command's result.
+  const readsRun = parsed.command === 'worker' && parsed.subcommand === 'events';
+  const failedOutcome = !readsRun && isFailedWorkerOutcome(data?.outcome);
+  const scopeViolations = !readsRun && Array.isArray(data?.scopeViolations) && data.scopeViolations.length > 0;
   if (failedOutcome || scopeViolations) {
     return {
       ok: false,
@@ -1119,6 +1185,16 @@ async function run(argv) {
     };
   }
   return { ok: true, data, presentation };
+}
+
+function renderTaskVerify(data) {
+  const { verification } = data;
+  process.stdout.write(`${data.task}: verification of ${data.runId} ${verification.status}\n`);
+  for (const check of verification.checks) {
+    const detail = check.outcome === 'passed' ? '' : `, exit ${check.exitCode ?? 'none'}`;
+    process.stdout.write(`  ${check.id}: ${check.outcome} (${check.durationMs} ms${detail})\n`);
+  }
+  process.stdout.write(`Evidence: ${verification.path}\n`);
 }
 
 function describeStop(data) {
@@ -1138,6 +1214,7 @@ function describeStatusTask(task) {
   let description = `${task.id}  ${describeTask(task)}`;
   if (task.status === 'accepted' && task.applied) description += ` (applied from ${task.applied.runId})`;
   if (task.blockedBy?.length) description += ` (requires ${task.blockedBy.join(', ')})`;
+  for (const verification of task.verifications ?? []) description += ` (verify ${verification.runId}: ${verification.status}${verification.current ? '' : `, stale: ${verification.staleReasons.join('/')}`})`;
   for (const shift of task.contextShifts ?? []) description += ` (cited ${shift.path}:${shift.from.join('-')} shifted to ${shift.to.join('-')})`;
   return description;
 }
@@ -1239,8 +1316,17 @@ function writeResult(result, json) {
     process.stdout.write(`Positive review disagreement: ${report.positiveReviewDisagreement.numerator}/${report.positiveReviewDisagreement.denominator}; unreviewed negatives: ${report.unreviewedNegatives}.\n`);
     return;
   }
+  if (result.presentation === 'worker-events') {
+    renderWorkerEvents(result.data);
+    return;
+  }
   if (result.presentation === 'status') {
     renderStatusTree(result.data);
+    return;
+  }
+  if (result.presentation === 'task-verify') {
+    renderTaskVerify(result.data);
+    if (!result.ok) process.stderr.write(`ERROR [${result.error.code}] ${result.error.message}\n`);
     return;
   }
   if (result.presentation === 'usage-record') {
