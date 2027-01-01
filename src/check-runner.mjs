@@ -20,7 +20,8 @@ import { GIT_ENV, resolveCheckGit } from './check-tools.mjs';
 const MIB = 1024 * 1024;
 
 export const CHECK_LIMIT_DEFAULTS = Object.freeze({
-  addressSpaceBytes: 8 * 1024 * MIB,
+  // Node 24's V8 reserves more than 24 GiB of virtual address space for WebAssembly guard regions (vitest hits this).
+  addressSpaceBytes: 32 * 1024 * MIB,
   // Extra tasks (processes and threads) the check may create, on top of what its
   // uid already runs: RLIMIT_NPROC counts every task of the uid on the host.
   maxProcesses: 512,

@@ -449,9 +449,9 @@ network). Docker access is host-level access: declare it only for trusted
 feature tests. A missing socket refuses with
 `FEATURE_INTEGRATION_DOCKER_SOCKET`; the declaration is part of the proof's
 command identity and the proof records `dockerAccess`. `HOME` is scratch, so no
-Docker credentials reach the check. With vitest on Linux, add
-`--disable-wasm-trap-handler` (8 GiB address-space limit) and run forks with
-the same `execArgv`. `run_checks` gets the same loopback (#215) but never
+Docker credentials reach the check. The Linux address-space limit is 32 GiB,
+because Node 24's V8 reserves more than 24 GiB of virtual address space for
+WebAssembly guard regions. `run_checks` gets the same loopback (#215) but never
 Docker; the worker's inference sandbox gets neither.
 Historical events without this optional proof remain readable but are reported
 as ineligible; their frozen usage report is unchanged.
