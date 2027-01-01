@@ -5,7 +5,7 @@ import { constants as fsConstants } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { DEFAULT_TIMEOUT_MS, DEFAULT_TOOL_LIMIT, MAX_TIMEOUT_MS, MAX_TOOL_LIMIT } from "./pi-environment.mjs";
+import { DEFAULT_IDLE_MS, DEFAULT_RUN_TIMEOUT_MS, DEFAULT_RUN_TOOL_LIMIT, DEFAULT_TIMEOUT_MS, DEFAULT_TOOL_LIMIT, MAX_TIMEOUT_MS, MAX_TOOL_LIMIT } from "./pi-environment.mjs";
 import { workerRunner } from "./runners/index.mjs";
 import { WorkerError, executablePath, fail, writeJson } from "./worker-host.mjs";
 import { checkRunnerAvailable } from "./check-runner.mjs";
@@ -23,9 +23,13 @@ import {
   writeCompactionBundle,
 } from "./compaction-runtime.mjs";
 import { createApprovedPacketAnchor } from "./deterministic-compaction.mjs";
-import { applyProfileLimits, profileIdentityDigest } from "./model-registry.mjs";
+import { applyProfileLimits, firstWriteProfileNotice, isMeasuredProfile, profileIdentityDigest } from "./model-registry.mjs";
+import { isBaseRunOutcome } from "./outcomes.mjs";
 
+// Pinned benchmark limits keep the original cap; a real run can emit far more in
+// a four-hour window (the cap is a refusal, not a limit a run can continue from).
 const MAX_RAW_OUTPUT_BYTES = 32 * 1024 * 1024;
+const MAX_RUN_RAW_OUTPUT_BYTES = 256 * 1024 * 1024;
 const MAX_PROMPT_BYTES = 2 * 1024 * 1024;
 const MAX_USER_PROMPT_BYTES = 128 * 1024;
 const MAX_RESOURCE_BYTES = 512 * 1024;
@@ -37,7 +41,6 @@ const MAX_SESSION_BYTES = 16 * 1024 * 1024;
 const SAFE_TASK_ID = /^[a-z0-9][a-z0-9_-]{0,127}$/u;
 const SAFE_RUN_ID = /^worker-[0-9A-Za-z-]+$/u;
 // A run cut off by a limit keeps a verifiable candidate; apply still requires a completed head.
-const REVISION_BASE_OUTCOMES = new Set(["completed", "timeout", "tool_limit"]);
 const SYMLINK_UNSUPPORTED = "WORKSPACE_SYMLINK_UNSUPPORTED";
 const CONTROLLER_TASKS_PREFIX = ".tinysdd/tasks/";
 const CONTROLLER_REVIEWS_PREFIX = ".tinysdd/reviews/";
@@ -513,8 +516,8 @@ async function resolveRevisionBase(projectRoot, baseRunId, allowedPaths, taskId,
       if (error instanceof WorkerError) throw error;
       fail(`Cannot load base run ${currentId}: ${error instanceof Error ? error.message : String(error)}`);
     }
-    if (!REVISION_BASE_OUTCOMES.has(result?.outcome) || !Array.isArray(result?.changedPaths) || !Array.isArray(result?.scopeViolations) || result.scopeViolations.length > 0) {
-      fail("base run must be a completed, timeout or tool_limit, scope-clean TinySDD worker result");
+    if (!isBaseRunOutcome(result?.outcome, result?.failureCause) || !Array.isArray(result?.changedPaths) || !Array.isArray(result?.scopeViolations) || result.scopeViolations.length > 0) {
+      fail("base run must be a completed, timeout, tool_limit, no_progress, response_token_limit, stopped or raw_output_limit run, or a failed run whose model call failed, with scope-clean TinySDD worker result");
     }
     if (result.taskId !== taskId) fail("base run lineage belongs to a different task");
     if (currentId === baseRunId) immediateRuntime = await readOptionalRuntime(runDirectory);
@@ -547,7 +550,7 @@ async function resolveRevisionBase(projectRoot, baseRunId, allowedPaths, taskId,
       if (change.after?.kind !== "file") fail(`base run changed path is not a regular file: ${path}`);
       return path;
     });
-    if (paths.length === 0) fail("base run has no reusable source changes");
+    // A link may add nothing; the chain as a whole must have changes (checked below).
     chain.unshift({ id: currentId, outcome: result.outcome, candidateRoot: join(runDirectory, "workspace-after"), paths: [...new Set(paths)].sort() });
     const parentId = result?.baseRun?.id;
     if (parentId === undefined || parentId === null) break;
@@ -555,6 +558,7 @@ async function resolveRevisionBase(projectRoot, baseRunId, allowedPaths, taskId,
     currentId = parentId;
   }
   const paths = [...new Set(chain.flatMap((entry) => entry.paths))].sort();
+  if (paths.length === 0) fail("base run chain has no reusable source changes");
   return { id: baseRunId, outcome: chain.at(-1).outcome, chain, paths, runtime: immediateRuntime };
 }
 
@@ -1042,7 +1046,7 @@ async function missingExpectedPaths(paths, sourceRoot, overlaidPaths) {
   return missing;
 }
 
-function buildPrompt({ packet, profile, review, compiledContext, agents, skills, instructions, builtInPrompt, checkAvailability, checkManifest, maxCheckRuns, newPaths = [] }) {
+function buildPrompt({ packet, profile, review, compiledContext, agents, skills, instructions, builtInPrompt, checkAvailability, checkManifest, maxCheckRuns, newPaths = [], continuation = null }) {
   const systemSections = [builtInPrompt?.text || DEFAULT_WORKER_GUIDANCE];
   const runChecksAvailable = checkAvailability?.available === true && checkManifest !== null && checkManifest !== undefined;
   const contract = runChecksAvailable
@@ -1050,6 +1054,7 @@ function buildPrompt({ packet, profile, review, compiledContext, agents, skills,
     : "You are operating in a disposable candidate workspace. Read, write and edit only. Do not run commands, tests, shells, package managers, network clients or services. Do not inspect outside the workspace or invent missing requirements. Implement only this approved packet and preserve unrelated files and assertions. Ordinary project file creation and modification is permitted by default when it stays within the protected boundaries below. Do not delete files or replace filesystem types. The caller performs all verification separately; report checks as unrun unless the packet itself supplies observed evidence.";
   const newSet = new Set(newPaths);
   systemSections.push(`\n\n## TinySDD worker contract\n${contract}\n\nRuntime file scope (fixed): ${packet.runtimeScope.mode}; ordinaryCreateModify=${packet.runtimeScope.ordinaryCreateModify}; deletions=${packet.runtimeScope.deletions}.\nExpected paths (advisory context only; "new file" means it does not exist yet and may be created):\n${packet.allowedPaths.map((path) => `- ${path}${newSet.has(path) ? " (new file, does not exist yet; create it if the task requires it, do not try to read it first)" : ""}`).join("\n")}`);
+  if (continuation) systemSections.push(`\n\n## Continuing unfinished work\nThe workspace starts from the candidate of run ${continuation.runId}, which ended as ${continuation.outcome} before the packet was finished. Its changes are already in place: read them first, keep what is correct, and finish the approved packet. Do not redo work that is already done.`);
   if (runChecksAvailable) systemSections.push(`\n\n## Declared checks (run_checks)\nEach declared check has an id, an argv and a timeout; the run_checks tool runs one by id or all of them in declaration order and reports each result by id. Each executed check consumes one run from a budget of ${maxCheckRuns}; calling run_checks without an id runs and charges all ${checkManifest.checks.length} checks, so while fixing a failure re-run only the failing check by id. Declared checks:\n${checkManifest.checks.map((check) => `- ${check.id} (timeout ${check.timeoutMs} ms): ${check.argv.map((argument) => JSON.stringify(argument)).join(" ")}`).join("\n")}`);
   if (packet.protectedPaths.length > 0) systemSections.push(`\n\n## Protected contract files (read-only)\nRead these files; never write, edit, create, delete or rename them. A change is reported as a scope violation.\n${packet.protectedPaths.map((path) => `- ${path}`).join("\n")}`);
   if ((packet.preparation ?? []).length > 0) systemSections.push(`\n\n## Immutable preparation inputs (read-only)\nDo not create, write, edit, delete or rename these approved preparation paths. A change is reported as a scope violation.\n${packet.preparation.map((entry) => `- ${entry.path}${entry.exists === false ? " (approved absent)" : ""}`).join("\n")}`);
@@ -1342,27 +1347,70 @@ function missingTools(expectedTools, toolLoadout) {
   return expectedTools.filter((name) => !toolLoadout.includes(name));
 }
 
-async function captureProcess({ runner, command, args, cwd, env, stdoutPath, stderrPath, timeoutMs, maxToolCalls, firstWriteMs = null, direct, pipeOutput = false, signal, checkChannel, expectedTools = null }) {
+// Repeats of one finished tool call (same tool, input and result) in a row that
+// stop a run as making no progress. Any other call, or the same call with a
+// different result, starts the count again.
+const REPETITION_LIMIT = 12;
+
+function repetitionCounter() {
+  let last = null;
+  let count = 0;
+  return (call) => {
+    const signature = createHash("sha256").update(`${fsStableStringify({ tool: call.tool, input: call.input ?? null })}\n${call.output}`).digest("hex");
+    count = signature === last ? count + 1 : 1;
+    last = signature;
+    return count;
+  };
+}
+
+// Stdout is read only where it grew: each poll parses the lines written since the
+// last one, so a long run costs the same per poll as a short one.
+async function readStdoutLines(reader, scan, size) {
+  if (size <= scan.offset) return [];
+  const buffer = Buffer.alloc(size - scan.offset);
+  const { bytesRead } = await reader.read(buffer, 0, buffer.length, scan.offset);
+  scan.offset += bytesRead;
+  const data = Buffer.concat([scan.pending, buffer.subarray(0, bytesRead)]);
+  const lastNewline = data.lastIndexOf(0x0a);
+  if (lastNewline === -1) {
+    scan.pending = data;
+    return [];
+  }
+  scan.pending = Buffer.from(data.subarray(lastNewline + 1));
+  return data.toString("utf8", 0, lastNewline).split("\n");
+}
+
+async function captureProcess({ runner, command, args, cwd, env, stdoutPath, stderrPath, timeoutMs, maxToolCalls, firstWriteMs = null, idleMs = null, rawOutputLimit = MAX_RAW_OUTPUT_BYTES, direct, pipeOutput = false, signal, checkChannel, expectedTools = null }) {
   const stdoutHandle = await (await import("node:fs/promises")).open(stdoutPath, "w");
   const stderrHandle = await (await import("node:fs/promises")).open(stderrPath, "w");
+  const stdoutReader = await open(stdoutPath, "r");
   const startedAt = Date.now();
   checkChannel?.start(timeoutMs);
   let child;
   let spawnError = null;
   let forcedOutcome = null;
+  let forcedDetail = null;
   let pollBusy = false;
   let pollTimer;
   let timeoutTimer;
   let killTimer;
   let latest = { bytes: 0, toolCalls: 0 };
   let firstWriteAtMs = null;
+  let lastActivityAt = startedAt;
+  let lastBytes = -1;
   let closed = false;
   let stopRequested = false;
   let stoppedBeforeSpawn = false;
+  const counts = { toolCalls: 0, writeCalls: 0, toolLoadout: null };
+  const scan = { offset: 0, pending: Buffer.alloc(0) };
+  const pendingCalls = new Map();
+  const pendingByName = new Map();
+  const nextRepeat = repetitionCounter();
   const outputPipes = [];
-  const stop = (reason) => {
+  const stop = (reason, detail = null) => {
     if (forcedOutcome) return;
     forcedOutcome = reason;
+    forcedDetail = detail;
     checkChannel?.cancel();
     killProcessGroup(child?.pid, "SIGTERM");
     killTimer = setTimeout(() => killProcessGroup(child?.pid, "SIGKILL"), 250);
@@ -1371,6 +1419,23 @@ async function captureProcess({ runner, command, args, cwd, env, stdoutPath, std
   const onAbort = () => {
     stopRequested = true;
     stop("stopped");
+  };
+  // Pi's tool events pair by call id; without one, the starts of a tool wait in order.
+  const finishedCall = (event) => {
+    if (typeof runner.finishedToolCall !== "function") return null;
+    const id = typeof event?.toolCallId === "string" ? event.toolCallId : null;
+    if (event?.type === "tool_execution_start" && id === null) {
+      const name = typeof event.toolName === "string" ? event.toolName : "unknown";
+      pendingByName.set(name, [...(pendingByName.get(name) ?? []), event]);
+      return null;
+    }
+    if (event?.type === "tool_execution_end" && id === null) {
+      const name = typeof event.toolName === "string" ? event.toolName : "unknown";
+      const [start, ...rest] = pendingByName.get(name) ?? [];
+      pendingByName.set(name, rest);
+      return runner.finishedToolCall({ ...event, args: start?.args }, pendingCalls);
+    }
+    return runner.finishedToolCall(event, pendingCalls);
   };
   if (signal?.aborted) {
     // Stopped before Pi started: spawn nothing, but still finalize the run.
@@ -1412,20 +1477,41 @@ async function captureProcess({ runner, command, args, cwd, env, stdoutPath, std
     if (pollBusy || !child) return;
     pollBusy = true;
     try {
-      try { checkChannel?.poll(); } catch { stop("failed"); }
+      try { checkChannel?.poll(); } catch { stop("failed", { cause: "check-channel" }); }
       const [outInfo, errInfo] = await Promise.all([stat(stdoutPath), stat(stderrPath)]);
-      latest.bytes = outInfo.size + errInfo.size;
-      if (latest.bytes > MAX_RAW_OUTPUT_BYTES) stop("raw_output_limit");
-      const text = await readFile(stdoutPath, "utf8");
-      const parsedNow = runner.parseEvents(text);
-      latest.toolCalls = parsedNow.toolCalls;
+      const bytes = outInfo.size + errInfo.size;
+      latest.bytes = bytes;
+      if (bytes > rawOutputLimit) stop("raw_output_limit");
+      if (bytes !== lastBytes) lastActivityAt = Date.now();
+      // A check that runs, or ended since the last poll, is activity: a silent model is not idle.
+      lastActivityAt = Math.max(lastActivityAt, checkChannel?.activityAt?.() ?? 0);
+      lastBytes = bytes;
+      const lines = await readStdoutLines(stdoutReader, scan, outInfo.size);
+      if (lines.length > 0) {
+        const chunk = runner.parseEvents(lines.join("\n"));
+        counts.toolCalls += chunk.toolCalls;
+        counts.writeCalls += chunk.writeCalls;
+        counts.toolLoadout ??= chunk.toolLoadout ?? null;
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          let event;
+          try { event = JSON.parse(line); } catch { continue; }
+          const call = finishedCall(event);
+          // Benchmarks and qualification have no progress watchdog (idleMs null); they see no repetition stop.
+          if (call && idleMs !== null && !closed && nextRepeat(call) >= REPETITION_LIMIT && !forcedOutcome) {
+            stop("no_progress", { reason: "repetition", tool: call.tool, repeats: REPETITION_LIMIT });
+          }
+        }
+      }
+      latest.toolCalls = counts.toolCalls;
       if (latest.toolCalls >= maxToolCalls) stop("tool_limit");
       // The model must never be told about a tool it cannot call.
-      if (missingTools(expectedTools, parsedNow.toolLoadout).length > 0) stop("failed");
+      if (missingTools(expectedTools, counts.toolLoadout).length > 0) stop("failed", { cause: "missing-tools" });
       // Poll-granular (100 ms): when the first write/edit start was seen.
-      if (firstWriteAtMs === null && parsedNow.writeCalls > 0) firstWriteAtMs = Date.now() - startedAt;
+      if (firstWriteAtMs === null && counts.writeCalls > 0) firstWriteAtMs = Date.now() - startedAt;
       // A worker that ended on its own is classified from its own stop reason.
-      if (!closed && firstWriteMs !== null && firstWriteAtMs === null && Date.now() - startedAt >= firstWriteMs) stop("no_progress");
+      if (!closed && firstWriteMs !== null && firstWriteAtMs === null && Date.now() - startedAt >= firstWriteMs) stop("no_progress", { reason: "first-write" });
+      if (!closed && idleMs !== null && Date.now() - lastActivityAt >= idleMs) stop("no_progress", { reason: "idle", idleMs, silentMs: Date.now() - lastActivityAt });
     } catch {
       // The files remain authoritative after process close; transient stat
       // failures are classified from the final capture below.
@@ -1451,12 +1537,13 @@ async function captureProcess({ runner, command, args, cwd, env, stdoutPath, std
   await checkChannel?.drain();
   await stdoutHandle.close();
   await stderrHandle.close();
+  await stdoutReader.close();
   const stdout = await readFile(stdoutPath, "utf8");
   const stderr = await readFile(stderrPath, "utf8");
   const parsed = runner.parseEvents(stdout);
   const bytes = Buffer.byteLength(stdout) + Buffer.byteLength(stderr);
   const missing = missingTools(expectedTools, parsed.toolLoadout);
-  const reason = forcedOutcome || (bytes > MAX_RAW_OUTPUT_BYTES ? "raw_output_limit" : parsed.toolCalls >= maxToolCalls ? "tool_limit" : missing.length > 0 ? "failed" : null);
+  const reason = forcedOutcome || (bytes > rawOutputLimit ? "raw_output_limit" : parsed.toolCalls >= maxToolCalls ? "tool_limit" : missing.length > 0 ? "failed" : null);
   return {
     stdout,
     stderr,
@@ -1473,6 +1560,7 @@ async function captureProcess({ runner, command, args, cwd, env, stdoutPath, std
     },
     firstWriteAtMs,
     forcedOutcome: reason,
+    forcedDetail,
     rawBytes: bytes,
   };
 }
@@ -1562,6 +1650,16 @@ async function createArtifactDir(projectRoot, runId) {
   return dir;
 }
 
+// Why a run failed, from its structured stop reason. Only a model call that the
+// runtime reported as an error can be continued from (see isBaseRunOutcome).
+function failureCauseOf(capture, outcome) {
+  if (outcome !== "failed") return null;
+  if (capture.forcedOutcome === "failed") return capture.forcedDetail?.cause ?? "process";
+  if (capture.toolLoadout?.missing?.length > 0) return "missing-tools";
+  if (capture.parsed.stopReason === "error" || capture.parsed.errorMessage) return "model-call";
+  return "process";
+}
+
 function classifyOutcome(capture) {
   if (capture.forcedOutcome) return capture.forcedOutcome;
   if (capture.parsed.stopReason === "length" || capture.parsed.stopReason === "max_tokens") return "response_token_limit";
@@ -1569,6 +1667,12 @@ function classifyOutcome(capture) {
   if (capture.processTermination.spawnError || capture.processTermination.exitCode !== 0) return "failed";
   if (["stop", "completed", "end_turn"].includes(capture.parsed.stopReason)) return "completed";
   return "failed";
+}
+
+// The raw output cap for one run. Pinned benchmark limits (no progress watchdog)
+// keep the original cap so their results stay comparable.
+function rawOutputCap(limits) {
+  return limits.idleMs === null ? MAX_RAW_OUTPUT_BYTES : MAX_RUN_RAW_OUTPUT_BYTES;
 }
 
 function outcomeLimitDetails(outcome, capture, metadata, limits, runner) {
@@ -1580,10 +1684,17 @@ function outcomeLimitDetails(outcome, capture, metadata, limits, runner) {
       reasoningTokens: Number.isFinite(usage.reasoning) ? usage.reasoning : null,
     };
   }
-  if (outcome === "raw_output_limit") return { maxRawOutputBytes: MAX_RAW_OUTPUT_BYTES, rawOutputBytes: capture.rawBytes };
+  if (outcome === "raw_output_limit") return { maxRawOutputBytes: rawOutputCap(limits), rawOutputBytes: capture.rawBytes };
   if (outcome === "tool_limit") return { maxToolCalls: limits.maxToolCalls, toolCalls: capture.parsed.toolCalls };
   if (outcome === "timeout") return { timeoutMs: limits.timeoutMs, elapsedMs: capture.processTermination.elapsedMs };
-  if (outcome === "no_progress") return { firstWriteMs: limits.firstWriteMs, elapsedMs: capture.processTermination.elapsedMs, toolCalls: capture.parsed.toolCalls };
+  if (outcome === "no_progress") {
+    const detail = capture.forcedDetail ?? {};
+    const elapsedMs = capture.processTermination.elapsedMs;
+    const toolCalls = capture.parsed.toolCalls;
+    if (detail.reason === "idle") return { reason: "idle", idleMs: limits.idleMs, silentMs: detail.silentMs, elapsedMs, toolCalls };
+    if (detail.reason === "repetition") return { reason: "repetition", tool: detail.tool, repeats: detail.repeats, elapsedMs, toolCalls };
+    return { reason: "first-write", firstWriteMs: limits.firstWriteMs, elapsedMs, toolCalls };
+  }
   if (outcome === "stopped") return { elapsedMs: capture.processTermination.elapsedMs, toolCalls: capture.parsed.toolCalls };
   return null;
 }
@@ -1696,7 +1807,7 @@ function runtimeMetadata(runner, prepared, runtime, pi, bwrap, worker, profile, 
       generatedCodeExecution: false,
       inferenceNetwork: true,
     },
-    limits: prepared.metadata ? { timeoutMs: prepared.metadata.timeoutMs, maxToolCalls: prepared.metadata.maxToolCalls, maxCheckRuns: prepared.metadata.maxCheckRuns, firstWriteMs: prepared.metadata.firstWriteMs, maxRawOutputBytes: MAX_RAW_OUTPUT_BYTES } : null,
+    limits: prepared.metadata ? { timeoutMs: prepared.metadata.timeoutMs, maxToolCalls: prepared.metadata.maxToolCalls, maxCheckRuns: prepared.metadata.maxCheckRuns, firstWriteMs: prepared.metadata.firstWriteMs, idleMs: prepared.metadata.idleMs, maxRawOutputBytes: rawOutputCap(prepared.metadata) } : null,
     ...(prepared.metadata?.limitProvenance ? { limitProvenance: prepared.metadata.limitProvenance } : {}),
     accounting: {
       maxToolCallsIncludesRunChecks: true,
@@ -1741,7 +1852,7 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
   let effectiveWorker = worker;
   let limitProvenance = providedLimitProvenance;
   if (resolvedProfile.value?.limits && limitProvenance === undefined) {
-    const applied = applyProfileLimits(runner.validateWorker(worker), resolvedProfile.value.limits, Object.keys(worker?.limits ?? {}), { worker: worker?.model ?? "worker", profile: resolvedProfile.value.id });
+    const applied = applyProfileLimits(runner.validateWorker(worker), resolvedProfile.value.limits, Object.keys(worker?.limits ?? {}), { worker: worker?.model ?? "worker", profile: resolvedProfile.value.id, measured: isMeasuredProfile(resolvedProfile.value) });
     effectiveWorker = { ...worker, limits: applied.limits };
     limitProvenance = applied.provenance;
   }
@@ -1819,7 +1930,9 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
   const builtInPrompt = await optionalProductPrompt();
   const overlaidPaths = new Set(revisionBase?.chain.flatMap((entry) => entry.paths) ?? []);
   const newPaths = await missingExpectedPaths(selectedAllowed, executionSource, overlaidPaths);
-  const prompt = buildPrompt({ packet: { ...normalizedPacket, briefText: brief.text }, profile: resolvedProfile.value, review, compiledContext, agents, skills, instructions, builtInPrompt, checkAvailability, checkManifest, maxCheckRuns: limits.maxCheckRuns, newPaths });
+  // The starting candidate is the base run's; it says so only when that run did not finish.
+  const continuation = revisionBase && revisionBase.outcome !== "completed" ? { runId: revisionBase.id, outcome: revisionBase.outcome } : null;
+  const prompt = buildPrompt({ packet: { ...normalizedPacket, briefText: brief.text }, profile: resolvedProfile.value, review, compiledContext, agents, skills, instructions, builtInPrompt, checkAvailability, checkManifest, maxCheckRuns: limits.maxCheckRuns, newPaths, continuation });
   const inlineProfileResource = resolvedProfile.resource || (resolvedProfile.value ? { path: "<inline-profile>", text: JSON.stringify(resolvedProfile.value) } : null);
   const contextResources = [brief.resource, inlineProfileResource, builtInPrompt, review?.evidence, ...agents, ...skills, ...instructions].filter(Boolean).map(({ text, ...digest }) => ({ ...digest, sha256: digest.sha256 ?? createHash("sha256").update(text).digest("hex"), bytes: digest.bytes ?? Buffer.byteLength(text) }));
   const prepared = await runner.prepareEnvironment({ worker: effectiveWorker, profile: resolvedProfile.value, sourceAgentDir: runtimeChoice.sourceAgentDir, sourceEnv: runtimeChoice.sourceEnv });
@@ -1887,7 +2000,7 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
     await writeFile(join(artifactDir, "prompt.txt"), prompt.rendered, { mode: 0o600 });
     if (compiledContext) await writeFile(join(artifactDir, "compiled-context.md"), compiledContext.rendered, { mode: 0o600 });
     if (checkManifest && checkAvailability.available) {
-      checkChannel = await createCheckChannel({ manifest: checkManifest, sourceRoot, workspace, artifactDir, tempRoot, allowedPaths: selectedAllowed, maxCheckRuns: limits.maxCheckRuns, nodeRoot: dirname(dirname(process.execPath)), dependencies: checkDependencies, tool: runner.checkTool, ...(runtimeChoice.test && runtime?.checkRunner ? { runner: runtime.checkRunner } : {}) });
+      checkChannel = await createCheckChannel({ manifest: checkManifest, sourceRoot, workspace, artifactDir, tempRoot, allowedPaths: selectedAllowed, maxCheckRuns: limits.maxCheckRuns, maxRequests: Math.max(64, limits.maxToolCalls + 1), nodeRoot: dirname(dirname(process.execPath)), dependencies: checkDependencies, tool: runner.checkTool, ...(runtimeChoice.test && runtime?.checkRunner ? { runner: runtime.checkRunner } : {}) });
     }
     const runChecks = runChecksMetadata({ declared: checksDeclared, availability: checkAvailability, maxCheckRuns: limits.maxCheckRuns, checkChannel, baseline: frozenBaseline ?? revisionBase });
     if (prepared.metadata.compaction?.enabled) {
@@ -1989,7 +2102,7 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
       childEnv.TINYSDD_CHECK_CHANNEL = nativePaths ? checkChannel.root : "/tinysdd";
       childEnv.TINYSDD_CHECK_DEADLINE = String(Date.now() + limits.timeoutMs);
     }
-    capture = await captureProcess({ runner, checkChannel, expectedTools: runtimeRecord.capabilities.tools, command, args, cwd: nativePaths ? workspace : sourceRoot, env: childEnv, stdoutPath: join(artifactDir, "stdout.jsonl"), stderrPath: join(artifactDir, "stderr.txt"), timeoutMs: limits.timeoutMs, maxToolCalls: limits.maxToolCalls, firstWriteMs: limits.firstWriteMs, direct: runtimeChoice.test, pipeOutput: runtimeChoice.sandbox === "seatbelt" || (runtimeChoice.test && runtime?.pipeOutput === true), signal });
+    capture = await captureProcess({ runner, checkChannel, expectedTools: runtimeRecord.capabilities.tools, command, args, cwd: nativePaths ? workspace : sourceRoot, env: childEnv, stdoutPath: join(artifactDir, "stdout.jsonl"), stderrPath: join(artifactDir, "stderr.txt"), timeoutMs: limits.timeoutMs, maxToolCalls: limits.maxToolCalls, firstWriteMs: limits.firstWriteMs, idleMs: limits.idleMs, rawOutputLimit: rawOutputCap(limits), direct: runtimeChoice.test, pipeOutput: runtimeChoice.sandbox === "seatbelt" || (runtimeChoice.test && runtime?.pipeOutput === true), signal });
     if (inferenceRelay) await inferenceRelay.close();
     inferenceRelay = null;
     if (compactionBundle) {
@@ -2024,6 +2137,7 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
       filesystemAliases,
     })).filter(Boolean);
     const outcome = classifyOutcome(capture);
+    const failureCause = failureCauseOf(capture, outcome);
     const limitDetails = outcomeLimitDetails(outcome, capture, prepared.metadata, limits, runner);
     const touchedAllowedPaths = new Set(actualChanges.filter((change) => allowedSet.has(change.path)).map((change) => change.path));
     const actualPaths = actualChanges.map((change) => change.path);
@@ -2048,6 +2162,7 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
       },
       workspaceCopy: { mode: workspaceCopy.mode, ...(workspaceCopy.fallbackReason ? { fallbackReason: workspaceCopy.fallbackReason } : {}), files: workspaceCopy.files, bytes: workspaceCopy.bytes, missingSkipped: workspaceCopy.missingSkipped, symlinks: workspaceCopy.symlinks.size, skippedSymlinks: workspaceCopy.skippedSymlinks },
       outcome,
+      ...(failureCause ? { failureCause } : {}),
       ...(outcome !== "completed" ? {
         candidateState: {
           allowedPaths: selectedAllowed.length,
@@ -2104,7 +2219,7 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
       },
       patch: patchInfo,
       modelClaims: { observed: Boolean(capture.parsed.claims), source: `unverified assistant text in raw ${runner.label} events`, unverified: true, text: capture.parsed.claims, truncated: capture.parsed.claimsTruncated },
-      warnings: [`Raw ${runner.label} events may contain source code. Worker output is not acceptance or verification evidence.`, ...(effectiveQualification?.warnings ?? []), ...(runChecks.declared && !runChecks.available ? [`run_checks unavailable: ${runChecks.reason}`] : []), ...(capture.toolLoadout?.missing.length ? [`${runner.label} did not declare ${capture.toolLoadout.missing.join(", ")} to the model; the run was stopped and failed.`] : []), ...prepared.metadata.preflight.warnings.map((warning) => `Preflight: ${warning}`), ...(capture.parsed.compactions.some((entry) => !entry.aborted && entry.summarySha256 && !entry.deterministic) ? [`${runner.label} compacted the worker context with a model-written summary; inspect packet retention before relying on later turns.`] : []), ...(runtimeChoice.test ? ["Test runtime bypassed the OS sandbox; production execution remains fail-closed."] : []), ...(patchInfo.available ? [] : ["git diff --no-index did not produce a complete patch artifact."]), ...(patchInfo.applyCheck && !patchInfo.applyCheck.pass ? ["git apply --check did not validate the portable patch against the frozen candidate snapshot."] : [])],
+      warnings: [`Raw ${runner.label} events may contain source code. Worker output is not acceptance or verification evidence.`, ...(firstWriteProfileNotice(limitProvenance, resolvedProfile.value?.id) ? [firstWriteProfileNotice(limitProvenance, resolvedProfile.value?.id)] : []), ...(effectiveQualification?.warnings ?? []), ...(runChecks.declared && !runChecks.available ? [`run_checks unavailable: ${runChecks.reason}`] : []), ...(capture.toolLoadout?.missing.length ? [`${runner.label} did not declare ${capture.toolLoadout.missing.join(", ")} to the model; the run was stopped and failed.`] : []), ...prepared.metadata.preflight.warnings.map((warning) => `Preflight: ${warning}`), ...(capture.parsed.compactions.some((entry) => !entry.aborted && entry.summarySha256 && !entry.deterministic) ? [`${runner.label} compacted the worker context with a model-written summary; inspect packet retention before relying on later turns.`] : []), ...(runtimeChoice.test ? ["Test runtime bypassed the OS sandbox; production execution remains fail-closed."] : []), ...(patchInfo.available ? [] : ["git diff --no-index did not produce a complete patch artifact."]), ...(patchInfo.applyCheck && !patchInfo.applyCheck.pass ? ["git apply --check did not validate the portable patch against the frozen candidate snapshot."] : [])],
       ...(effectiveQualification === undefined ? {} : { qualification: runtimeMetadata(runner, prepared, runtimeChoice, runtimeChoice.executable, runtimeChoice.bwrap, worker, resolvedProfile.value, piVersion, runChecks, compaction, effectiveQualification).qualification }),
     };
     await writeJson(join(artifactDir, "result.json"), result);
@@ -2134,5 +2249,5 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
   }
 }
 
-export const workerLimits = Object.freeze({ DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, DEFAULT_TOOL_LIMIT, MAX_TOOL_LIMIT, MAX_RAW_OUTPUT_BYTES });
+export const workerLimits = Object.freeze({ DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, DEFAULT_TOOL_LIMIT, MAX_TOOL_LIMIT, MAX_RAW_OUTPUT_BYTES, DEFAULT_RUN_TIMEOUT_MS, DEFAULT_RUN_TOOL_LIMIT, DEFAULT_IDLE_MS, MAX_RUN_RAW_OUTPUT_BYTES });
 export const workerCaptureLimits = Object.freeze({ MAX_COPY_FILES, MAX_COPY_BYTES, MAX_SESSION_BYTES });

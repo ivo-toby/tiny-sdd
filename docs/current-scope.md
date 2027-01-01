@@ -46,8 +46,8 @@ GitHub issues track open work. In short, `main` has:
   approval and verdict; nothing is accepted automatically.
 - **Workers.** Pi 1.5.2 or OpenCode 2.1.4 in sandboxed disposable copies
   (bubblewrap with a relay-only network on Linux, Seatbelt on macOS), with
-  per-task worker choice and suggested escalation; a scope-clean `timeout` or
-  `tool_limit` run can be the base of a revision. A run fails when the Pi
+  per-task worker choice and suggested escalation; a scope-clean `timeout`,
+  `tool_limit`, `no_progress`, `response_token_limit`, `stopped` or `raw_output_limit` run, or a `failed` run whose model call failed, can be the base of a revision. A run fails when the Pi
   tool loadout lacks a tool its contract needs (#197). Registry profiles are
   selected by `init --model`; their limits are defaults that worker limits
   override.

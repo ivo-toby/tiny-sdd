@@ -686,8 +686,10 @@ the operator's decisions. Approvals
 stay current after a change, so nothing else tells the operator which settings
 the next start uses.
 
-`--timeout-ms N` and `--max-tool-calls N` set `limits.timeoutMs` (1 to
-3600000, default 600000) and `limits.maxToolCalls` (1 to 10000, default 100)
+`--timeout-ms N`, `--idle-ms N` and `--max-tool-calls N` set `limits.timeoutMs`
+(1 to 14400000, default 3600000), `limits.idleMs` (1 to 14400000, default
+900000 for Pi or 2700000 for OpenCode, capped at `timeoutMs`) and `limits.maxToolCalls` (1 to 10000, default
+400)
 with the config loader's rules and leave the other `limits` keys alone; the
 value `default` removes the key, so the default (or the profile's limit) applies
 again. `config show` reports the effective values under `config.workers.<name>.limits`
@@ -749,7 +751,9 @@ A profile's `limits` are measured defaults, not binding ones (#174): the
 worker's explicit limits win, and `config show` plus the run's `runtime.json`
 record each limit as `{ measured, effective, source }` (`profile` or `worker`)
 under `limitProvenance`; only an impossible `firstWriteMs >= timeoutMs` merge
-still fails with `PROFILE_LIMIT_CONFLICT`.
+still fails with `PROFILE_LIMIT_CONFLICT`. A measured profile's `firstWriteMs` is
+not used for a real run: its provenance has `effective: null` with a note, and
+`worker start` warns.
 
 `tinysdd models [--route MODEL]` lists the selectable profiles with status,
 location, settings and the newest whole-suite baseline pass@1/pass@2. `init
@@ -773,8 +777,15 @@ full profile document and writes it to the same directory. It fails with
 the id is already in a profile location; an existing file is never overwritten.
 
 If a worker omits `limits.timeoutMs` or `limits.maxToolCalls`, the effective
-defaults are 600000 ms (10 minutes; range 1–3600000) and 100 tool calls (range
-1–10000). `limits.maxCheckRuns` defaults to 12 (range 1–20); `firstWriteMs`
+defaults are 3600000 ms (1 hour; range 1–14400000), 400 tool calls (range
+1–10000) and an idle limit: `limits.idleMs` 900000 for Pi or 2700000 for OpenCode, never
+above `timeoutMs`. A run that makes no progress for that long stops as
+`no_progress`, and so does the same call repeated 12 times with the same result.
+Benchmarks keep 600000 ms and 100 calls with no idle stop. On real runs Pi's
+provider request timeouts follow `limits.idleMs`. `config show` names each value
+and its source per worker, and `worker set` to another type gives the new type's
+default unless the worker sets its own.
+`limits.maxCheckRuns` defaults to 12 (range 1–20); `firstWriteMs`
 remains opt-in and must stay below `timeoutMs`. Inspect the resolved values before
 dispatch when a project uses an explicit budget. `worker set` refuses a
 limit that conflicts with the worker's profile (`PROFILE_LIMIT_CONFLICT`) and writes
@@ -906,12 +917,18 @@ the outcome in `data.outcome` (unlike `worker run`, which exits 1 with
 Every non-completed worker result includes `candidateState`, which reports the
 allowed paths changed and the sorted allowed paths left untouched. If any
 allowed path changed, review the candidate before discarding it.
-A scope-clean `timeout` or `tool_limit` run is also a valid `--base-run`: the
-revision continues from its retained candidate and records the incomplete
-outcome in `result.baseRun.outcome` (and on its `baseRun.chain` entry). `apply`
-still refuses the incomplete run itself; only a completed revision built on it
-applies. `failed`, `stopped`, `no_progress` and output-limit runs are refused as
-bases.
+A scope-clean `timeout`, `tool_limit`, `no_progress`, `response_token_limit`,
+`stopped` or `raw_output_limit` run is a valid `--base-run`, and so is a `failed`
+run whose model call failed (`failureCause` `model-call`). `worker status` and
+`worker run` print the continue command (`continueWith` in `--json`) with the
+profile and project the run used. A run with no changes or a scope violation gets
+`continueWith: null` and `continueNote`. A newest run that added nothing still gets
+the command, with a note counting the empty runs in a row; after two in a row it
+gets none, and the note asks for a change first. The revision continues from its
+retained candidate and records the incomplete outcome in `result.baseRun.outcome`
+(and on its `baseRun.chain` entry). A chain may hold an empty link, but the chain as
+a whole must have changes. `apply` still refuses the incomplete run itself; only a
+completed revision built on it applies. Other `failed` runs are refused as bases.
 
 The offline [research selection scorer](../../../docs/research-scoring.md) is a
 preparation helper for the research phase. It compiles a candidate and a gold
@@ -1120,8 +1137,8 @@ read the failure. `not_run` checks cannot pass or qualify a worker. The reader s
 coverage, check IDs, definition digests, config identity and artifact hashes,
 and rejects edited or missing roster records.
 
-For a review revision, reuse a prior completed (or `timeout`/`tool_limit`),
-scope-clean candidate explicitly:
+For a review revision, reuse a prior completed or continuable run (`timeout`, `tool_limit`, `no_progress`,
+`response_token_limit`, `stopped`, `raw_output_limit`), scope-clean, explicitly:
 `tinysdd worker start --task validation --worker qwen --base-run WORKER_RUN_ID`.
 TinySDD overlays every retained eligible actual change from that prior run into
 the new disposable workspace and records the lineage; it never changes the

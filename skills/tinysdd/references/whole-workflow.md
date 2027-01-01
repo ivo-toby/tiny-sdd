@@ -290,8 +290,8 @@ result and the open findings. The operator approves the document.
    The report becomes the evidence that the next worker run gets.
 4. Agent: `tinysdd worker start --task TASK --worker NAME --base-run RUN_ID`.
    NAME, the profile and the limits must be those of the run being revised.
-   Anything else is a new operator decision. The base run must be `completed`,
-   `timeout` or `tool_limit`, and it must have no scope violation.
+   Anything else is a new operator decision. The base run must be `completed`
+   or a continuable outcome (`timeout`, `tool_limit`, `no_progress`, `response_token_limit`, `stopped`, `raw_output_limit`), or a `failed` run whose model call failed, with no scope violation.
 5. Repeat from step 1 on the new run. Stop at the round limit.
 
 **Delegation for candidate revisions.** Steps 3 and 4 change the task's state, so
@@ -327,13 +327,13 @@ limits and the same slice, after a failure, is not a next step.
 
 | Outcome | Cause in the evidence | Next step to propose |
 | --- | --- | --- |
-| `timeout` | The run used its time limit (`limitDetails.timeoutMs`). | Split the slice. Or continue from a clean candidate with `--base-run`. Or the operator raises the time limit with `worker set --timeout-ms`. |
-| `tool_limit` | The run used its tool calls (`limitDetails.maxToolCalls`). | Split the slice. Or narrow the context. Or the operator raises the limit with `worker set --max-tool-calls`. |
-| `response_token_limit` | One model response hit its output cap (`limitDetails`). | Split the slice, so each response is shorter. Or the operator picks a profile with a larger output cap (`profiles new --max-tokens`, then `worker set --profile`). |
-| `raw_output_limit` | The captured output reached TinySDD's cap. | Split the slice or narrow the context. No setting raises this cap. |
-| `no_progress` | No write call came before the first-write limit. | Make the brief say exactly what to edit first. Or narrow the context. |
-| `failed` | The model run or its process failed. | Read `stderr.txt` and the events first. If the worker is the cause, propose a stronger worker. If the environment is the cause, fix it, then start again. |
-| `stopped` | The operator stopped the run. | Ask the operator whether to start again. |
+| `timeout` | The run used its time limit (`limitDetails.timeoutMs`). | If it changed files and is scope-clean, continue with the `continueWith` command (`--base-run`). Or split the slice. Or the operator raises the time limit with `worker set --timeout-ms`. |
+| `tool_limit` | The run used its tool calls (`limitDetails.maxToolCalls`). | If it changed files and is scope-clean, continue with `continueWith`. Or split the slice. Or the operator raises the limit with `worker set --max-tool-calls`. |
+| `response_token_limit` | One model response hit its output cap (`limitDetails`). | If it changed files and is scope-clean, continue with `continueWith`. Or split the slice, so each response is shorter. Or the operator picks a profile with a larger output cap (`profiles new --max-tokens`, then `worker set --profile`). |
+| `raw_output_limit` | The captured output reached TinySDD's cap. | If it changed files and is scope-clean, continue with `continueWith`. Or split the slice or narrow the context. No setting raises this cap. |
+| `no_progress` | No write call came before the first-write limit (`reason` `first-write`), the run was silent for `idleMs` (`reason` `idle`), or it repeated one call 12 times (`reason` `repetition`). | Make the brief say exactly what to edit first. Or narrow the context. If it changed files and is scope-clean, continue with `continueWith`; do not continue unchanged twice in a row without new changes. Or the operator raises `--idle-ms`. |
+| `failed` | The model run or its process failed. | If the result has `continueWith`, propose to continue from it first. Otherwise read `stderr.txt` and the events: if the worker is the cause, propose a stronger worker; if the environment is the cause, fix it, then start again. |
+| `stopped` | The operator stopped the run. | If the result has `continueWith`, propose to continue from it first. Otherwise ask the operator whether to start again. |
 
 Also check `scopeViolations` and `candidateState`. A change outside the allowed files
 means the brief must name the files, or the slice must be split. A failed run can

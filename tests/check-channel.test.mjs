@@ -230,6 +230,62 @@ test('check channel charges each check in an all-checks request and stops at the
   }
 });
 
+test('check channel answers requests past an exhausted budget until its request bound', async () => {
+  const root = await mkdtemp(join(canonicalTmpdir, 'tinysdd-channel-flood-'));
+  const workspace = join(root, 'workspace');
+  const artifactDir = join(root, 'artifact');
+  await mkdir(workspace, { recursive: true });
+  await mkdir(artifactDir);
+  const calls = [];
+  const channel = await createCheckChannel({
+    manifest: { schemaVersion: 1, dependencyMounts: [], checks: [{ id: 'unit', argv: ['node'], timeoutMs: 1000 }] },
+    sourceRoot: root,
+    workspace,
+    artifactDir,
+    tempRoot: canonicalTmpdir,
+    allowedPaths: [],
+    maxCheckRuns: 1,
+    maxRequests: 70,
+    nodeRoot: root,
+    runner: async ({ check }) => {
+      calls.push(check.id);
+      return { exitCode: 0, signal: null, timedOut: false, durationMs: 1, output: { text: 'ok', tail: 'ok', totalBytes: 2, truncated: false } };
+    },
+  });
+  try {
+    channel.start(60_000);
+    const name = (index) => `${String(index).padStart(64, '0')}.json`;
+    // poll() skips a tick while the previous scan runs, so keep polling until the answer exists.
+    const answer = async (file) => {
+      for (let attempt = 0; attempt < 400; attempt += 1) {
+        channel.poll();
+        try { return JSON.parse(await readFile(join(channel.responses, file), 'utf8')); } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      throw new Error(`no answer for ${file}`);
+    };
+    for (let index = 0; index < 70; index += 1) {
+      await writeFile(join(channel.requests, name(index)), '{}');
+      const response = await answer(name(index));
+      assert.equal(response.error?.code ?? null, index === 0 ? null : 'CHECK_BUDGET_EXHAUSTED', `request ${index}`);
+    }
+    assert.deepEqual(calls, ['unit']);
+    // One request past the bound fails the channel: a flood cannot grow the scan without limit.
+    await writeFile(join(channel.requests, name(70)), '{}');
+    let failure = null;
+    for (let attempt = 0; attempt < 400 && failure === null; attempt += 1) {
+      try { channel.poll(); } catch (error) { failure = error; }
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.match(String(failure?.message), /check request limit exceeded/u);
+  } finally {
+    await channel.cleanup();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('check channel rejects unknown, malformed and replayed requests once each', async () => {
   const root = await mkdtemp(join(canonicalTmpdir, 'tinysdd-channel-reject-'));
   const workspace = join(root, 'workspace');

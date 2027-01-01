@@ -17,6 +17,7 @@ import {
   controllerNext,
   controllerStatus,
   dispatchWorker,
+  finishedRunContinuation,
   selectTaskWorker,
   initProject,
   removeWorker,
@@ -34,9 +35,11 @@ import {
   updateTask,
   verifyTask,
 } from '../src/controller.mjs';
+import { benchmarkWorker } from '../src/config.mjs';
 import { assertInternalPath, atomicWriteJson, canonicalProjectRoot, ensureDirectory, normalizeProjectRelative, readJsonFile, tinyError } from '../src/fs-utils.mjs';
 import { appendUsageRecord, importUsageRecords, USAGE_LEDGER_MAX_BYTES } from '../src/usage.mjs';
 import { isFailedWorkerOutcome } from '../src/outcomes.mjs';
+import { firstWriteProfileNotice } from '../src/model-registry.mjs';
 import { checkRunnerAvailable } from '../src/check-runner.mjs';
 import { buildRegistrationPlan } from '../src/change-format.mjs';
 import { exportSliceBundle } from '../src/slice-bundle.mjs';
@@ -217,7 +220,7 @@ function parseCommand(args) {
   if (command === 'worker') {
     if (!['run', 'start', 'status', 'stop', 'settings', 'events', 'set', 'remove', 'default'].includes(subcommand)) throw cliError(`worker requires run, start, status, stop, events, settings, set, remove, or default.\n\n${commandHelp('worker')}`);
     const allowedBySubcommand = {
-      set: new Map([['worker', 'value'], ['provider', 'value'], ['model', 'value'], ['profile', 'value'], ['type', 'value'], ['opencode-config', 'value'], ['timeout-ms', 'value'], ['max-tool-calls', 'value']]),
+      set: new Map([['worker', 'value'], ['provider', 'value'], ['model', 'value'], ['profile', 'value'], ['type', 'value'], ['opencode-config', 'value'], ['timeout-ms', 'value'], ['idle-ms', 'value'], ['max-tool-calls', 'value']]),
       remove: new Map([['worker', 'value']]),
       default: new Map([['worker', 'value']]),
       settings: new Map([['worker', 'value'], ['profile', 'value'], ['entry-kind', 'value'], ['observed-reasoning-tokens', 'value']]),
@@ -389,7 +392,7 @@ async function startWorker(project, options) {
   });
   const launcher = fileURLToPath(new URL('../src/worker-launcher.mjs', import.meta.url));
   // The launcher repeats the selection, so an explicit --worker is passed only when one was given.
-  const child = spawn(process.execPath, [launcher, location.root, options.task, options.worker ?? '', location.directory, options['base-run'] ?? '', options['baseline-run'] ?? '', options.profile ?? '', options['escalated-from'] ?? ''], {
+  const child = spawn(process.execPath, [launcher, location.root, options.task, options.worker ?? '', location.directory, options['base-run'] ?? '', options['baseline-run'] ?? '', options.profile ?? '', options['escalated-from'] ?? '', cliProjectFlag ?? ''], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
@@ -405,6 +408,7 @@ async function startWorker(project, options) {
     ...(options['base-run'] ? { baseRun: options['base-run'] } : {}),
     ...(options['baseline-run'] ? { baselineRun: options['baseline-run'] } : {}),
     ...(options.profile ? { profile: options.profile } : {}),
+    ...(cliProjectFlag ? { project: cliProjectFlag } : {}),
     requestedAt: new Date().toISOString(),
     status: 'running',
     pid: child.pid,
@@ -417,7 +421,7 @@ async function startWorker(project, options) {
     pid: child.pid,
     statusCommand: `tinysdd worker status --id ${id}`,
     qualification,
-    preflight: { thinking: preflight.thinking, maxTokens: preflight.maxTokens, warnings: [...preflight.warnings, ...qualificationWarnings] },
+    preflight: { thinking: preflight.thinking, maxTokens: preflight.maxTokens, warnings: [...preflight.warnings, ...(firstWriteProfileNotice(resolved.limitProvenance, resolved.profile?.id) ? [firstWriteProfileNotice(resolved.limitProvenance, resolved.profile?.id)] : []), ...qualificationWarnings] },
     ...((warnings.length > 0 || qualificationWarnings.length > 0) ? { warnings: [...warnings, ...qualificationWarnings] } : {}),
   };
 }
@@ -442,6 +446,7 @@ async function runWorkerCommand(project, options) {
       taskId: options.task,
       worker: options.worker,
       profile: options.profile,
+      project: cliProjectFlag,
       baseRunId: options['base-run'],
       baselineRunId: options['baseline-run'],
       escalatedFrom: options['escalated-from'],
@@ -510,17 +515,18 @@ async function runBenchmarkCommand(project, options) {
   const suite = await resolveBenchmarkSuite(resolved.projectRoot, options.suite ?? resolved.config?.qualification?.suite ?? 'bench');
   const settingsConfirmation = { entryKind: options['entry-kind'], settingsDigest: options['confirm-settings'], acknowledgedFindings: options['ack-finding'] ?? [], observedReasoningTokens: observedReasoningTokens(options) };
   process.stderr.write(`Benchmark ${suite.relative} started with worker ${resolved.workerName}.\n`);
+  const pinned = benchmarkWorker(resolved);
   const result = await runBenchmark({
     projectRoot: resolved.projectRoot,
     suiteRoot: suite.root,
     suitePath: suite.path,
     repeat,
     settingsConfirmation,
-    worker: resolved.worker,
+    worker: pinned,
     workerName: resolved.workerName,
     profile: resolved.profile,
     model: resolved.worker.modelMetadata,
-    maxCheckRuns: resolved.worker.limits.maxCheckRuns,
+    maxCheckRuns: pinned.limits.maxCheckRuns,
   });
   const warnings = [
     ...(result.config.checkRunner.available ? [] : [`run_checks unavailable: ${result.config.checkRunner.reason}`]),
@@ -541,14 +547,15 @@ function qualificationApplicabilityUnavailable() {
 async function currentQualificationIdentity(project, suite, workerName) {
   const resolved = await configShow(project, { worker: workerName });
   if (!resolved.workerName || !resolved.worker) return { resolved, applicability: qualificationApplicabilityUnavailable() };
+  const pinned = benchmarkWorker(resolved);
   const current = await inspectBenchmarkIdentity({
     projectRoot: resolved.projectRoot,
     suiteRoot: suite.root,
     suitePath: suite.path,
-    worker: resolved.worker,
+    worker: pinned,
     profile: resolved.profile,
     model: resolved.worker.modelMetadata,
-    maxCheckRuns: resolved.worker.limits.maxCheckRuns,
+    maxCheckRuns: pinned.limits.maxCheckRuns,
   });
   return { resolved, current };
 }
@@ -702,7 +709,11 @@ async function workerStatus(project, options) {
   const result = await readJsonFile(join(location.directory, 'result.json'), { code: 'LAUNCH_MALFORMED' });
   const stop = await readJsonFile(join(location.directory, 'stop.json'), { code: 'LAUNCH_MALFORMED' });
   const stopFields = stop ? { stopRequestedAt: stop.value?.requestedAt ?? null } : {};
-  if (result) return { id, status: 'finished', ...stopFields, request, result: result.value };
+  if (result) {
+    // The continue command is computed from the stored result, so launches made before it existed get it too (#299).
+    const continuation = await launchContinuation(project, request, result.value?.data);
+    return { id, status: 'finished', ...stopFields, request, result: result.value, ...(continuation ?? {}) };
+  }
   if (!pidAlive(pid)) return { id, status: 'interrupted', ...stopFields, request };
   return { id, status: stop ? 'stopping' : 'running', ...stopFields, request };
 }
@@ -712,7 +723,7 @@ async function workerStop(project, options) {
   const resultPath = join(location.directory, 'result.json');
   const stopPath = join(location.directory, 'stop.json');
   const readResult = () => readJsonFile(resultPath, { code: 'LAUNCH_MALFORMED' });
-  const finished = (result, stopRequested) => ({ id, status: 'finished', stopRequested, request, result: result.value });
+  const finished = async (result, stopRequested) => ({ id, status: 'finished', stopRequested, request, result: result.value, ...(await launchContinuation(project, request, result.value?.data) ?? {}) });
   const early = await readResult();
   if (early) return finished(early, false);
   if (!pidAlive(pid)) return { id, status: 'interrupted', stopRequested: false, request };
@@ -731,7 +742,7 @@ async function workerStop(project, options) {
       // The launcher exited on its own between the checks and the signal.
       if (error?.code === 'ESRCH') {
         const late = await readResult();
-        return late ? finished(late, false) : { id, status: 'interrupted', stopRequested: false, request };
+        return late ? await finished(late, false) : { id, status: 'interrupted', stopRequested: false, request };
       }
       throw error;
     }
@@ -739,7 +750,7 @@ async function workerStop(project, options) {
   const deadline = Date.now() + options.waitMs;
   for (;;) {
     const result = await readResult();
-    if (result) return finished(result, true);
+    if (result) return await finished(result, true);
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     await new Promise((resolve) => setTimeout(resolve, Math.min(200, remaining)));
@@ -913,8 +924,12 @@ function renderModels(data) {
   }
 }
 
+// The --project the operator gave, if any: continue commands name it so they run the same project.
+let cliProjectFlag;
+
 async function run(argv) {
   const { args, json, help, version, project, projectSpecified } = extractGlobals(argv);
+  cliProjectFlag = projectSpecified ? project : undefined;
   if (version) return { ok: true, data: { version: VERSION }, presentation: 'version' };
   if (help || args[0] === 'help') {
     let topic = args[0] === 'help' ? args.slice(1) : args;
@@ -1107,7 +1122,7 @@ async function run(argv) {
     reason: parsed.values.reason,
   });
   else if (parsed.command === 'worker' && parsed.subcommand === 'set') {
-    data = await setWorker(project, { ...parsed.values, opencodeConfig: parsed.values['opencode-config'], timeoutMs: parsed.values['timeout-ms'], maxToolCalls: parsed.values['max-tool-calls'] });
+    data = await setWorker(project, { ...parsed.values, opencodeConfig: parsed.values['opencode-config'], timeoutMs: parsed.values['timeout-ms'], idleMs: parsed.values['idle-ms'], maxToolCalls: parsed.values['max-tool-calls'] });
     presentation = 'worker-set';
   }
   else if (parsed.command === 'worker' && parsed.subcommand === 'remove') {
@@ -1248,7 +1263,7 @@ async function run(argv) {
         code: scopeViolations ? 'WORKER_SCOPE_VIOLATION' : 'WORKER_FAILED',
         message: scopeViolations
           ? 'worker changed paths outside packet.allowedPaths'
-          : `worker ended with outcome ${data.outcome}${data.escalation ? `; suggested next worker: ${data.escalation.suggestedWorker} (${data.escalation.command})` : ''}`,
+          : `worker ended with outcome ${data.outcome}${data.escalation ? `; suggested next worker: ${data.escalation.suggestedWorker} (${data.escalation.command})` : ''}${data.continueWith ? `; continue with: ${data.continueWith}` : data.continueError ? `; the continue command could not be decided: ${data.continueError.message}` : data.continueNote ? `; a fresh start is needed: ${data.continueNote}` : ''}`,
         details: { outcome: data?.outcome, scopeViolations: data?.scopeViolations ?? [] },
       },
       data,
@@ -1334,6 +1349,20 @@ function writeRunCheckWarnings(result) {
     ...(result.error?.details?.qualification?.warnings ?? []),
   ].filter((warning) => typeof warning === 'string');
   for (const warning of [...new Set(warnings)]) process.stderr.write(`Warning: ${warning}\n`);
+}
+
+// The command that continues a run from its candidate, or why a fresh start is needed (#299).
+function writeContinuation(data) {
+  if (data.continueError) process.stdout.write(`The continue command could not be decided: ${data.continueError.code}: ${data.continueError.message}. The run's result is unchanged.\n`);
+  if (data.continueWith) process.stdout.write(`Continue from the candidate: ${data.continueWith}\n`);
+  if (data.continueNote && data.continueWith) process.stdout.write(`Note: ${data.continueNote}.\n`);
+  else if (data.continueNote) process.stdout.write(`A fresh start is needed: ${data.continueNote}.\n`);
+}
+
+// The continue command for a launch that finished, with the profile and project it was started with (#299).
+async function launchContinuation(project, request, data) {
+  if (data?.outcome === undefined) return null;
+  return finishedRunContinuation(project, { ...data, taskId: request.taskId, worker: request.worker, profile: request.profile, project: request.project });
 }
 
 function writeResult(result, json) {
@@ -1507,6 +1536,9 @@ function writeResult(result, json) {
     const data = result.data;
     if (typeof data?.stopRequested === 'boolean') {
       process.stdout.write(`Launch ${data.id}: ${describeStop(data)}\n`);
+      writeContinuation(data);
+    } else if (data?.status === 'finished') {
+      writeContinuation(data);
     } else if (data?.outcome) {
       process.stdout.write(`Worker ${data.outcome}; verification and review are pending.\n`);
       for (const change of data.changedPaths ?? []) process.stdout.write(`  ${change.change}: ${change.path}\n`);

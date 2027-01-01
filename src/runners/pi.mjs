@@ -268,6 +268,23 @@ export function normalizeEvent(event) {
   return [{ time, kind: "other", type: typeof event.type === "string" ? event.type : "unknown" }];
 }
 
+/**
+ * A finished tool call for the repetition check: tool name, input and result.
+ * Pi gives the input on tool_execution_start and the result on tool_execution_end;
+ * `pending` keeps the inputs of calls that have started and not yet ended.
+ */
+export function finishedToolCall(event, pending) {
+  const name = typeof event?.toolName === "string" ? event.toolName : "unknown";
+  if (event?.type === "tool_execution_start" && typeof event.toolCallId === "string") {
+    pending.set(event.toolCallId, event.args ?? null);
+    return null;
+  }
+  if (event?.type !== "tool_execution_end") return null;
+  const input = typeof event.toolCallId === "string" && pending.has(event.toolCallId) ? pending.get(event.toolCallId) : event.args ?? null;
+  if (typeof event.toolCallId === "string") pending.delete(event.toolCallId);
+  return { tool: name, input, output: resultText(event.result), ok: event.isError !== true };
+}
+
 export const piRunner = Object.freeze({
   type: "pi",
   label: "Pi",
@@ -282,6 +299,7 @@ export const piRunner = Object.freeze({
   routeInference,
   responseTokenLimit,
   parseEvents,
+  finishedToolCall,
   normalizeEvent,
   checkTool: "pi-extension",
 });

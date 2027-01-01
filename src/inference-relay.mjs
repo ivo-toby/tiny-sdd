@@ -1,5 +1,8 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { PassThrough, pipeline } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
@@ -38,7 +41,60 @@ function authorized(value, token) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export function inferenceRelayHandler({ provider, model, env, sourceEnv = {}, token, signal, transport = fetch }) {
+// Node's fetch ends a request after 300 s without headers or body data, which cut
+// silent models at 5 minutes. This transport sets no response timeout: the abort
+// signal (run stop, client disconnect) and the run limits bound the call instead.
+// It returns a Response so the handler and the injected test transports keep one shape.
+export function createNodeTransport({ request = httpRequest, requestSecure = httpsRequest } = {}) {
+  return (url, options) => new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const client = target.protocol === "https:" ? requestSecure : request;
+    const body = options.body ?? Buffer.alloc(0);
+    const { host: _host, ...sent } = Object.fromEntries(options.headers); // As with fetch, the URL alone decides the host.
+    const headers = { accept: "*/*", "user-agent": "node", ...sent, "content-length": String(body.length), "accept-encoding": "identity" };
+    const req = client({
+      protocol: target.protocol,
+      hostname: target.hostname.replace(/^\[(.*)\]$/u, "$1"),
+      port: target.port || undefined,
+      path: target.pathname,
+      method: options.method,
+      headers,
+      signal: options.signal,
+    });
+    req.on("error", reject);
+    // An upstream that ends without a response (an unasked protocol upgrade) must not keep the relay busy.
+    req.on("close", () => reject(new Error("Inference upstream closed without a response")));
+    req.on("response", (res) => {
+      try {
+        const status = res.statusCode ?? 502;
+        if (status >= 300 && status < 400 && options.redirect === "error") {
+          res.resume();
+          reject(new Error("Inference redirect refused"));
+          return;
+        }
+        // Identity is asked for, but a provider that compresses anyway is decoded, never passed on raw.
+        const coding = String(res.headers["content-encoding"] ?? "identity").toLowerCase();
+        const decoder = { identity: () => new PassThrough(), gzip: createGunzip, "x-gzip": createGunzip, deflate: createInflate, br: createBrotliDecompress }[coding];
+        if (!decoder) {
+          res.resume();
+          reject(new Error(`Inference response uses unsupported content-encoding ${JSON.stringify(coding)}`));
+          return;
+        }
+        const stream = pipeline(res, decoder(), () => {});
+        const bodyless = [204, 205, 304].includes(status);
+        if (bodyless) stream.resume();
+        resolve(new Response(bodyless ? null : ReadableStream.from(stream), { status, headers: { "Content-Type": res.headers["content-type"] ?? "application/json" } }));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    req.end(body);
+  });
+}
+
+export const nodeTransport = createNodeTransport();
+
+export function inferenceRelayHandler({ provider, model, env, sourceEnv = {}, token, signal, transport = nodeTransport }) {
   const upstream = upstreamSettings(provider, model, env, sourceEnv);
   let busy = false;
   return async (request, response) => {

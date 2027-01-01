@@ -136,3 +136,9 @@ test('an unknown subcommand or flag prints that command\'s usage, not the whole 
   assert.match(missingValue.stderr, /--id requires a value/u);
   assert.match(missingValue.stderr, /worker stop --id LAUNCH_ID/u);
 });
+
+test('worker set help names the idle default for each worker type (#299)', async () => {
+  const help = await invoke('worker', 'set', '--help');
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /--idle-ms N\|default[^\n]*default 900000 for Pi, 2700000 for OpenCode; at most timeoutMs/u);
+});

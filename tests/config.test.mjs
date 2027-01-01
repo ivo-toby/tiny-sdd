@@ -47,7 +47,7 @@ test('init leaves worker limits omitted while resolution applies the new default
     const raw = JSON.parse(await readFile(join(root, '.tinysdd', 'config.json'), 'utf8'));
     assert.equal(raw.workers.pi.limits, undefined);
     const resolved = await resolveConfig(root);
-    assert.deepEqual(resolved.worker.limits, { timeoutMs: 600000, maxToolCalls: 100, maxCheckRuns: 12 });
+    assert.deepEqual(resolved.worker.limits, { timeoutMs: 3600000, maxToolCalls: 400, maxCheckRuns: 12, idleMs: 900000 });
   } finally {
     await cleanup(root);
   }
@@ -130,7 +130,7 @@ test('local config replaces named workers as a whole and records sources', async
     const resolved = await resolveConfig(root);
     assert.equal(resolved.worker.provider, 'provider-local');
     assert.equal(resolved.worker.model, 'model-local');
-    assert.deepEqual(resolved.worker.limits, { timeoutMs: 600000, maxToolCalls: 100, maxCheckRuns: 12 });
+    assert.deepEqual(resolved.worker.limits, { timeoutMs: 3600000, maxToolCalls: 400, maxCheckRuns: 12, idleMs: 900000 });
     assert.equal(resolved.worker.profile, undefined);
     assert.equal(resolved.provenance.workers['pi-one'].source, 'config.local.json');
   } finally {
@@ -198,12 +198,12 @@ test('rejects unknown, null, unsupported, and out-of-range config values', () =>
     schemaVersion: 1,
     workers: { pi: { type: 'pi', provider: 'p', model: 'm', limits: { timeoutMs: 1200000, firstWriteMs: 480000 } } },
   });
-  assert.deepEqual(watched.workers.pi.limits, { timeoutMs: 1200000, maxToolCalls: 100, maxCheckRuns: 12, firstWriteMs: 480000 });
+  assert.deepEqual(watched.workers.pi.limits, { timeoutMs: 1200000, maxToolCalls: 400, maxCheckRuns: 12, idleMs: 900000, firstWriteMs: 480000 });
   const explicit = validateConfigDocument({
     schemaVersion: 1,
     workers: { pi: { type: 'pi', provider: 'p', model: 'm', limits: { timeoutMs: 1200000, maxToolCalls: 40, maxCheckRuns: 7, firstWriteMs: 480000 } } },
   });
-  assert.deepEqual(explicit.workers.pi.limits, { timeoutMs: 1200000, maxToolCalls: 40, maxCheckRuns: 7, firstWriteMs: 480000 });
+  assert.deepEqual(explicit.workers.pi.limits, { timeoutMs: 1200000, maxToolCalls: 40, maxCheckRuns: 7, idleMs: 900000, firstWriteMs: 480000 });
 });
 
 test('accepts a maxToolCalls budget above the old 100-call cap and still bounds it', () => {

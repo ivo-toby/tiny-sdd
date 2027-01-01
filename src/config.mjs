@@ -14,21 +14,30 @@ import {
 import { validatePhasePolicy, validateTestReviewPolicy } from './phase-gates.mjs';
 import { validateFeatureIntegrationConfig } from './feature-integration.mjs';
 import { WORKER_TYPES } from './runners/types.mjs';
-import { REGISTRY_PROFILE_KEYS, applyProfileLimits, findProfileById, isProfileId, validateRegistryFields } from './model-registry.mjs';
+import { REGISTRY_PROFILE_KEYS, applyProfileLimits, benchmarkLimitsView, findProfileById, isMeasuredProfile, isProfileId, validateRegistryFields } from './model-registry.mjs';
+import {
+  DEFAULT_IDLE_MS,
+  DEFAULT_OPENCODE_IDLE_MS,
+  DEFAULT_MAX_CHECK_RUNS,
+  DEFAULT_MAX_TOOL_CALLS,
+  DEFAULT_RUN_MAX_TOOL_CALLS,
+  DEFAULT_RUN_TIMEOUT_MS,
+  DEFAULT_TIMEOUT_MS,
+  MAX_TIMEOUT_MS,
+  MAX_TOOL_CALLS,
+  defaultIdleMs,
+} from './limits.mjs';
+
+export { DEFAULT_IDLE_MS, DEFAULT_OPENCODE_IDLE_MS, DEFAULT_MAX_TOOL_CALLS, DEFAULT_RUN_MAX_TOOL_CALLS, DEFAULT_RUN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_TOOL_CALLS };
 
 export const CONFIG_SCHEMA_VERSION = 1;
-export const DEFAULT_TIMEOUT_MS = 600_000;
-export const MAX_TIMEOUT_MS = 3_600_000;
-export const DEFAULT_MAX_TOOL_CALLS = 100;
-// Sanity ceiling only; productive runs may need far more than the old 100-call cap.
-export const MAX_TOOL_CALLS = 10_000;
 
 const WORKER_KEYS = ['type', 'provider', 'model', 'profile', 'skills', 'instructions', 'limits', 'modelMetadata', 'opencodeConfig'];
 const MODEL_METADATA_KEYS = ['quantization', 'server'];
 const MODEL_SERVER_KEYS = ['id', 'version'];
 const QUALIFICATION_KEYS = ['mode', 'suite'];
 const QUALIFICATION_MODES = ['off', 'warn', 'enforce'];
-const LIMIT_KEYS = ['timeoutMs', 'maxToolCalls', 'firstWriteMs', 'maxCheckRuns'];
+const LIMIT_KEYS = ['timeoutMs', 'maxToolCalls', 'firstWriteMs', 'idleMs', 'maxCheckRuns'];
 const PROFILE_KEYS = ['schemaVersion', 'id', 'instructions', 'runtime', 'evidence', 'limitations', ...REGISTRY_PROFILE_KEYS];
 const RUNTIME_KEYS = ['thinking', 'reasoning', 'compat', 'thinkingBudgets', 'compaction'];
 const COMPAT_KEYS = ['thinkingFormat', 'supportsDeveloperRole', 'thinkingTokenBudgetField'];
@@ -80,13 +89,15 @@ function validateStringArray(value, label, suffix = undefined) {
   });
 }
 
-function validateLimits(value, label) {
-  if (value === undefined) return { timeoutMs: DEFAULT_TIMEOUT_MS, maxToolCalls: DEFAULT_MAX_TOOL_CALLS, maxCheckRuns: 12 };
+// The idle default depends on the worker type and never exceeds the run's timeoutMs.
+function validateLimits(value, label, type = 'pi') {
+  if (value === undefined) return { timeoutMs: DEFAULT_RUN_TIMEOUT_MS, maxToolCalls: DEFAULT_RUN_MAX_TOOL_CALLS, maxCheckRuns: DEFAULT_MAX_CHECK_RUNS, idleMs: defaultIdleMs(type, DEFAULT_RUN_TIMEOUT_MS) };
   assertPlainObject(value, 'CONFIG_INVALID', label);
   assertExactKeys(value, LIMIT_KEYS, 'CONFIG_INVALID', label);
-  const timeoutMs = value.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const maxToolCalls = value.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS;
-  if (value.timeoutMs === null || value.maxToolCalls === null) {
+  const timeoutMs = value.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
+  const maxToolCalls = value.maxToolCalls ?? DEFAULT_RUN_MAX_TOOL_CALLS;
+  const idleMs = value.idleMs ?? defaultIdleMs(type, timeoutMs);
+  if (value.timeoutMs === null || value.maxToolCalls === null || value.idleMs === null) {
     throw tinyError('CONFIG_INVALID', `${label} values may not be null`);
   }
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
@@ -95,23 +106,32 @@ function validateLimits(value, label) {
   if (!Number.isInteger(maxToolCalls) || maxToolCalls <= 0 || maxToolCalls > MAX_TOOL_CALLS) {
     throw tinyError('CONFIG_INVALID', `${label}.maxToolCalls must be an integer from 1 to ${MAX_TOOL_CALLS}`);
   }
-  const maxCheckRuns = value.maxCheckRuns === undefined ? 12 : value.maxCheckRuns;
+  if (!Number.isInteger(idleMs) || idleMs <= 0 || idleMs > MAX_TIMEOUT_MS) {
+    throw tinyError('CONFIG_INVALID', `${label}.idleMs must be an integer from 1 to ${MAX_TIMEOUT_MS}`);
+  }
+  // Only an explicit idleMs is checked against timeoutMs: the default must never
+  // make a config with a short explicit timeoutMs invalid.
+  if (value.idleMs !== undefined && idleMs > timeoutMs) {
+    throw tinyError('CONFIG_INVALID', `${label}.idleMs must not exceed timeoutMs`);
+  }
+  const maxCheckRuns = value.maxCheckRuns === undefined ? DEFAULT_MAX_CHECK_RUNS : value.maxCheckRuns;
   if (!Number.isInteger(maxCheckRuns) || maxCheckRuns < 1 || maxCheckRuns > 20) {
     throw tinyError('CONFIG_INVALID', `${label}.maxCheckRuns must be an integer from 1 to 20`);
   }
-  if (value.firstWriteMs === undefined) return { timeoutMs, maxToolCalls, maxCheckRuns };
+  const limits = { timeoutMs, maxToolCalls, maxCheckRuns, idleMs };
+  if (value.firstWriteMs === undefined) return limits;
   // Optional no-progress watchdog: stop when no write/edit has started by then.
   if (!Number.isInteger(value.firstWriteMs) || value.firstWriteMs <= 0 || value.firstWriteMs >= timeoutMs) {
     throw tinyError('CONFIG_INVALID', `${label}.firstWriteMs must be a positive integer below timeoutMs`);
   }
-  return { timeoutMs, maxToolCalls, maxCheckRuns, firstWriteMs: value.firstWriteMs };
+  return { ...limits, firstWriteMs: value.firstWriteMs };
 }
 
-// A `worker set` limit flag: a whole number in the config's range, or the word
+// A `worker set` limit flag: a whole number in the limit's range, or the word
 // `default`, which removes the key so the default (or the profile's value) applies.
 export function parseLimitOption(flag, raw) {
   if (raw === 'default') return 'default';
-  const max = flag === '--timeout-ms' ? MAX_TIMEOUT_MS : MAX_TOOL_CALLS;
+  const max = { '--timeout-ms': MAX_TIMEOUT_MS, '--idle-ms': MAX_TIMEOUT_MS, '--max-tool-calls': MAX_TOOL_CALLS }[flag] ?? MAX_TOOL_CALLS;
   if (typeof raw !== 'string' || !/^[0-9]+$/u.test(raw) || Number(raw) < 1 || Number(raw) > max) {
     throw tinyError('INVALID_ARGUMENT', `${flag} must be a whole number from 1 to ${max}, or "default" to use the default`);
   }
@@ -142,7 +162,7 @@ function validateWorker(raw, name, label = `workers.${name}`) {
     type: raw.type,
     provider: assertString(raw.provider, `${label}.provider`),
     model: assertString(raw.model, `${label}.model`),
-    limits: validateLimits(raw.limits, `${label}.limits`),
+    limits: validateLimits(raw.limits, `${label}.limits`, raw.type),
   };
   // The OpenCode runner reads its provider from this explicitly named file; no other host config is read.
   if (raw.type === 'opencode') {
@@ -379,30 +399,39 @@ export async function loadProfile(projectRoot, reference) {
   return { data: validateProfileDocument(parsed, reference), source: { location: 'project', path: reference } };
 }
 
-// The profile limit merge `resolveConfig` runs for one worker, on the limits it
-// sees: defaults filled in (a missing timeoutMs is 600000), and only the keys
-// the entry writes count as explicit. A write that would make it fail is
-// refused before the config file changes.
+// The profile limit merges `resolveConfig` runs for one worker, on the limits it
+// sees: defaults filled in, and only the keys the entry writes count as explicit.
+// A write that would make either merge fail is refused before the config file changes.
 export async function checkWorkerProfileLimits(projectRoot, name, document) {
   const worker = document.workers[name];
   if (worker.profile === undefined) return;
   const loaded = await loadProfile(projectRoot, worker.profile);
-  if (!loaded.data.limits) return;
   const normalized = validateConfigDocument(document).workers[name];
-  applyProfileLimits(normalized.limits, loaded.data.limits, Object.keys(worker.limits ?? {}), { worker: name, profile: loaded.data.id });
+  const explicit = Object.keys(worker.limits ?? {});
+  const profile = { worker: name, profile: loaded.data.id };
+  benchmarkLimitsView(normalized.limits, loaded.data.limits, explicit, profile);
+  if (!loaded.data.limits) return;
+  applyProfileLimits(normalized.limits, loaded.data.limits, explicit, { ...profile, measured: isMeasuredProfile(loaded.data) });
 }
 
+// Returns the workers with their run limits, and the limits each worker pins for
+// benchmarks and qualification (benchmarkLimitsView), which keep the old values.
 async function validateReferencedPaths(projectRoot, workers, explicitLimits = {}) {
+  const benchmarkLimits = {};
   for (const [name, worker] of Object.entries(workers)) {
+    const explicit = explicitLimits[name] ?? [];
+    let profileLimits;
     if (worker.profile !== undefined) {
       const loaded = await loadProfile(projectRoot, worker.profile);
       worker.profileData = loaded.data;
       worker.profileSource = loaded.source;
-      if (loaded.data.limits) {
-        const applied = applyProfileLimits(worker.limits, loaded.data.limits, explicitLimits[name] ?? [], { worker: name, profile: loaded.data.id });
-        worker.limits = applied.limits;
-        worker.profileLimitProvenance = applied.provenance;
-      }
+      profileLimits = loaded.data.limits;
+    }
+    benchmarkLimits[name] = benchmarkLimitsView(worker.limits, profileLimits, explicit, { worker: name, profile: worker.profileData?.id });
+    if (profileLimits) {
+      const applied = applyProfileLimits(worker.limits, profileLimits, explicit, { worker: name, profile: worker.profileData.id, measured: isMeasuredProfile(worker.profileData) });
+      worker.limits = applied.limits;
+      worker.profileLimitProvenance = applied.provenance;
     }
     for (const skill of worker.skills ?? []) {
       await readProjectFile(projectRoot, skill);
@@ -411,7 +440,7 @@ async function validateReferencedPaths(projectRoot, workers, explicitLimits = {}
       await readProjectFile(projectRoot, instruction);
     }
   }
-  return workers;
+  return { workers, benchmarkLimits };
 }
 
 function explicitLimitKeys(document) {
@@ -424,11 +453,19 @@ function explicitLimitKeys(document) {
 }
 
 // Where each effective limit comes from: the worker entry, its profile, or the built-in default.
+// A measured profile value that does not raise the default is reported as the default.
 function limitSources(worker, explicitKeys) {
   return Object.fromEntries(Object.keys(worker.limits).map((key) => [
     key,
-    explicitKeys.includes(key) ? 'worker' : worker.profileLimitProvenance?.[key] === undefined ? 'default' : 'profile',
+    explicitKeys.includes(key) ? 'worker' : worker.profileLimitProvenance?.[key]?.source ?? 'default',
   ]));
+}
+
+// The worker as benchmarks and qualification see it: the limits they pin, so their
+// results and identities do not change with the real-run defaults.
+export function benchmarkWorker(resolved) {
+  if (!resolved?.worker) return resolved?.worker;
+  return { ...resolved.worker, limits: resolved.benchmarkLimits ?? resolved.worker.limits };
 }
 
 export function defaultConfig() {
@@ -472,7 +509,7 @@ export async function resolveConfig(projectRoot, options = {}) {
     workers[selectedWorkerName] = { ...workers[selectedWorkerName], profile: validateProfileReference(options.profile, '--profile') };
   }
   const explicitLimits = { ...explicitLimitKeys(configFile.value), ...explicitLimitKeys(localFile?.value) };
-  const effectiveWorkers = await validateReferencedPaths(root, workers, explicitLimits);
+  const { workers: effectiveWorkers, benchmarkLimits } = await validateReferencedPaths(root, workers, explicitLimits);
   const effective = {
     schemaVersion: CONFIG_SCHEMA_VERSION,
     ...(defaultWorker === undefined ? {} : { defaultWorker }),
@@ -495,6 +532,8 @@ export async function resolveConfig(projectRoot, options = {}) {
     workers: Object.fromEntries(Object.keys(effectiveWorkers).map((name) => [name, {
       source: workerSources[name] ?? 'config.local.json',
       limitSources: limitSources(effectiveWorkers[name], explicitLimits[name] ?? []),
+      // Names the idle limit's default for this worker type, when the default is what applies.
+      ...(limitSources(effectiveWorkers[name], explicitLimits[name] ?? []).idleMs === 'default' ? { idleDefault: { type: effectiveWorkers[name].type, default: defaultIdleMs(effectiveWorkers[name].type), effective: effectiveWorkers[name].limits.idleMs } } : {}),
       ...(effectiveWorkers[name].profileSource ? {
         profile: { ...effectiveWorkers[name].profileSource, selectedBy: name === selectedWorkerName && options.profile !== undefined ? 'argument' : 'config' },
       } : {}),
@@ -525,6 +564,7 @@ export async function resolveConfig(projectRoot, options = {}) {
     worker: selectedPublic,
     profile: selectedWorker?.profileData,
     ...(selectedLimitProvenance === undefined ? {} : { limitProvenance: selectedLimitProvenance }),
+    ...(selectedWorkerName === undefined ? {} : { benchmarkLimits: benchmarkLimits[selectedWorkerName] }),
   };
 }
 

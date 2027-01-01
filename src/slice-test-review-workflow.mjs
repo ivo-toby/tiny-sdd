@@ -616,6 +616,17 @@ export async function assertSliceTestAcceptance(projectRoot, options) {
   return locked(root, () => assertAcceptable(root, { ...options, applied: true }));
 }
 
+// True when the test-review gate would refuse a worker start for the task now: the same
+// condition withSliceTestWorkerGate applies, read without taking the lock (#299).
+export async function testReviewBlocksWorker(projectRoot, taskId) {
+  const root = await canonicalProjectRoot(projectRoot);
+  if ((await configuredActivePolicy(root)) === null) return false;
+  const policy = await currentPolicy(root);
+  const last = (await history(root, taskId)).last;
+  if (!last) return false;
+  return last.route !== 'revision' || last.workflow.revision >= policy.revisionLimit;
+}
+
 export async function withSliceTestWorkerGate(projectRoot, options, callback) {
   const root = await canonicalProjectRoot(projectRoot);
   if ((await configuredActivePolicy(root)) === null || options.baselineRunId) return callback();

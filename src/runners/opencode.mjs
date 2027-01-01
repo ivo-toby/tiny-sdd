@@ -208,6 +208,24 @@ export function parseEvents(text) {
   };
 }
 
+/**
+ * A finished tool call for the repetition check. OpenCode writes one `tool_use`
+ * event per call, and only once the call has completed or failed.
+ */
+export function finishedToolCall(event) {
+  if (event?.type !== "tool_use") return null;
+  const part = event.part && typeof event.part === "object" ? event.part : {};
+  const state = part.state ?? {};
+  if (state.status !== "completed" && state.status !== "error") return null;
+  const failed = state.status === "error";
+  return {
+    tool: typeof part.tool === "string" ? part.tool : "unknown",
+    input: state.input ?? null,
+    output: failed ? String(state.error ?? "") : String(state.output ?? ""),
+    ok: !failed,
+  };
+}
+
 /** Normalized events for one raw OpenCode `--format json` event (see src/worker-events.mjs). */
 export function normalizeEvent(event) {
   if (!event || typeof event !== "object") return [];
@@ -248,6 +266,7 @@ export const openCodeRunner = Object.freeze({
   runnerFacts,
   responseTokenLimit,
   parseEvents,
+  finishedToolCall,
   normalizeEvent,
   // run_checks is a local OpenCode plugin (src/run-checks-opencode-plugin.mjs).
   checkTool: "opencode-plugin",

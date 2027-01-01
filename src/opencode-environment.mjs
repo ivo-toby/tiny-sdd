@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
-import { DEFAULT_MAX_TOOL_CALLS, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_TOOL_CALLS } from "./config.mjs";
+import { DEFAULT_RUN_MAX_TOOL_CALLS, DEFAULT_RUN_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_TOOL_CALLS } from "./config.mjs";
+import { defaultIdleMs } from "./limits.mjs";
 import { stripJsonComments } from "./pi-environment.mjs";
 
 /**
@@ -70,7 +71,7 @@ const PROVIDER_ID = /^[A-Za-z0-9_.-]+$/u;
 const MODEL_ID_FORBIDDEN = /[#{}\x00-\x1f\x7f]/u;
 const VERSION_LINE = /^opencode v(\S+)$/u;
 
-export const OPENCODE_DEFAULT_TOOL_LIMIT = DEFAULT_MAX_TOOL_CALLS;
+export const OPENCODE_DEFAULT_TOOL_LIMIT = DEFAULT_RUN_MAX_TOOL_CALLS;
 export const OPENCODE_MAX_TOOL_LIMIT = MAX_TOOL_CALLS;
 
 export class OpenCodeEnvironmentError extends Error {
@@ -96,7 +97,7 @@ export function validateOpenCodeWorker(worker) {
   }
   const limits = worker.limits ?? {};
   if (!limits || typeof limits !== "object" || Array.isArray(limits)) fail("OpenCode worker.limits must be an object");
-  const timeoutMs = limits.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = limits.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
   const maxToolCalls = limits.maxToolCalls ?? OPENCODE_DEFAULT_TOOL_LIMIT;
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
     fail(`OpenCode timeoutMs must be an integer in (0, ${MAX_TIMEOUT_MS}]`);
@@ -110,7 +111,10 @@ export function validateOpenCodeWorker(worker) {
   }
   const maxCheckRuns = limits.maxCheckRuns === undefined ? 12 : limits.maxCheckRuns;
   if (!Number.isInteger(maxCheckRuns) || maxCheckRuns < 1 || maxCheckRuns > 20) fail("OpenCode maxCheckRuns must be an integer from 1 to 20");
-  return { timeoutMs, maxToolCalls, firstWriteMs, maxCheckRuns };
+  // null turns the progress watchdog off (benchmarks only; config never writes it).
+  const idleMs = limits.idleMs === undefined ? defaultIdleMs("opencode", timeoutMs) : limits.idleMs;
+  if (idleMs !== null && (!Number.isInteger(idleMs) || idleMs <= 0 || idleMs > MAX_TIMEOUT_MS)) fail(`OpenCode idleMs must be an integer in (0, ${MAX_TIMEOUT_MS}]`);
+  return { timeoutMs, maxToolCalls, firstWriteMs, maxCheckRuns, idleMs };
 }
 
 function httpBaseUrl(value, label) {
@@ -408,6 +412,7 @@ export async function prepareOpenCodeEnvironment({ worker, profile = null, sourc
     timeoutMs: limits.timeoutMs,
     maxToolCalls: limits.maxToolCalls,
     firstWriteMs: limits.firstWriteMs,
+    idleMs: limits.idleMs,
     maxCheckRuns: limits.maxCheckRuns,
     credentialEnvironmentNames: [],
     generatedCredentialReferenceCount: Object.keys(env).length,

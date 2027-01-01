@@ -33,6 +33,8 @@ import {
   validateConfigDocument,
   validateProfileReference,
 } from './config.mjs';
+import { isMeasuredProfile } from './model-registry.mjs';
+import { continuationFor } from './outcomes.mjs';
 import { isLaunchLauncher } from './launcher-process.mjs';
 import { profilesForRoute } from './profile-catalog.mjs';
 import { WORKER_TYPES } from './runners/types.mjs';
@@ -92,6 +94,7 @@ import {
   prepareSliceTestOperatorRevision,
   sliceTestAcceptanceFreshness,
   withSliceTestApplyGate,
+  testReviewBlocksWorker,
   withSliceTestWorkerGate,
 } from './slice-test-review-workflow.mjs';
 
@@ -1059,7 +1062,6 @@ async function selectInitProfile(root, model, requested, command = 'init') {
 // task's worker name, never a worker's provider, model or profile, so none of
 // these commands changes whether an approval is current.
 const LAUNCH_STARTING_GRACE_MS = 120_000;
-const PROFILE_MEASURED_STATUSES = ['baseline', 'tested-improved', 'tested-inconclusive'];
 
 function launchPidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -1122,7 +1124,7 @@ function workerProfileInfo(selectedBy, loaded, previous) {
     selectedBy,
     id: loaded.data.id,
     status,
-    measured: PROFILE_MEASURED_STATUSES.includes(status),
+    measured: isMeasuredProfile(loaded.data),
     location: loaded.source.location,
     path: loaded.source.path,
     ...(previous === undefined ? {} : { previous }),
@@ -1181,7 +1183,7 @@ function publicWorkerEntry(worker) {
 // --timeout-ms / --max-tool-calls: write the given keys into workers.<name>.limits,
 // remove a key given as "default", and leave the other limit keys alone.
 function applyLimitOptions(next, options) {
-  const requested = [['timeoutMs', '--timeout-ms'], ['maxToolCalls', '--max-tool-calls']]
+  const requested = [['timeoutMs', '--timeout-ms'], ['idleMs', '--idle-ms'], ['maxToolCalls', '--max-tool-calls']]
     .filter(([key]) => options[key] !== undefined)
     .map(([key, flag]) => [key, parseLimitOption(flag, typeof options[key] === 'number' ? String(options[key]) : options[key])]);
   if (requested.length === 0) return;
@@ -1224,14 +1226,14 @@ function resolveWorkerKind(existing, options) {
 // route nobody measured.
 export async function setWorker(projectRoot, options = {}) {
   const name = validateTaskId(options.worker);
-  const provided = ['provider', 'model', 'profile', 'type', 'opencodeConfig', 'timeoutMs', 'maxToolCalls'].filter((key) => options[key] !== undefined);
+  const provided = ['provider', 'model', 'profile', 'type', 'opencodeConfig', 'timeoutMs', 'idleMs', 'maxToolCalls'].filter((key) => options[key] !== undefined);
   return withWorkerConfig(projectRoot, async ({ root, document, local, state }) => {
     refuseLocalOverride(local, name, 'worker');
     const existing = Object.hasOwn(document.workers, name) ? document.workers[name] : undefined;
     if (existing === undefined && (options.provider === undefined || options.model === undefined)) {
       throw tinyError('INVALID_ARGUMENT', `worker ${name} does not exist; worker set needs --provider and --model to create it`);
     }
-    if (existing !== undefined && provided.length === 0) throw tinyError('INVALID_ARGUMENT', 'worker set needs at least one of --provider, --model, --profile, --type, --opencode-config, --timeout-ms or --max-tool-calls');
+    if (existing !== undefined && provided.length === 0) throw tinyError('INVALID_ARGUMENT', 'worker set needs at least one of --provider, --model, --profile, --type, --opencode-config, --timeout-ms, --idle-ms or --max-tool-calls');
     const provider = requireText(options.provider ?? existing.provider, 'provider');
     const model = requireText(options.model ?? existing.model, 'model');
     const modelChanged = existing === undefined || model !== existing.model;
@@ -2956,6 +2958,17 @@ export function suggestEscalation(workerTiers, workerName, taskId, runId) {
   return { suggestedWorker: next, command: `tinysdd worker run --task ${taskId} --worker ${next} --escalated-from ${runId}` };
 }
 
+// The continue command for a finished run, as the CLI and the launcher print it (#299).
+export async function finishedRunContinuation(projectRoot, { outcome, failureCause, runId, taskId, worker, profile, project, scopeViolations, changedPaths, baseRun }) {
+  try {
+    const testReviewBlocked = await testReviewBlocksWorker(projectRoot, taskId);
+    return continuationFor({ outcome, failureCause, runId, taskId, worker, profile, project, scopeViolations: scopeViolations ?? [], changedPaths: changedPaths ?? [], baseRun, testReviewBlocked });
+  } catch (error) {
+    // A config or policy problem must not hide a finished run: the result stays, and only the command is unknown (#299).
+    return { continueWith: null, continueError: { code: error?.code ?? 'INTERNAL_ERROR', message: error?.message ?? String(error) } };
+  }
+}
+
 export async function dispatchWorker(projectRoot, options = {}) {
   const root = await canonicalProjectRoot(projectRoot);
   const selection = await selectTaskWorker(root, options.taskId, options.worker);
@@ -2998,7 +3011,12 @@ export async function dispatchWorker(projectRoot, options = {}) {
   const escalation = result && typeof result === 'object' && result.outcome !== undefined && result.outcome !== 'completed'
     ? suggestEscalation(resolved.config.workerTiers, resolved.workerName, options.taskId, result.runId)
     : undefined;
-  return escalation === undefined ? result : { ...result, escalation };
+  // A run that stopped at a limit names the command that continues from its candidate (#299).
+  const continuation = result && typeof result === 'object' && result.outcome !== undefined
+    ? await finishedRunContinuation(root, { ...result, taskId: options.taskId, worker: resolved.workerName, profile: options.profile, project: options.project })
+    : null;
+  const extra = { ...(escalation === undefined ? {} : { escalation }), ...(continuation ?? {}) };
+  return Object.keys(extra).length === 0 ? result : { ...result, ...extra };
 }
 
 export function createController(projectRoot) {
