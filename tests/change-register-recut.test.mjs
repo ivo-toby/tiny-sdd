@@ -204,9 +204,21 @@ test('change register --update: the s3 split renews open tasks after one confirm
 
     // The right digest renews the three tasks in one action.
     const done = await register(root, ...updateArgs(view.registration.differences.digest));
+    const confirm = await changeStatus(root);
+    assert.deepEqual(confirm.confirmation.tasks.map((item) => item.id), ['broker-s1', 'broker-s2']);
     assert.deepEqual(done.updated, ['broker-s3', 'broker-s4', 'broker-s5a']);
     assert.deepEqual(done.registered, []);
     assert.deepEqual(done.differences, []);
+    // The steps after the update: confirm the accepted slices that wait, then approve dependencies first.
+    assert.deepEqual(done.approvalOrder, ['broker-s3', 'broker-s4', 'broker-s5a']);
+    assert.deepEqual(done.confirmation.tasks, ['broker-s1', 'broker-s2']);
+    assert.equal(done.confirmation.digest, confirm.confirmation.digest);
+    // Every renewed task is bound to the whole new file list, so none stays on the old one.
+    const plan = (await planFixture(root)).plan;
+    for (const id of done.updated) {
+      const planned = plan.find((item) => item.id === id).preparation.map((entry) => entry.path).sort();
+      assert.deepEqual((await stateOf(root, id)).preparation.map((entry) => entry.path).sort(), planned, id);
+    }
 
     const status = await controllerStatus(root);
     const byId = Object.fromEntries(status.tasks.map((task) => [task.id, task]));
@@ -221,8 +233,6 @@ test('change register --update: the s3 split renews open tasks after one confirm
     assert.equal((await stateOf(root, 'broker-s3')).revisions.length, 1);
     assert.deepEqual((await stateOf(root, 'broker-s3')).allow, ['src/s3-backend.mjs', 'tests/s3-backend.test.mjs']);
 
-    const confirm = await changeStatus(root);
-    assert.deepEqual(confirm.confirmation.tasks.map((item) => item.id), ['broker-s1', 'broker-s2']);
     await ok(root, 'change', 'confirm', '--id', ID, '--by', 'operator', '--digest', confirm.confirmation.digest);
     assert.equal((await taskOf(root, 'broker-s1')).status, 'accepted');
     assert.equal((await taskOf(root, 'broker-s2')).status, 'accepted');
@@ -243,7 +253,7 @@ test('change register --update: the s3 split renews open tasks after one confirm
   }
 });
 
-test('change register --update: an accepted task that differs is named, not renewed', async () => {
+test('change register --update: an accepted task that differs is named, not renewed; changed bytes of a file of the change are not a difference', async () => {
   const root = await registeredScenario();
   try {
     await acceptedAndOpen(root);
@@ -255,14 +265,18 @@ test('change register --update: an accepted task that differs is named, not rene
     assert.equal(named.status, 'accepted');
     assert.deepEqual(named.fields, ['brief']);
     assert.match(named.command, /task supersede --id broker-s1/u);
-    assert.ok(listed.differences.some((item) => item.id === 'broker-s3' && item.status === 'open'));
+    // The file list of the change did not change, only the bytes of one file: broker-s3 is not listed.
+    // Its approval binds the old bytes, so it is stale until task approve binds the new ones.
+    assert.deepEqual(listed.differences.map((item) => item.id), ['broker-s1']);
+    assert.equal((await taskOf(root, 'broker-s3')).status, 'stale_approval');
     const before = await snapshot(root);
     const done = await register(root, ...updateArgs(listed.digest));
-    assert.ok(done.updated.includes('broker-s3'));
-    assert.equal(done.updated.includes('broker-s1'), false);
+    assert.deepEqual(done.updated, []);
     const after = await snapshot(root);
     assert.equal(after['.tinysdd/tasks/broker-s1.md'], before['.tinysdd/tasks/broker-s1.md']);
     assert.equal((await stateOf(root, 'broker-s1')).review.verdict, 'accepted');
+    await approveTask(root, { id: 'broker-s3', by: 'operator', reason: 'new bytes' });
+    assert.equal((await taskOf(root, 'broker-s3')).status, 'ready');
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -464,4 +478,82 @@ test('the final plan graph refuses a cycle through an untouched task, a closed d
   assert.throws(() => assertPlanGraph(graph({ s4: { dependsOn: ['s2'] }, s2: { closed: true, label: 'closed' } }), ['s4']), (error) => error.code === 'DEPENDENCY_CLOSED' && error.message === 'task s4 depends on s2, which is closed');
   assert.throws(() => assertPlanGraph(graph({ s4: { dependsOn: ['s9'] } }), ['s4']), (error) => error.code === 'DEPENDENCY_NOT_FOUND' && error.message === 'task s4 depends on s9, which is not registered');
   assert.doesNotThrow(() => assertPlanGraph(graph({ s1: {}, s4: { dependsOn: ['s1'] } }), ['s4']));
+});
+
+const human = async (root, ...args) => (await exec(process.execPath, [cli, '--project', root, ...args], { env: { ...process.env, TYPESAFE_API_KEY: 'stub' } })).stdout;
+
+test('change register prints one line per task, names the file list of the change once, and gives the steps after an update in order', async () => {
+  const root = await registeredScenario();
+  try {
+    await acceptedAndOpen(root);
+    await recut(root);
+    await approveDoc(root, 'slices');
+    const listed = await human(root, 'change', 'register', '--id', ID);
+    const lines = listed.split('\n');
+    assert.ok(lines.includes('  broker-s3 (open): brief: .tinysdd/tasks/broker-s3.md vs changes/broker-recut/slices/s3/brief.md; allow: -src/s3-queue.mjs; file list of the change (4 new)'), listed);
+    assert.ok(lines.includes('  broker-s4 (open): also waits for broker-s3b'), listed);
+    assert.ok(lines.includes('  broker-s5a (open): also waits for broker-s3b'), listed);
+    assert.equal(listed.split('file list of the change').length - 1, 1, 'the file list is named once');
+    assert.doesNotMatch(listed, /protect:|preparation:/u, 'no preparation entry is printed as a protect or preparation line');
+
+    const digest = (await changeStatus(root)).registration.differences.digest;
+    const done = await human(root, 'change', 'register', '--id', ID, ...updateArgs(digest));
+    const [head, confirmStep, approveStep] = done.trim().split('\n');
+    assert.equal(head, 'Change broker-recut: renewed 3 open task(s) (broker-s3, broker-s4, broker-s5a) and registered 0 (none). Their approvals are removed.');
+    assert.match(confirmStep, /^  1\. tinysdd change confirm --id broker-recut --by OPERATOR --digest [0-9a-f]{64} \(accepted slices waiting: broker-s1, broker-s2; /u);
+    assert.equal(approveStep, '  2. tinysdd task approve --id broker-s3 --by OPERATOR --reason TEXT, then broker-s4, then broker-s5a (dependencies first)');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a crash that left only the bytes of a registered copy new reads stale_approval, never ready', async () => {
+  const root = await registeredScenario();
+  try {
+    await acceptedAndOpen(root);
+    // The s3 brief changes in the slices document: its bytes change, its list of files does not.
+    const brief = join(root, CHANGE_DIR, 'slices', 's3', 'brief.md');
+    await writeFile(brief, (await readFile(brief, 'utf8')).replace('Implement an isolated in-memory backend.', 'Implement an isolated in-memory backend, with a note.'));
+    await approveDoc(root, 'slices');
+    // The crash: the new copy was written, the state was not saved.
+    await writeFile(join(root, '.tinysdd', 'tasks', 'broker-s3.md'), await readFile(brief, 'utf8'));
+    const task = await taskOf(root, 'broker-s3');
+    assert.equal(task.status, 'stale_approval');
+    assert.notEqual(task.status, 'ready');
+    // The list does not show it: only the copy bytes differ, and the copy already holds the planned bytes.
+    const listed = await register(root);
+    assert.equal(listed.differences.some((item) => item.id === 'broker-s3'), false);
+    // task approve binds the bytes on disk and makes it ready again.
+    await approveTask(root, { id: 'broker-s3', by: 'operator', reason: 'new brief' });
+    assert.equal((await taskOf(root, 'broker-s3')).status, 'ready');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// A change that differs from its registered tasks binds new bytes: every approval of the change binds the
+// change documents, so a re-cut makes the approved open task stale before worker start looks at the warning.
+test('worker start refuses a task that differs from the approved plan, and writes no launch', async () => {
+  const root = await registeredScenario();
+  const agentDir = await mkdtemp(join(CANONICAL_TMP, 'tinysdd-recut-agent-'));
+  try {
+    await acceptedAndOpen(root);
+    await recut(root);
+    await approveDoc(root, 'slices');
+    await writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { titan: { api: 'openai-completions', baseUrl: 'http://127.0.0.1:9/v1', models: [{ id: 'qwen-bare', reasoning: false }] } } }));
+    await writeFile(join(root, '.tinysdd', 'config.json'), JSON.stringify({ schemaVersion: 1, defaultWorker: 'qwen', workers: { qwen: { type: 'pi', provider: 'titan', model: 'qwen-bare' } } }));
+    await assert.rejects(
+      exec(process.execPath, [cli, '--json', '--project', root, 'worker', 'start', '--task', 'broker-s3'], { env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, TYPESAFE_API_KEY: 'stub' } }),
+      (error) => {
+        const parsed = JSON.parse(error.stdout);
+        assert.equal(parsed.error.code, 'TASK_NOT_READY');
+        assert.equal(parsed.error.details.status, 'stale_approval');
+        return true;
+      },
+    );
+    await assert.rejects(readdir(join(root, '.tinysdd', 'launches')), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(agentDir, { recursive: true, force: true });
+  }
 });
