@@ -533,6 +533,57 @@ describe('check runner', { skip: SKIP }, () => {
     assert.equal(result.output.text.trim(), '7');
   });
 
+  // #280: bwrap cannot add a mount point inside a read-only bind, so the cache
+  // folders a project does not have must still be creatable and writable.
+  test('the cache folders at the top of a mount are writable scratch, the rest stays read-only (#280)', async () => {
+    const root = await makeDir({
+      'node_modules/pkg-a/package.json': '{"name":"pkg-a","type":"module","exports":"./index.mjs"}',
+      'node_modules/pkg-a/index.mjs': "import { b } from 'pkg-b';\nexport const a = `a+${b}`;\n",
+      'node_modules/pkg-b/package.json': '{"name":"pkg-b","type":"module","exports":"./index.mjs"}',
+      'node_modules/pkg-b/index.mjs': "export const b = 'b';\n",
+      'node_modules/@scope/kept/package.json': '{"name":"@scope/kept","type":"module","exports":"./index.mjs"}',
+      'node_modules/@scope/kept/index.mjs': "export const kept = 'kept';\n",
+      'node_modules/.vite/stale.json': '{"host":true}\n',
+    });
+    const dependencies = join(root, 'node_modules');
+    await symlink('../../packages/core', join(dependencies, '@scope', 'core'));
+    const candidate = await makeDir({
+      'packages/core/package.json': '{"name":"@scope/core","type":"module","exports":"./index.mjs"}',
+      'packages/core/index.mjs': "export const core = 'candidate core';\n",
+      'probe.mjs': [
+        "import { existsSync, mkdirSync, writeFileSync } from 'node:fs';",
+        "import { a } from 'pkg-a';",
+        "import { kept } from '@scope/kept';",
+        "import { core } from '@scope/core';",
+        "mkdirSync('node_modules/.vite-temp', { recursive: true });",
+        "writeFileSync('node_modules/.vite-temp/config.mjs', 'export default {};');",
+        "writeFileSync('node_modules/.vite/results.json', '{}');",
+        "const outcomes = [];",
+        "for (const file of ['node_modules/pkg-a/x', 'node_modules/@scope/kept/x']) {",
+        "  try { writeFileSync(file, 'x'); outcomes.push('wrote'); } catch (error) { outcomes.push(error.code); }",
+        '}',
+        "console.log(JSON.stringify({ a, kept, core, stale: existsSync('node_modules/.vite/stale.json'), outcomes }));",
+        '',
+      ].join('\n'),
+    });
+    const result = await run(candidate, { argv: ['node', 'probe.mjs'] }, { dependencyMounts: [{ source: dependencies, target: 'node_modules' }] });
+    assert.equal(result.exitCode, 0, result.output.text);
+    assert.deepEqual(JSON.parse(result.output.text.trim().split('\n').at(-1)), { a: 'a+b', kept: 'kept', core: 'candidate core', stale: false, outcomes: ['EROFS', 'EROFS'] });
+    // Nothing reached the project's own node_modules.
+    assert.deepEqual((await readdir(dependencies)).sort(), ['.vite', '@scope', 'pkg-a', 'pkg-b']);
+    assert.deepEqual(await readdir(join(dependencies, '.vite')), ['stale.json']);
+    assert.deepEqual((await readdir(join(dependencies, '@scope'))).sort(), ['core', 'kept']);
+    assert.deepEqual((await readdir(join(dependencies, 'pkg-a'))).sort(), ['index.mjs', 'package.json']);
+  });
+
+  test('an empty mount source still gets a writable top level (#280)', async () => {
+    const dependencies = await makeDir({});
+    const candidate = await makeDir({ 'probe.mjs': "import { mkdirSync, writeFileSync } from 'node:fs';\nmkdirSync('node_modules/.vite-temp');\nwriteFileSync('node_modules/.vite-temp/c.mjs', 'x');\nconsole.log('ok');\n" });
+    const result = await run(candidate, { argv: ['node', 'probe.mjs'] }, { dependencyMounts: [{ source: dependencies, target: 'node_modules' }] });
+    assert.equal(result.output.text.trim(), 'ok');
+    assert.deepEqual(await readdir(dependencies), []);
+  });
+
   test('the candidate is copied faithfully, and the source is never modified', async () => {
     const files = {
       'data.txt': 'original\n',
@@ -1413,7 +1464,9 @@ describe('check runner', { skip: SKIP }, () => {
       assert.ok(sequence('--cap-drop', 'ALL'));
       assert.equal(sequence('--unshare-user', '--disable-userns'), sandbox.nestedUserNamespaces === 'disabled');
       assert.ok(sequence('--ro-bind', dirname(dirname(process.execPath)), '/opt/node'));
-      assert.ok(sequence('--ro-bind', dependencies, '/work/node_modules'));
+      // The mount is a directory in the /work tmpfs with its entries bound below it (#280), never one bind of the whole tree.
+      assert.ok(sequence('--perms', '0700', '--dir', '/work/node_modules'));
+      assert.ok(!sequence('--ro-bind', dependencies, '/work/node_modules'));
       assert.ok(sequence('--unshare-all', '--new-session'));
       assert.ok(sequence('--setenv', 'HOME', '/tmp'));
       assert.ok(sequence('--size', String(256 * MIB), '--tmpfs', '/tmp'));
@@ -1427,7 +1480,7 @@ describe('check runner', { skip: SKIP }, () => {
       assert.ok(bwrapArgs[hosts + 1].startsWith(`${scratchRoot}/tinysdd-check-`) && bwrapArgs[hosts + 1].endsWith('/hosts'));
       assert.ok(sequence('--size', String(512 * MIB), '--tmpfs', '/work'));
       assert.ok(!bwrapArgs.includes('--bind'), 'nothing writable is bound from the host');
-      assert.ok(bwrapArgs.indexOf('/work') < bwrapArgs.indexOf(dependencies), 'the dependency mounts go on top of the /work tmpfs');
+      assert.ok(bwrapArgs.indexOf('/work') < bwrapArgs.indexOf('/work/node_modules'), 'the dependency mounts go on top of the /work tmpfs');
       // The wrapper is fixed text and the argv follows it as separate arguments.
       const wrapper = bwrapArgs.lastIndexOf('--') + 1;
       assert.deepEqual(bwrapArgs.slice(wrapper, wrapper + 2), ['/bin/sh', '-c']);
@@ -2108,4 +2161,44 @@ describe('seatbelt check runner (real sandbox-exec)', { skip: REAL_SEATBELT_SKIP
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+test('bubblewrap binds a listed mount entry by entry and keeps the cache folders as scratch (#280)', () => {
+  const base = {
+    binaries: { bwrap: '/usr/bin/bwrap' },
+    nodeRoot: '/opt/node-root',
+    input: '/tmp/scratch/input',
+    limits: CHECK_LIMIT_DEFAULTS,
+    check: { id: 'c1', argv: ['node', 'x.mjs'], executable: '/opt/node/bin/node' },
+    processLimit: 600,
+    nestedUserns: 'disabled',
+  };
+  const source = '/proj/node_modules';
+  const listed = sandboxArguments({
+    ...base,
+    mounts: [{
+      source,
+      target: 'node_modules',
+      entries: [
+        { name: 'pkg', kind: 'bind' },
+        { name: '.vite-temp', kind: 'scratch' },
+        { name: 'core', kind: 'link', text: '../packages/core' },
+      ],
+    }],
+  });
+  const work = listed.slice(listed.indexOf('/work') - 1);
+  const from = work.indexOf('--perms');
+  assert.deepEqual(work.slice(from, from + 14), [
+    '--perms', '0700', '--dir', '/work/node_modules',
+    '--ro-bind', '/proj/node_modules/pkg', '/work/node_modules/pkg',
+    '--perms', '0700', '--dir', '/work/node_modules/.vite-temp',
+    '--symlink', '../packages/core', '/work/node_modules/core',
+  ]);
+  // The mount's own tree is never bound as a whole, so nothing in it is writable.
+  assert.equal(listed.includes(source), false);
+  assert.equal(listed.filter((arg) => arg === '--bind').length, 0);
+  // Without a listing the mount is bound whole and read-only, as before.
+  const whole = sandboxArguments({ ...base, mounts: [{ source, target: 'node_modules' }] });
+  const bind = whole.indexOf(source);
+  assert.deepEqual(whole.slice(bind - 1, bind + 2), ['--ro-bind', source, '/work/node_modules']);
 });

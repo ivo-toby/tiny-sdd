@@ -741,6 +741,41 @@ function linuxPath(git) {
   return ['/opt/node/bin', ...extra, '/usr/bin', '/bin'].join(':');
 }
 
+// Linux counterpart of linkMountEntries (#280). A mount whose top-level entries
+// are known (runCheck lists them) is not bound as one read-only tree: bwrap
+// cannot create a mount point inside a read-only bind, so a cache folder the
+// project does not have (a fresh npm ci has no node_modules/.vite-temp) could
+// never be added. Instead the target is a plain directory in the /work tmpfs,
+// each entry is bound read-only below it, and the cache folders are empty
+// directories in the tmpfs. A top-level link is recreated with the same text, so
+// a workspace link resolves into the work copy. Everything below the top level
+// stays the read-only bind, links inside it included. A mount without a listed
+// entries array is bound whole, as before.
+export async function listMountEntries(source) {
+  const entries = [];
+  for (const entry of await readdir(source, { withFileTypes: true })) {
+    const name = entry.name;
+    if (MOUNT_CACHE_DIRECTORIES.includes(name)) entries.push({ name, kind: 'scratch' });
+    else if (entry.isSymbolicLink()) entries.push({ name, kind: 'link', text: await readlink(join(source, name)) });
+    else if (entry.isDirectory() || entry.isFile()) entries.push({ name, kind: 'bind' });
+  }
+  return entries;
+}
+
+function mountArguments(mount) {
+  const target = `/work/${mount.target}`;
+  if (!Array.isArray(mount.entries)) return ['--ro-bind', mount.source, target];
+  return [
+    '--perms', '0700', '--dir', target,
+    ...mount.entries.flatMap(({ name, kind, text }) => {
+      const to = `${target}/${name}`;
+      if (kind === 'scratch') return ['--perms', '0700', '--dir', to];
+      if (kind === 'link') return ['--symlink', text, to];
+      return ['--ro-bind', `${mount.source}/${name}`, to];
+    }),
+  ];
+}
+
 export function sandboxArguments({ binaries, nodeRoot, input, hosts, mounts, limits, check, processLimit, nestedUserns, docker = null, git = null }) {
   const tmpfsSize = String(limits.tmpfsBytes);
   const dockerArgs = docker === null ? [] : [
@@ -772,7 +807,7 @@ export function sandboxArguments({ binaries, nodeRoot, input, hosts, mounts, lim
     ...(hosts === undefined ? [] : ['--ro-bind', hosts, '/etc/hosts']),
     '--ro-bind', input, '/input',
     '--size', String(limits.scratchBytes), '--tmpfs', '/work',
-    ...mounts.flatMap((mount) => ['--ro-bind', mount.source, `/work/${mount.target}`]),
+    ...mounts.flatMap(mountArguments),
     '--setenv', 'PATH', linuxPath(git), '--setenv', 'HOME', '/tmp', '--setenv', 'CI', '1', '--setenv', 'LANG', 'C.UTF-8',
     ...(git === null ? [] : Object.entries(GIT_ENV).flatMap(([name, value]) => ['--setenv', name, value])),
     ...dockerArgs,
@@ -1075,7 +1110,7 @@ export async function runCheck(options) {
       nodeRoot: request.nodeRoot,
       input,
       hosts,
-      mounts: request.mounts,
+      mounts: await Promise.all(request.mounts.map(async (mount) => ({ ...mount, entries: await listMountEntries(mount.source) }))),
       limits: request.limits,
       check: request.check,
       processLimit: processBaseline + request.limits.maxProcesses,
