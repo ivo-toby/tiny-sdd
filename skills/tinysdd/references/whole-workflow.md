@@ -162,7 +162,7 @@ for one task.
 1. Agent: `tinysdd --json change register --id ID` (no `--update`) registers new
    slices and lists each registered task that differs from the approved slices,
    with its fields, the two paths of a changed brief, context or checks, and the
-   digest. Accepted tasks and tasks with a running launch are listed, not renewed.
+   digest. Changed bytes alone are not listed; `task approve` binds them. Accepted tasks and tasks with a running launch are listed, not renewed.
 2. Operator says yes to the list. Agent: `tinysdd change register --id ID --update
    --by OPERATOR --reason TEXT --digest DIGEST`. It renews the listed open tasks in
    one action (none is renewed if one is invalid). A renewed task loses its approval.

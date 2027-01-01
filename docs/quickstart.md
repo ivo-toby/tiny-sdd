@@ -335,8 +335,10 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
   accept` keep their authority.
 - `change register --update --by OPERATOR --reason TEXT --digest DIGEST` renews
   the open tasks whose registered brief, context, checks, allowed paths, protect
-  entries, preparation list, dependsOn or worker differ from the approved slices,
-  in one action with the new slices. Run it after a run without `--update` has
+  entries, dependsOn or worker differ from the approved slices, or whose preparation
+  file list gained or lost a file (changed bytes alone are not a difference: the
+  approval goes stale and `task approve` binds the new bytes), in one action with
+  the new slices. Run it after a run without `--update` has
   listed the differences and their digest; a digest that no longer matches is
   refused and nothing is written. A renewed task loses its approval and keeps its
   old shape in `revisions`; its `applied` record moves into that revision, and
@@ -346,7 +348,9 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
   renewed task (`WORKER_LAUNCH_RUNNING`) refuses the whole action. An accepted
   task is never renewed; it is listed with `task supersede`. A task whose slice
   names no worker keeps the worker the operator chose. A run that finds no
-  difference changes no task. A foreground `worker run` is not seen by the
+  difference changes no task. The output names the steps in order: `change confirm`
+  when accepted slices wait for it, then `task approve` for each renewed task,
+  dependencies first. A foreground `worker run` is not seen by the
   launch check: stop it first. `--base-run` accepts a run from before the update
   when its changes pass the task's protect, input and preparation rules; it does
   not compare them with the new allowed paths.
