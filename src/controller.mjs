@@ -1836,14 +1836,51 @@ const BLOCKING_PLAN_STATUSES = ['closed', 'active'];
 const sortedList = (values) => [...(values ?? [])].sort();
 const sameList = (left, right) => stableStringify(sortedList(left)) === stableStringify(sortedList(right));
 
-async function registeredCopyDigest(root, path) {
+// The bytes of a registered copy, or null when it does not exist yet.
+async function registeredCopy(root, path) {
   const absolute = await assertInternalPath(root, path.split('/'), { allowMissing: true });
   try {
-    return sha256(await readFile(absolute));
+    return await readFile(absolute);
   } catch (error) {
     if (error?.code === 'ENOENT') return null;
     throw error;
   }
+}
+
+// The checks of a registered copy against the planned ones, per check id: the ids that
+// are new or gone, and for a changed check each field with its old and new value. Null
+// when either text is not a checks manifest; the copy digest then says only that it differs.
+function checkManifestDetail(storedText, plannedText) {
+  const manifest = (text) => {
+    try {
+      const value = JSON.parse(text);
+      return Array.isArray(value?.checks) ? value : null;
+    } catch {
+      return null;
+    }
+  };
+  const stored = storedText === null ? { checks: [] } : manifest(storedText);
+  const planned = manifest(plannedText);
+  if (stored === null || planned === null) return null;
+  const byId = (value) => new Map(value.checks.map((check) => [check.id, check]));
+  const before = byId(stored);
+  const after = byId(planned);
+  const changed = [];
+  for (const id of [...after.keys()].filter((key) => before.has(key)).sort()) {
+    const fields = [...new Set([...Object.keys(before.get(id)), ...Object.keys(after.get(id))])].filter((key) => key !== 'id').sort()
+      .filter((key) => stableStringify(before.get(id)[key] ?? null) !== stableStringify(after.get(id)[key] ?? null))
+      .map((key) => ({ field: key, from: before.get(id)[key] ?? null, to: after.get(id)[key] ?? null }));
+    if (fields.length > 0) changed.push({ id, fields });
+  }
+  const mounts = stableStringify(stored.dependencyMounts ?? null) === stableStringify(planned.dependencyMounts ?? null)
+    ? null
+    : { from: stored.dependencyMounts ?? null, to: planned.dependencyMounts ?? null };
+  return {
+    added: [...after.keys()].filter((key) => !before.has(key)).sort(),
+    removed: [...before.keys()].filter((key) => !after.has(key)).sort(),
+    changed,
+    ...(mounts === null ? {} : { dependencyMounts: mounts }),
+  };
 }
 
 // The fields of one task that differ from its slice. An accepted task is compared on
@@ -1853,10 +1890,12 @@ async function taskPlanChanges(root, task, item, source, accepted, preparationPa
   const changes = {};
   for (const key of COPY_FIELDS) {
     const storedPath = task[key];
-    const from = storedPath === undefined ? null : await registeredCopyDigest(root, storedPath);
+    const stored = storedPath === undefined ? null : await registeredCopy(root, storedPath);
+    const from = stored === null ? null : sha256(stored);
     const to = sha256(source[key].text);
     if (storedPath === item[key] && from === to) continue;
-    changes[key] = { path: item[key], ...(storedPath === item[key] ? {} : { registered: storedPath ?? null }), source: source[key].path, from, to };
+    const detail = key === 'checks' ? checkManifestDetail(stored === null ? null : stored.toString('utf8'), source.checks.text) : undefined;
+    changes[key] = { path: item[key], ...(storedPath === item[key] ? {} : { registered: storedPath ?? null }), source: source[key].path, from, to, ...(detail === undefined ? {} : { detail }) };
   }
   if (!sameList(task.allow, item.allow)) changes.allow = { from: sortedList(task.allow), to: sortedList(item.allow) };
   const storedProtect = task.protect ?? [];
@@ -1910,7 +1949,8 @@ async function replaceAccepted(root, state, task, prefix) {
   if ((await inspectTask(root, state, task)).status === 'accepted') return { message: `${prefix}; further work for it needs a slice with a new id`, command: null };
   const waiting = openDependents(state, task.id);
   if (waiting.length > 0) return { message: `${prefix}; it cannot be superseded while ${waiting.join(', ')} wait for it`, command: null };
-  return { message: prefix, command: `tinysdd task supersede --id ${task.id} --with NEW_ID --by OPERATOR --reason TEXT` };
+  // NEW_ID must be a registered task of the plan: supersede is refused before that.
+  return { message: `${prefix}; to replace it, supersede it once its successor NEW_ID is registered`, command: `tinysdd task supersede --id ${task.id} --with NEW_ID --by OPERATOR --reason TEXT` };
 }
 
 // Read-only. `plan` is the registration plan of the change; `sources` maps each
@@ -1945,7 +1985,8 @@ export async function planRegistrationDiff(projectRoot, state, { feature, plan, 
       named.push({ id: item.id, status: 'accepted', fields, changes, ...await replaceAccepted(root, state, task, 'accepted: it keeps its acceptance and is not renewed') });
       continue;
     }
-    updates.push({ id: item.id, status: 'open', fields, changes });
+    // The applied files of a run that is not accepted stay in the project when the task is renewed.
+    updates.push({ id: item.id, status: 'open', fields, changes, ...(task.applied ? { applied: { runId: task.applied.runId, files: task.applied.files.length } } : {}) });
     for (const launch of await runningLaunches(root, undefined, { taskId: item.id })) {
       named.push({ id: item.id, status: 'active', launch: launch.id, message: `a worker launch ${launch.id} of task ${item.id} is still running; it is refused until it stops`, command: `tinysdd worker stop --id ${launch.id}` });
     }
@@ -1955,9 +1996,20 @@ export async function planRegistrationDiff(projectRoot, state, { feature, plan, 
     const accepted = task.review?.verdict === 'accepted';
     const gone = `no longer in the plan of ${feature}`;
     const waiting = openDependents(state, task.id);
-    named.push({ id: task.id, status: 'removed', accepted, ...(accepted
-      ? await replaceAccepted(root, state, task, gone)
-      : { message: waiting.length > 0 ? `${gone}; close it after --update, once ${waiting.join(', ')} no longer wait for it` : gone, command: `tinysdd task close --id ${task.id} --by OPERATOR --reason TEXT` }) });
+    // The printed command is one the CLI accepts at that moment, or the text says what comes first.
+    const after = waiting.length > 0 ? `after --update, ` : '';
+    const blocked = waiting.length > 0 ? ` (${waiting.join(', ')} wait for it until then)` : '';
+    let outcome;
+    if (accepted && (await inspectTask(root, state, task)).status === 'accepted') {
+      outcome = { message: `${gone}; it is accepted, and an accepted task cannot be closed or superseded while its acceptance is current`, command: null };
+    } else if (accepted) {
+      outcome = { message: `${gone}; ${after}supersede it with a task of the plan${blocked}: tinysdd task supersede --id ${task.id} --with SUCCESSOR --by OPERATOR --reason TEXT`, command: null };
+    } else if (waiting.length > 0) {
+      outcome = { message: `${gone}; ${after}close it: tinysdd task close --id ${task.id} --by OPERATOR --reason TEXT${blocked}`, command: null };
+    } else {
+      outcome = { message: gone, command: `tinysdd task close --id ${task.id} --by OPERATOR --reason TEXT` };
+    }
+    named.push({ id: task.id, status: 'removed', accepted, ...outcome });
   }
   const list = {
     feature,
@@ -2052,6 +2104,7 @@ export async function applyPlanUpdate(projectRoot, options = {}) {
     for (const update of diff.updates) {
       const task = state.tasks[update.id];
       const shape = shapes.get(update.id);
+      if (task.applied) warnings.push({ taskId: update.id, message: `task ${update.id}: its applied files of run ${task.applied.runId} (${task.applied.files.length} file(s)) are still in the project; the renewal does not revert them` });
       const validated = await validateTaskInputs(root, shape);
       if (validated.preparation.length > 0) shape.preparation = validated.preparation;
       else delete shape.preparation;
@@ -2083,13 +2136,20 @@ export async function applyPlanUpdate(projectRoot, options = {}) {
       for (const message of sizing.warnings) warnings.push({ taskId: id, message });
     }
     // Every planned task that still needs an approval, also one an earlier run without --update registered.
-    const pending = plan.map((item) => item.id).filter((id) => !state.tasks[id].closure && !state.tasks[id].approval && state.tasks[id].review?.verdict !== 'accepted');
+    // A task needs an approval when it has none or the one it has is stale (a blocked task can be stale too).
+    const pending = [];
+    for (const item of plan) {
+      const task = state.tasks[item.id];
+      if (task.closure || task.review?.verdict === 'accepted') continue;
+      if (!task.approval || !(await inspectTask(root, state, task)).approvalFresh) pending.push(item.id);
+    }
     const approvalOrder = dependenciesFirst(pending, (id) => state.tasks[id].dependsOn);
     return {
       updated: diff.updates.map((item) => item.id),
       registered: diff.news,
       alreadyRegistered: diff.alreadyRegistered,
       approvalOrder,
+      stillDiffering: diff.named.filter((item) => item.status === 'accepted'),
       digest,
       warnings,
     };

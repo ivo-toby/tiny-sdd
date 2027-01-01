@@ -284,7 +284,8 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
 - `change register --update --by OPERATOR --reason TEXT --digest DIGEST` renews
   the open tasks whose registered brief, context, checks, allowed paths, protect
   entries, dependsOn or worker differ from the approved slices, or whose preparation
-  file list gained or lost a file (changed bytes alone are not a difference),
+  file list gained or lost a file (changed bytes alone are not a difference; a changed
+  check is listed by id with its fields),
   in one action with the new slices. Run it after a run without `--update` has
   listed the differences and their digest; a digest that no longer matches is
   refused and nothing is written. A renewed task loses its approval and keeps its

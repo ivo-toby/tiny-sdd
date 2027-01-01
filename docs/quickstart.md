@@ -348,7 +348,7 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
   renewed task (`WORKER_LAUNCH_RUNNING`) refuses the whole action. An accepted
   task is never renewed; it is listed with `task supersede`. A task whose slice
   names no worker keeps the worker the operator chose. A run that finds no
-  difference changes no task. The output names the steps in order: `change confirm`
+  difference changes no task. A changed check is listed by id with its changed fields (a long argv is shortened in the middle); a cited file that cannot be read is a plan problem that `status` and `change status` name while still succeeding. The output names the steps in order: `change confirm`
   when accepted slices wait for it, then `task approve` for each renewed task,
   dependencies first. A foreground `worker run` is not seen by the
   launch check: stop it first. `--base-run` accepts a run from before the update

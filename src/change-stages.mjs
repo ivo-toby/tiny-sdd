@@ -503,18 +503,27 @@ export async function changeStatus(projectRoot, options = {}) {
       : null;
   }
   // A re-cut plan that the registered tasks do not follow yet: name the next step, even when every document is approved.
-  const differences = await planDifferences(root, id);
-  // Before the first registration every slice is new; that is no difference from registered tasks.
-  const anyRegistered = view.registration.registered.length > 0 || (differences?.named.length ?? 0) > 0;
-  if (differences !== null && anyRegistered && differences.updates.length + differences.named.length + differences.news.length > 0) {
-    view.registration.differences = {
-      digest: differences.digest,
-      open: differences.updates.map((item) => item.id),
-      named: differences.named.map((item) => ({ id: item.id, status: item.status })),
-      news: differences.news,
-    };
-    // An accepted difference alone is nothing `change register` can resolve, so it must not hide the next step.
-    if (differences.updates.length + differences.news.length > 0 || differences.named.some((item) => item.status !== 'accepted' && item.accepted !== true)) view.next = 'register';
+  // A plan that cannot be read is shown as a problem, and the next step is to fix the slices, never to run tasks.
+    const differences = await planDifferences(root, id);
+  if (differences?.problem) {
+    view.registration.problem = differences.problem;
+    if (view.stage !== 'accepted') view.next = 'fix-slices';
+  } else if (differences !== null) {
+    const count = differences.updates.length + differences.named.length + differences.news.length;
+    // Before the first registration every slice is new; that is no difference from registered tasks.
+    const anyRegistered = view.registration.registered.length > 0 || differences.named.length > 0;
+    if (anyRegistered && count > 0) {
+      view.registration.differences = {
+        digest: differences.digest,
+        open: differences.updates.map((item) => item.id),
+        named: differences.named.map((item) => ({ id: item.id, status: item.status })),
+        news: differences.news,
+      };
+      // A planned slice with a closed id needs a new id in the slices first; register refuses it until then.
+      if (differences.named.some((item) => item.status === 'closed')) view.next = 'fix-slices';
+      // An accepted difference alone is nothing change register can resolve, so it must not hide the next step.
+      else if (differences.updates.length + differences.news.length > 0 || differences.named.some((item) => item.status !== 'accepted' && item.accepted !== true)) view.next = 'register';
+    }
   }
   return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, ...view, confirmation: await confirmationView(root, state, id) };
 }
@@ -605,7 +614,15 @@ export async function skipChangeDocument(projectRoot, options = {}) {
 
 // What the plan diff names, as the operator reads it: one entry per task.
 function describeDifference(item) {
-  return { id: item.id, status: item.status, fields: item.fields ?? [], changes: item.changes ?? null, ...(item.message === undefined ? {} : { message: item.message }), ...(item.command === undefined || item.command === null ? {} : { command: item.command }) };
+  return {
+    id: item.id,
+    status: item.status,
+    fields: item.fields ?? [],
+    changes: item.changes ?? null,
+    ...(item.message === undefined ? {} : { message: item.message }),
+    ...(item.command === undefined || item.command === null ? {} : { command: item.command }),
+    ...(item.applied === undefined ? {} : { applied: item.applied }),
+  };
 }
 
 function plannedSources(validated) {
@@ -619,18 +636,48 @@ function plannedSources(validated) {
 
 /** Differences between the registered tasks and the approved slices, or null while a document is not settled. Reads only. */
 export async function planDifferences(projectRoot, id) {
+  let root = projectRoot;
   try {
-    const root = await canonicalProjectRoot(projectRoot);
+    root = await canonicalProjectRoot(projectRoot);
     const state = await readControllerState(root);
     const events = await readEvents(root);
     const view = await inspect(root, id, state, events);
     if (!CHANGE_DOCUMENTS.every((doc) => settled(view.documents[doc]))) return null;
     const validated = await validateDocument(root, id, 'slices');
     return await planRegistrationDiff(root, state, { feature: id, plan: validated.registrationPlan, sources: plannedSources(validated) });
+  } catch (error) {
+    // The plan cannot be checked: its code, message and slice are shown, and nothing else changes.
+    return { problem: await planProblem(root, id, error) };
+  }
+}
+
+// The code, the message and the slice of a plan that cannot be checked. The slice is the one
+// whose brief, context, checks or cited resource the message names, when there is one.
+async function planProblem(root, id, error) {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = typeof error?.code === 'string' ? error.code : 'CHANGE_PLAN_UNCHECKED';
+  return { code, message, slice: await sliceNamedIn(root, id, message) };
+}
+
+async function readJsonIfPresent(root, path) {
+  try {
+    return JSON.parse(await readFile(join(root, ...path.split('/')), 'utf8'));
   } catch {
-    // A change that cannot be read is reported by change status and change validate, not by the status that asks.
     return null;
   }
+}
+
+async function sliceNamedIn(root, id, message) {
+  const descriptor = await readJsonIfPresent(root, paths(id).change);
+  for (const path of Array.isArray(descriptor?.slices) ? descriptor.slices : []) {
+    const slice = await readJsonIfPresent(root, path);
+    if (typeof slice?.id !== 'string') continue;
+    const context = typeof slice.context === 'string' ? await readJsonIfPresent(root, slice.context) : null;
+    const resources = (Array.isArray(context?.resources) ? context.resources : []).map((resource) => resource?.path);
+    const named = [slice.brief, slice.context, slice.checks, ...resources].filter((value) => typeof value === 'string');
+    if (named.some((value) => message.includes(value))) return slice.id;
+  }
+  return null;
 }
 
 /**
@@ -702,6 +749,7 @@ export async function registerChange(projectRoot, options = {}) {
       alreadyRegistered: done.alreadyRegistered,
       updated: done.updated,
       approvalOrder: done.approvalOrder,
+      stillDiffering: done.stillDiffering.map(describeDifference),
       confirmation: waiting.tasks.length > 0 ? { digest: waiting.digest, tasks: waiting.tasks.map((item) => item.id) } : null,
       differences: [],
       digest: done.digest,

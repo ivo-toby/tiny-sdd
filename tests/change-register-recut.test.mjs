@@ -7,8 +7,8 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-import { approveTask, assertPlanGraph, closeTask, controllerStatus, initProject, planRegistrationDiff, updateTask } from '../src/controller.mjs';
-import { accept, EVIDENCE, taskOf, writeFiles } from './helpers/acceptance-run.mjs';
+import { applyTask, approveTask, assertPlanGraph, closeTask, controllerStatus, initProject, planRegistrationDiff, updateTask } from '../src/controller.mjs';
+import { accept, EVIDENCE, fakeRun, nextRun, rawState, taskOf, writeFiles } from './helpers/acceptance-run.mjs';
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL('../bin/tinysdd.mjs', import.meta.url));
@@ -275,6 +275,9 @@ test('change register --update: an accepted task that differs is named, not rene
     const before = await snapshot(root);
     const done = await register(root, ...updateArgs(listed.digest));
     assert.deepEqual(done.updated, []);
+    assert.deepEqual(done.stillDiffering.map((item) => [item.id, item.status]), [['broker-s1', 'accepted']]);
+    // s3 is stale (its bytes changed) and not renewed; s4 and s5a were never approved: all three need an approval, dependencies first.
+    assert.deepEqual(done.approvalOrder, ['broker-s3', 'broker-s4', 'broker-s5a']);
     const after = await snapshot(root);
     assert.equal(after['.tinysdd/tasks/broker-s1.md'], before['.tinysdd/tasks/broker-s1.md']);
     assert.equal((await stateOf(root, 'broker-s1')).review.verdict, 'accepted');
@@ -493,7 +496,7 @@ test('change register prints one line per task, names the file list of the chang
     await approveDoc(root, 'slices');
     const listed = await human(root, 'change', 'register', '--id', ID);
     const lines = listed.split('\n');
-    assert.ok(lines.includes('  broker-s3 (open): brief: .tinysdd/tasks/broker-s3.md vs changes/broker-recut/slices/s3/brief.md; allow: -src/s3-queue.mjs; file list of the change (4 new)'), listed);
+    assert.ok(lines.includes('  broker-s3 (open): brief: the registered copy .tinysdd/tasks/broker-s3.md is replaced by changes/broker-recut/slices/s3/brief.md; allow: -src/s3-queue.mjs; file list of the change (4 new)'), listed);
     assert.ok(lines.includes('  broker-s4 (open): also waits for broker-s3b'), listed);
     assert.ok(lines.includes('  broker-s5a (open): also waits for broker-s3b'), listed);
     assert.equal(listed.split('file list of the change').length - 1, 1, 'the file list is named once');
@@ -592,5 +595,214 @@ test('an accepted difference names no command that would be refused and does not
     assert.notEqual(view.next, 'register');
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+// The command a printed line shows, as argv after `tinysdd`, with the placeholders the operator fills in.
+const argvOf = (command) => command.replace(/ \(.*$/u, '').split(' ').slice(1).map((token) => (token === 'OPERATOR' ? 'operator' : token === 'TEXT' ? 'reason text' : token));
+const printed = (output, prefix) => output.split('\n').find((line) => line.startsWith(prefix));
+
+// Approve a task, apply a fake run of it and stop there: the run is applied, not accepted.
+async function applyWithoutReview(root, id) {
+  await approveTask(root, { id, by: 'operator', reason: 'scope' });
+  const state = await rawState(root);
+  const allow = state.tasks[id].allow;
+  const run = nextRun();
+  const designPath = `changes/${state.tasks[id].feature}/design.md`;
+  const shared = { [designPath]: await readFile(join(root, designPath), 'utf8') };
+  const held = {};
+  for (const path of allow) {
+    const content = await readFile(join(root, path), 'utf8').catch(() => undefined);
+    if (content !== undefined) held[path] = content;
+  }
+  await fakeRun(root, run, { taskId: id, before: { ...shared, ...held }, after: { ...shared, ...Object.fromEntries(allow.map((path) => [path, `${id}\n`])) } });
+  await applyTask(root, { id, run, by: 'operator' });
+  return run;
+}
+
+test('every command that the register and the update print is accepted when it is printed, in the order printed', async () => {
+  const root = await registeredScenario();
+  try {
+    await acceptedAndOpen(root);
+    await recut(root);
+    await approveDoc(root, 'slices');
+    const listed = await human(root, 'change', 'register', '--id', ID);
+    const renew = printed(listed, 'To renew the open task(s)');
+    const update = await human(root, ...argvOf(renew.slice(renew.indexOf(': tinysdd ') + 2)));
+    const steps = update.trim().split('\n').filter((line) => /^  \d\. /u.test(line));
+    assert.equal(steps.length, 2, update);
+    // Step 1 is the confirmation that the accepted slices wait for.
+    await human(root, ...argvOf(steps[0].replace(/^  1\. /u, '')));
+    // Step 2 approves in the printed order. A task is refused until every task it waits for is accepted.
+    const approveIds = [...steps[1].matchAll(/(?:--id |then )(broker-[\w-]+)/gu)].map((match) => match[1]);
+    assert.deepEqual(approveIds, ['broker-s3', 'broker-s3b', 'broker-s4', 'broker-s5a']);
+    await ok(root, 'task', 'approve', '--id', 'broker-s3', '--by', 'operator', '--reason', 'scope');
+    await ok(root, 'task', 'approve', '--id', 'broker-s3b', '--by', 'operator', '--reason', 'scope');
+    const blocked = await refused(root, 'PREREQUISITES_NOT_ACCEPTED', 'task', 'approve', '--id', 'broker-s4', '--by', 'operator', '--reason', 'scope');
+    assert.match(blocked.message, /broker-s3, broker-s3b/u);
+    await accept(root, 'broker-s3');
+    await accept(root, 'broker-s3b');
+    await ok(root, 'task', 'approve', '--id', 'broker-s4', '--by', 'operator', '--reason', 'scope');
+    await accept(root, 'broker-s4');
+    await ok(root, 'task', 'approve', '--id', 'broker-s5a', '--by', 'operator', '--reason', 'scope');
+    assert.equal((await taskOf(root, 'broker-s5a')).status, 'ready');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a removed slice with open dependents is named with the order: close it after the update, and the printed close is then accepted', async () => {
+  const root = await registeredScenario();
+  try {
+    await acceptedAndOpen(root);
+    // s3 leaves the plan, and s4 no longer waits for it.
+    const change = await readJson(root, `${CHANGE_DIR}/change.json`);
+    change.slices = change.slices.filter((path) => !path.includes('/s3/'));
+    await writeJson(root, `${CHANGE_DIR}/change.json`, change);
+    const s4 = await readJson(root, `${CHANGE_DIR}/slices/s4/slice.json`);
+    s4.dependsOn = ['broker-s1'];
+    await writeJson(root, `${CHANGE_DIR}/slices/s4/slice.json`, s4);
+    await approveDoc(root, 'slices');
+    const listed = await human(root, 'change', 'register', '--id', ID);
+    const removed = printed(listed, '  broker-s3 (removed)');
+    assert.equal(removed, '  broker-s3 (removed): no longer in the plan of broker-recut; after --update, close it: tinysdd task close --id broker-s3 --by OPERATOR --reason TEXT (broker-s4 wait for it until then)');
+    // Before the update the printed close is refused, as the text says.
+    const refusedClose = await refused(root, 'TASK_HAS_DEPENDENTS', 'task', 'close', '--id', 'broker-s3', '--by', 'operator', '--reason', 'removed from the plan');
+    assert.match(refusedClose.message, /broker-s4/u);
+    const digest = (await changeStatus(root)).registration.differences.digest;
+    await register(root, ...updateArgs(digest));
+    await ok(root, 'task', 'close', '--id', 'broker-s3', '--by', 'operator', '--reason', 'removed from the plan');
+    assert.equal((await stateOf(root, 'broker-s3')).closure.kind, 'closed');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('an open task whose only change is the file list says so, and no line ends with an empty description', async () => {
+  const root = await registeredScenario();
+  try {
+    await acceptedAndOpen(root);
+    await recut(root);
+    // s4 and s5a keep their dependencies: the re-cut changes only their file list.
+    const s4 = await readJson(root, `${CHANGE_DIR}/slices/s4/slice.json`);
+    s4.dependsOn = ['broker-s1', 'broker-s3'];
+    await writeJson(root, `${CHANGE_DIR}/slices/s4/slice.json`, s4);
+    const s5 = await readJson(root, `${CHANGE_DIR}/slices/s5a/slice.json`);
+    s5.dependsOn = ['broker-s4'];
+    await writeJson(root, `${CHANGE_DIR}/slices/s5a/slice.json`, s5);
+    await approveDoc(root, 'slices');
+    const listed = await human(root, 'change', 'register', '--id', ID);
+    const lines = listed.split('\n');
+    assert.ok(lines.includes('  broker-s4 (open): file list of the change (named above)'), listed);
+    assert.ok(lines.includes('  broker-s5a (open): file list of the change (named above)'), listed);
+    assert.equal(lines.some((line) => /\(open\): *$/u.test(line)), false, 'no open line is empty');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a changed check names its id and the changed fields, with a long argv shortened in the middle', async () => {
+  const root = await registeredScenario();
+  try {
+    await acceptedAndOpen(root);
+    const path = `${CHANGE_DIR}/slices/s3/checks.json`;
+    const checks = await readJson(root, path);
+    checks.checks[0].argv = ['node', `--conditions=${'z'.repeat(160)}`, 'tests/s3-backend.test.mjs'];
+    checks.checks[0].timeoutMs = 90000;
+    checks.checks.push({ id: 'lint-s3', argv: ['node', '--check', 'src/s3-backend.mjs'], timeoutMs: 1000, criteria: ['C1'] });
+    await writeJson(root, path, checks);
+    await approveDoc(root, 'slices');
+    const listed = await human(root, 'change', 'register', '--id', ID);
+    const line = printed(listed, '  broker-s3 (open): ');
+    assert.equal(line, '  broker-s3 (open): check lint-s3 is new; check s3-check changed: argv node tests/s3-backend.test.mjs -> node --conditions=' + 'z'.repeat(32) + ' … ' + 'z'.repeat(24) + ' tests/s3-backend.test.mjs; timeoutMs 120000 -> 90000');
+    assert.equal(line.includes('the registered copy .tinysdd/tasks/broker-s3.checks.json'), false, 'the checks line names checks, not the copy path');
+    const detail = (await register(root)).differences.find((item) => item.id === 'broker-s3').changes.checks.detail;
+    assert.deepEqual(detail.added, ['lint-s3']);
+    assert.equal(detail.changed[0].id, 's3-check');
+    assert.deepEqual(detail.changed[0].fields.map((field) => field.field), ['argv', 'timeoutMs']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('an accepted task that still differs after the update is named in one line, as the list names it', async () => {
+  const root = await registeredScenario();
+  try {
+    await accept(root, 'broker-s1');
+    const brief = join(root, CHANGE_DIR, 'slices', 's1', 'brief.md');
+    await writeFile(brief, `${await readFile(brief, 'utf8')}\nA note added after acceptance.\n`);
+    await approveDoc(root, 'slices');
+    const digest = (await changeStatus(root)).registration.differences.digest;
+    const update = await human(root, 'change', 'register', '--id', ID, ...updateArgs(digest));
+    const lines = update.split('\n');
+    const header = lines.indexOf('Still differs, not renewed by this update:');
+    assert.ok(header >= 0, update);
+    assert.match(lines[header + 1], /^  broker-s1 \(accepted, not renewed\): brief: the registered copy .+ is replaced by changes\/broker-recut\/slices\/s1\/brief\.md; accepted: it keeps its acceptance and is not renewed; it cannot be superseded while broker-s4 wait for it$/u, update);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('an open task with an applied run that is not accepted says its files stay in the project, in the list and in the update', async () => {
+  const root = await registeredScenario();
+  try {
+    const run = await applyWithoutReview(root, 'broker-s3');
+    await recut(root);
+    await approveDoc(root, 'slices');
+    const listed = await human(root, 'change', 'register', '--id', ID);
+    const line = printed(listed, '  broker-s3 (open): ');
+    assert.match(line, new RegExp(`applied files of run ${run} \\(\\d+ file\\(s\\)\\) stay in the project`, 'u'), line);
+    const done = await register(root, ...updateArgs((await changeStatus(root)).registration.differences.digest));
+    assert.ok(done.warnings.some((warning) => warning.taskId === 'broker-s3' && warning.message.startsWith(`task broker-s3: its applied files of run ${run} `)), JSON.stringify(done.warnings));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a cited file that cannot be read is a plan problem: status still succeeds, and the next step is not run-tasks', async () => {
+  const root = await registeredScenario();
+  try {
+    await acceptedAndOpen(root);
+    await rm(join(root, 'src', 'entrypoint.mjs'), { force: true });
+    const view = await changeStatus(root);
+    assert.equal(view.registration.problem.code, 'CHANGE_DOC_INVALID');
+    assert.equal(view.registration.problem.slice, 'broker-s1');
+    assert.match(view.registration.problem.message, /selected context resource is not readable: src\/entrypoint\.mjs/u);
+    assert.equal(view.next, 'fix-slices');
+    const status = await ok(root, 'status');
+    assert.equal(status.planProblems[0].feature, ID);
+    assert.equal(status.planProblems[0].slice, 'broker-s1');
+    const text = await human(root, 'status');
+    assert.match(text, /Change broker-recut: the plan cannot be checked \(CHANGE_DOC_INVALID: slices is not valid: selected context resource is not readable: src\/entrypoint\.mjs; slice broker-s1\); fix it, then run tinysdd change validate --id broker-recut\./u);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('worker start warns about a ready task that differs from the approved plan, after task approve, and starts its launch', async () => {
+  const root = await registeredScenario();
+  const agentDir = await mkdtemp(join(CANONICAL_TMP, 'tinysdd-recut-agent-'));
+  let launch;
+  try {
+    await acceptedAndOpen(root);
+    await recut(root);
+    await approveDoc(root, 'slices');
+    // The approval binds the plan as it is stored: the task is ready, and the plan still differs.
+    await approveTask(root, { id: 'broker-s3', by: 'operator', reason: 'scope' });
+    await writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { titan: { api: 'openai-completions', baseUrl: 'http://127.0.0.1:9/v1', models: [{ id: 'qwen-bare', reasoning: false }] } } }));
+    await writeFile(join(root, '.tinysdd', 'config.json'), JSON.stringify({ schemaVersion: 1, defaultWorker: 'qwen', workers: { qwen: { type: 'pi', provider: 'titan', model: 'qwen-bare' } } }));
+    const completed = await exec(process.execPath, [cli, '--json', '--project', root, 'worker', 'start', '--task', 'broker-s3'], { env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, TYPESAFE_API_KEY: 'stub' } });
+    const result = JSON.parse(completed.stdout);
+    launch = result.data;
+    assert.equal(result.ok, true);
+    assert.ok(result.data.warnings.includes(`task broker-s3 differs in brief, allow, protect, preparation from the approved plan of change ${ID}; run tinysdd change register --id ${ID} to list the differences`), JSON.stringify(result.data.warnings));
+  } finally {
+    if (launch?.pid) {
+      try { process.kill(launch.pid, 'SIGTERM'); } catch { /* the launcher may have exited */ }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      try { process.kill(launch.pid, 'SIGKILL'); } catch { /* the launcher may have exited */ }
+    }
+    await rm(root, { recursive: true, force: true });
+    await rm(agentDir, { recursive: true, force: true });
   }
 });
