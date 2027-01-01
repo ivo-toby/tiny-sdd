@@ -630,7 +630,7 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
     for (const filePath of [...value.implementationFiles, ...value.sliceTests].filter(isReviewEvidencePath)) {
       const message = `slice ${value.id} allows ${filePath}, which is review evidence under docs/reviews/ that task apply never writes`;
       if (!registered.get(value.id)?.allow?.includes(filePath)) throw tinyError('REVIEW_PATH_IN_SLICE', message, { sliceId: value.id, path: filePath });
-      registrationWarnings.push({ code: 'REVIEW_PATH_IN_SLICE', message: `${message}; the registered task keeps it, and a run that changes it is refused. Remove it with task update --allow while the slice is open`, details: { sliceId: value.id, path: filePath } });
+      registrationWarnings.push({ code: 'REVIEW_PATH_IN_SLICE', message: `${message}; the registered task keeps it, and a run that changes it is refused. While the slice is open, remove it from the slice descriptor and with task update --allow`, details: { sliceId: value.id, path: filePath } });
     }
     addRead(files, descriptorFile);
     const brief = await readBounded(root, value.brief, { label: `slice ${value.id} brief` });

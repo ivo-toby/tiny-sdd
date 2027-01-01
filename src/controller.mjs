@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, sep } from 'node:path';
 import { constants as fsConstants, existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import {
@@ -2255,7 +2255,7 @@ async function missingDirectories(root, absolute) {
 }
 
 function shellWord(value) {
-  return /^[\w./@:-]+$/u.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+  return /^[\w./@:,-]+$/u.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 // A new allow entry may not name review evidence, because task apply would
@@ -2280,7 +2280,16 @@ async function applyTaskWithinState(root, state, task, { id, by, runId, exclude 
   // write. A revision's workspaces carry the project held at its dispatch;
   // only the retained lineage union is applicable.
   const recorded = new Set(lineage.flatMap((run) => run.result.changedPaths.map((change) => change.path)));
-  const unknown = exclude.filter((path) => !recorded.has(path));
+  // A review-evidence directory leaves out the extra paths under it, so a file
+  // name that --exclude cannot spell can still be left out (#301).
+  // docs/reviews may itself be a symlink; its target holds the same evidence.
+  const target = await realpath(join(root, 'docs', 'reviews')).catch(() => undefined);
+  const linked = target?.startsWith(`${root}${sep}`) ? target.slice(root.length + 1).split(sep).join('/') : undefined;
+  const isEvidence = (path) => isReviewEvidencePath(path) || (linked !== undefined && (path === linked || path.startsWith(`${linked}/`)));
+  const covered = (entry) => [...recorded].filter((path) => path === entry
+    || (isEvidence(entry) && !task.allow.includes(path) && path.startsWith(`${entry}/`)));
+  const skipped = new Set(exclude.flatMap(covered));
+  const unknown = exclude.filter((entry) => covered(entry).length === 0);
   if (unknown.length > 0) {
     throw tinyError('APPLY_EXCLUDE_UNKNOWN', `--exclude names paths run ${finalRun.id} did not change: ${unknown.join(', ')}; nothing was written`, { paths: unknown, runId: finalRun.id });
   }
@@ -2292,19 +2301,20 @@ async function applyTaskWithinState(root, state, task, { id, by, runId, exclude 
   // run that changes such a path is refused unless --exclude leaves it out. An
   // allowed path cannot be excluded, so a changed one is a plan error instead.
   // A path that no run changed does not block apply, even when the plan allows it.
-  const reviewPaths = [...recorded].filter((path) => isReviewEvidencePath(path) && !exclude.includes(path)).sort();
+  const reviewPaths = [...recorded].filter((path) => isEvidence(path) && !skipped.has(path)).sort();
   const reviewAllowed = reviewPaths.filter((path) => task.allow.includes(path));
   if (reviewAllowed.length > 0) {
-    const others = task.allow.filter((path) => !isReviewEvidencePath(path));
-    const fix = `tinysdd task update --id ${id} --allow ${others.length > 0 ? others.join(',') : '<another path>'} --by OPERATOR --reason "..."`;
+    const others = task.allow.filter((path) => !isEvidence(path));
+    const fix = `tinysdd task update --id ${id} --allow ${others.length > 0 ? shellWord(others.join(',')) : '<another path>'} --by OPERATOR --reason "..."`;
     throw tinyError('APPLY_REVIEW_PATH', `run ${finalRun.id} changes ${reviewAllowed.join(', ')}, an allowed path of task ${id} that task apply never writes; nothing was written. Remove it from the plan with ${fix}, then dispatch a new run`, { paths: reviewAllowed, runId: finalRun.id, allowed: true });
   }
   if (reviewPaths.length > 0) {
-    const leave = [...new Set([...exclude, ...reviewPaths])].sort();
-    const command = `tinysdd task apply --id ${id} --run ${finalRun.id} --by ${shellWord(by)} --exclude ${leave.join(',')}`;
+    const spellable = (path) => path === path.trim() && !/[,*?\[\]{}\\]/u.test(path);
+    const leave = [...new Set([...exclude, ...reviewPaths.map((path) => spellable(path) ? path : isReviewEvidencePath(path) ? path.split('/').slice(0, 2).join('/') : linked)])].sort();
+    const command = `tinysdd task apply --id ${id} --run ${finalRun.id} --by ${shellWord(by)} --exclude ${shellWord(leave.join(','))}`;
     throw tinyError('APPLY_REVIEW_PATH', `run ${finalRun.id} changes ${reviewPaths.join(', ')}; task apply never writes review evidence or .tinysdd, so nothing was written. To apply the rest, leave these out: ${command}`, { paths: reviewPaths, runId: finalRun.id });
   }
-  const applicable = [...recorded].filter((path) => !exclude.includes(path)).sort();
+  const applicable = [...recorded].filter((path) => !skipped.has(path)).sort();
   const after = new Map();
   for (const path of applicable) after.set(path, await readRunFile(root, finalRun.id, 'workspace-after', path));
   const current = new Map();
