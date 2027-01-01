@@ -3,17 +3,19 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertExactKeys, assertPlainObject, digestJson, tinyError } from './fs-utils.mjs';
+import { DEFAULT_MAX_CHECK_RUNS, DEFAULT_MAX_TOOL_CALLS, DEFAULT_TIMEOUT_MS, LIMIT_MAX } from './limits.mjs';
 
 // Optional registry fields on a worker profile (#123). They describe the exact
 // configuration a profile was measured on and the measured results. Worker runs
 // apply `model.contextWindow`, `responseBudget.maxTokens` and `limits`.
 export const REGISTRY_PROFILE_KEYS = ['status', 'model', 'limits', 'responseBudget', 'benchmarks'];
 export const PROFILE_STATUSES = ['proposed', 'baseline', 'tested-improved', 'tested-inconclusive'];
+// Statuses whose limits and benchmark cards come from measured exercises.
+export const PROFILE_MEASURED_STATUSES = ['baseline', 'tested-improved', 'tested-inconclusive'];
 
 const MODEL_KEYS = ['route', 'family', 'quantization', 'server', 'contextWindow', 'parallel', 'note'];
 const SERVER_KEYS = ['id', 'version'];
-const LIMIT_KEYS = ['timeoutMs', 'firstWriteMs', 'maxToolCalls', 'maxCheckRuns'];
-const LIMIT_MAX = { timeoutMs: 3_600_000, firstWriteMs: 3_600_000, maxToolCalls: 100, maxCheckRuns: 20 };
+const LIMIT_KEYS = ['timeoutMs', 'firstWriteMs', 'idleMs', 'maxToolCalls', 'maxCheckRuns'];
 const RESPONSE_BUDGET_KEYS = ['maxTokens'];
 const CARD_KEYS = [
   'suite', 'harness', 'date', 'variant', 'split', 'run', 'settings', 'exercises', 'validExercises',
@@ -73,6 +75,9 @@ function validateLimits(raw, label) {
   const limits = copyKnown(raw, label, LIMIT_KEYS, (key, value, path) => positiveInt(value, path, LIMIT_MAX[key]));
   if (limits.firstWriteMs !== undefined && limits.timeoutMs !== undefined && limits.firstWriteMs >= limits.timeoutMs) {
     invalid(`${label}.firstWriteMs must be below timeoutMs`);
+  }
+  if (limits.idleMs !== undefined && limits.timeoutMs !== undefined && limits.idleMs > limits.timeoutMs) {
+    invalid(`${label}.idleMs must not exceed timeoutMs`);
   }
   return limits;
 }
@@ -267,21 +272,58 @@ export async function findProfileById(projectRoot, id, { env = process.env } = {
   return matches[0];
 }
 
-// A profile's limits are the measured configuration, not a binding one (#174):
-// they become defaults, and a worker's explicit limits win. The
-// firstWriteMs < timeoutMs invariant still holds for the merged result.
-// `limits` are already validated, so defaulted keys can be present without
-// being explicit; only `explicitKeys` count as worker choices.
-export function applyProfileLimits(limits, profileLimits, explicitKeys, { worker, profile }) {
+// A profile's limits are the measured configuration, not a binding one (#174).
+// Whether a profile is measured uses the status rule; a profile with no status
+// but with benchmark cards counts as measured, and one with neither applies as written.
+export function isMeasuredProfile(profile) {
+  if (profile?.status !== undefined) return PROFILE_MEASURED_STATUSES.includes(profile.status);
+  return Array.isArray(profile?.benchmarks) && profile.benchmarks.length > 0;
+}
+
+// The limits a real worker run uses, from the profile's values. `limits` already
+// carries the run defaults for every key it does not set. Precedence: the worker's
+// explicit value; an unmeasured profile's value as written; a measured profile's
+// value, which can raise a default but never lower it (its exercises are small),
+// and never supplies a firstWriteMs watchdog (there is no default to raise).
+// `explicitKeys` are the worker's own keys; only they count as worker choices.
+export function applyProfileLimits(limits, profileLimits, explicitKeys, { worker, profile, measured = false }) {
   const merged = { ...limits };
   const provenance = {};
   for (const [key, value] of Object.entries(profileLimits)) {
-    const explicit = explicitKeys.includes(key);
-    merged[key] = explicit ? limits[key] : value;
-    provenance[key] = { measured: value, effective: merged[key], source: explicit ? 'worker' : 'profile' };
+    if (explicitKeys.includes(key)) {
+      provenance[key] = { measured: value, effective: limits[key], source: 'worker' };
+    } else if (!measured) {
+      merged[key] = value;
+      provenance[key] = { measured: value, effective: value, source: 'profile' };
+    } else if (key === 'firstWriteMs') {
+      provenance[key] = { measured: value, effective: null, source: 'default' };
+    } else {
+      const raised = value > limits[key];
+      merged[key] = raised ? value : limits[key];
+      provenance[key] = { measured: value, effective: merged[key], source: raised ? 'profile' : 'default' };
+    }
   }
-  if (merged.firstWriteMs !== undefined && merged.timeoutMs !== undefined && merged.firstWriteMs >= merged.timeoutMs) {
+  if (typeof merged.firstWriteMs === 'number' && typeof merged.timeoutMs === 'number' && merged.firstWriteMs >= merged.timeoutMs) {
     throw tinyError('PROFILE_LIMIT_CONFLICT', `worker ${worker}: firstWriteMs ${merged.firstWriteMs} must stay below timeoutMs ${merged.timeoutMs} (profile ${profile})`);
   }
+  if (explicitKeys.includes('idleMs') && typeof merged.idleMs === 'number' && merged.idleMs > merged.timeoutMs) {
+    throw tinyError('PROFILE_LIMIT_CONFLICT', `worker ${worker}: idleMs ${merged.idleMs} must not exceed timeoutMs ${merged.timeoutMs} (profile ${profile})`);
+  }
   return { limits: merged, provenance };
+}
+
+// The limits benchmarks pin. They are the values worker limits had before real
+// runs got their own defaults, so benchmark results and identities stay comparable:
+// explicit worker value, then the profile's value as written, then the benchmark
+// default. A benchmark has no progress watchdog (idleMs null).
+export function benchmarkLimitsView(limits, profileLimits, explicitKeys, { worker, profile }) {
+  const view = { timeoutMs: DEFAULT_TIMEOUT_MS, maxToolCalls: DEFAULT_MAX_TOOL_CALLS, maxCheckRuns: DEFAULT_MAX_CHECK_RUNS, idleMs: null };
+  for (const key of ['timeoutMs', 'maxToolCalls', 'maxCheckRuns', 'firstWriteMs']) {
+    if (explicitKeys.includes(key) && limits[key] !== undefined) view[key] = limits[key];
+    else if (profileLimits?.[key] !== undefined) view[key] = profileLimits[key];
+  }
+  if (view.firstWriteMs !== undefined && view.firstWriteMs >= view.timeoutMs) {
+    throw tinyError('PROFILE_LIMIT_CONFLICT', `worker ${worker}: firstWriteMs ${view.firstWriteMs} must stay below timeoutMs ${view.timeoutMs} (profile ${profile})`);
+  }
+  return view;
 }

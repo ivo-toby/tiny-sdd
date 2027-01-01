@@ -9,6 +9,7 @@ import {
   tinyError,
 } from './fs-utils.mjs';
 import { inspectBenchmarkIdentity } from './benchmark-runner.mjs';
+import { benchmarkWorker } from './config.mjs';
 import { buildQualificationRecord } from './qualification.mjs';
 import { readQualificationEvidencePool } from './qualification-reader.mjs';
 import {
@@ -254,7 +255,8 @@ export async function assessQualification({
       warnings: [],
     };
   }
-  const worker = selected.worker;
+  // Qualification identities are recorded with the pinned benchmark limits.
+  const worker = benchmarkWorker(selected);
   const selectedWorkerName = workerName ?? selected.workerName;
   if (!worker || !selectedWorkerName) {
     const decision = unavailableDecision(mode, 'worker_unavailable');

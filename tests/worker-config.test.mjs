@@ -451,13 +451,13 @@ test('worker set writes the time limit and the tool-call limit, keeps other limi
     assert.equal(set.data.changed, true);
     assert.deepEqual((await box.config()).workers.coder.limits, { maxCheckRuns: 5, timeoutMs: 1800000, maxToolCalls: 250 });
     const shown = await box.cli('config', 'show');
-    assert.deepEqual(shown.data.config.workers.coder.limits, { timeoutMs: 1800000, maxToolCalls: 250, maxCheckRuns: 5 });
-    assert.deepEqual(shown.data.provenance.workers.coder.limitSources, { timeoutMs: 'worker', maxToolCalls: 'worker', maxCheckRuns: 'worker' });
+    assert.deepEqual(shown.data.config.workers.coder.limits, { timeoutMs: 1800000, maxToolCalls: 250, maxCheckRuns: 5, idleMs: 900000 });
+    assert.deepEqual(shown.data.provenance.workers.coder.limitSources, { timeoutMs: 'worker', maxToolCalls: 'worker', maxCheckRuns: 'worker', idleMs: 'default' });
     const cleared = await box.cli('worker', 'set', '--worker', 'coder', '--timeout-ms', 'default');
     assert.equal(cleared.ok, true);
     assert.deepEqual((await box.config()).workers.coder.limits, { maxCheckRuns: 5, maxToolCalls: 250 });
     const after = await box.cli('config', 'show');
-    assert.equal(after.data.config.workers.coder.limits.timeoutMs, 600000);
+    assert.equal(after.data.config.workers.coder.limits.timeoutMs, 3600000);
     assert.equal(after.data.provenance.workers.coder.limitSources.timeoutMs, 'default');
     await box.cli('worker', 'set', '--worker', 'coder', '--max-tool-calls', 'default');
     const doc2 = await box.config();
@@ -475,7 +475,7 @@ test('worker set refuses limits outside the config rules and writes nothing', as
   try {
     await box.cli('init', '--worker', 'coder', '--provider', 'p', '--model', 'm');
     const before = await box.rawConfig();
-    for (const args of [['--timeout-ms', '0'], ['--timeout-ms', '3600001'], ['--timeout-ms', '1.5'], ['--timeout-ms', 'soon'], ['--max-tool-calls', '10001'], ['--max-tool-calls', '-1']]) {
+    for (const args of [['--timeout-ms', '0'], ['--timeout-ms', '14400001'], ['--timeout-ms', '1.5'], ['--timeout-ms', 'soon'], ['--max-tool-calls', '10001'], ['--max-tool-calls', '-1']]) {
       const refused = await box.cli('worker', 'set', '--worker', 'coder', ...args);
       assert.equal(refused.error.code, 'INVALID_ARGUMENT', args.join(' '));
     }

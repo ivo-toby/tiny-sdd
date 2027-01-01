@@ -94,7 +94,7 @@ test('registry fields are validated strictly', () => {
     { model: { route: 'r', vendor: 'x' } },
     { model: { contextWindow: 0 } },
     { model: { server: { id: 'llama.cpp', build: 1 } } },
-    { limits: { timeoutMs: 3_600_001 } },
+    { limits: { timeoutMs: 14_400_001 } },
     { limits: { timeoutMs: 1000, firstWriteMs: 1000 } },
     { limits: { tokens: 1 } },
     { responseBudget: { maxTokens: 1.5 } },
@@ -151,11 +151,12 @@ async function registryProject(t, workerOverrides = {}) {
 
 test('a profile id resolves from the bundled registry and applies its limits', async (t) => {
   const { root, bundled, put } = await registryProject(t);
-  await put(bundled, 'any-file-name.json', registryProfile({ limits: { timeoutMs: 900000 } }));
+  // Unmeasured (no status, no benchmarks): the profile's value applies as written.
+  await put(bundled, 'any-file-name.json', registryProfile({ status: undefined, benchmarks: undefined, limits: { timeoutMs: 900000 } }));
   const resolved = await resolveConfig(root);
   assert.equal(resolved.profile.id, 'gemma-test-v1');
   assert.equal(resolved.worker.limits.timeoutMs, 900000);
-  assert.equal(resolved.worker.limits.maxToolCalls, 100);
+  assert.equal(resolved.worker.limits.maxToolCalls, 400);
   assert.equal(resolved.provenance.workers.gemma.profile.location, 'bundled');
   assert.equal(resolved.provenance.workers.gemma.profile.selectedBy, 'config');
   assert.equal(Object.hasOwn(resolved.worker, 'profileSource'), false);
@@ -200,9 +201,10 @@ test('profile limits stay defaults for workers that do not set them, and equal v
   const { root, bundled, put } = await registryProject(t);
   await put(bundled, 'gemma-test-v1.json', registryProfile());
   const resolved = await resolveConfig(root);
-  assert.equal(resolved.worker.limits.timeoutMs, 600000);
-  assert.equal(resolved.worker.limits.maxToolCalls, 100);
-  assert.deepEqual(resolved.limitProvenance, { timeoutMs: { measured: 600000, effective: 600000, source: 'profile' } });
+  // Measured (baseline): the profile's 600000 cannot lower the 3600000 real-run default.
+  assert.equal(resolved.worker.limits.timeoutMs, 3600000);
+  assert.equal(resolved.worker.limits.maxToolCalls, 400);
+  assert.deepEqual(resolved.limitProvenance, { timeoutMs: { measured: 600000, effective: 3600000, source: 'default' } });
   await writeFile(join(root, '.tinysdd', 'config.json'), JSON.stringify({
     schemaVersion: 1,
     defaultWorker: 'gemma',

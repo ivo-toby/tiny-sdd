@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_MAX_TOOL_CALLS, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_TOOL_CALLS } from "./config.mjs";
+import { DEFAULT_IDLE_MS, DEFAULT_MAX_TOOL_CALLS, DEFAULT_RUN_MAX_TOOL_CALLS, DEFAULT_RUN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_TOOL_CALLS } from "./config.mjs";
 import { piCompactionSettings, resolveCompactionSettings } from "./compaction-runtime.mjs";
 
 /**
@@ -17,8 +17,11 @@ const SECRET_KEY = /(?:api[_-]?key|authorization|bearer|cookie|credential|passwo
 export const PI_AGENT_ENV = "PI_CODING_AGENT_DIR";
 // Limits have one source of truth (config.mjs) so the controller's config
 // validation and the worker's own check cannot disagree.
-export { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS };
+// DEFAULT_TIMEOUT_MS and DEFAULT_TOOL_LIMIT are the values benchmarks pin; real
+// runs use the DEFAULT_RUN_* values when a limit is not set.
+export { DEFAULT_IDLE_MS, DEFAULT_RUN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS };
 export const DEFAULT_TOOL_LIMIT = DEFAULT_MAX_TOOL_CALLS;
+export const DEFAULT_RUN_TOOL_LIMIT = DEFAULT_RUN_MAX_TOOL_CALLS;
 export const MAX_TOOL_LIMIT = MAX_TOOL_CALLS;
 // Pi 1.5.2 documents this default (docs/models-configuration.md) and applies it
 // in provider-composer.js. A model entry without maxTokens is capped at
@@ -316,8 +319,8 @@ function validateWorker(worker) {
   if (typeof worker.model !== "string" || worker.model.length === 0) fail("Pi worker.model is required");
   const limits = worker.limits ?? {};
   if (!limits || typeof limits !== "object" || Array.isArray(limits)) fail("Pi worker.limits must be an object");
-  const timeoutMs = limits.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const maxToolCalls = limits.maxToolCalls ?? DEFAULT_TOOL_LIMIT;
+  const timeoutMs = limits.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
+  const maxToolCalls = limits.maxToolCalls ?? DEFAULT_RUN_TOOL_LIMIT;
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
     fail(`Pi timeoutMs must be an integer in (0, ${MAX_TIMEOUT_MS}]`);
   }
@@ -330,7 +333,10 @@ function validateWorker(worker) {
   }
   const maxCheckRuns = limits.maxCheckRuns === undefined ? 12 : limits.maxCheckRuns;
   if (!Number.isInteger(maxCheckRuns) || maxCheckRuns < 1 || maxCheckRuns > 20) fail("Pi maxCheckRuns must be an integer from 1 to 20");
-  return { timeoutMs, maxToolCalls, firstWriteMs, maxCheckRuns };
+  // null turns the progress watchdog off (benchmarks only; config never writes it).
+  const idleMs = limits.idleMs === undefined ? DEFAULT_IDLE_MS : limits.idleMs;
+  if (idleMs !== null && (!Number.isInteger(idleMs) || idleMs <= 0 || idleMs > MAX_TIMEOUT_MS)) fail(`Pi idleMs must be an integer in (0, ${MAX_TIMEOUT_MS}]`);
+  return { timeoutMs, maxToolCalls, firstWriteMs, maxCheckRuns, idleMs };
 }
 
 // A registry profile is the configuration the model was measured with, so its
@@ -475,6 +481,9 @@ export function piRuntimePreflight({ api, model, thinking = "off", thinkingBudge
   if (configuredMaxTokens === null) {
     warnings.push(`model entry has no maxTokens; Pi caps every response at its default ${PI_DEFAULT_MAX_TOKENS} output tokens, reasoning included`);
   }
+  if (thinking !== "off" && maxTokens.value <= PI_DEFAULT_MAX_TOKENS) {
+    warnings.push(`thinking ${thinking} with a ${maxTokens.value}-token response limit (${maxTokens.source}) can spend the whole response on reasoning before the answer; set responseBudget.maxTokens above ${PI_DEFAULT_MAX_TOKENS} in the profile`);
+  }
   const budgetField = model.compat?.thinkingTokenBudgetField ?? (model.compat?.supportsThinkingTokenBudget ? "thinking_token_budget" : null);
   if (effectiveThinking !== "off" && control.control === "sent" && api === "openai-completions" && !budgetField) {
     warnings.push(`reasoning and the answer share one ${maxTokens.value}-token response cap and no compat.thinkingTokenBudgetField is set, so a single thinking phase can consume the whole response`);
@@ -617,6 +626,7 @@ export async function preparePiEnvironment({ worker, profile = null, sourceAgent
     timeoutMs: limits.timeoutMs,
     maxToolCalls: limits.maxToolCalls,
     firstWriteMs: limits.firstWriteMs,
+    idleMs: limits.idleMs,
     maxCheckRuns: limits.maxCheckRuns,
     credentialEnvironmentNames: [],
     generatedCredentialReferenceCount: Object.keys(generatedEnv).length,

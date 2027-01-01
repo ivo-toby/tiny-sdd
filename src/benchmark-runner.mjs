@@ -233,6 +233,23 @@ function workerEffectiveLimits(worker) {
   };
 }
 
+// Benchmarks run with the limits they are pinned to: a limit the worker does not
+// set takes the benchmark default, and the progress watchdog stays off. Identities
+// and the runs they describe then agree even for a worker object built by hand.
+function pinBenchmarkWorker(worker) {
+  const limits = worker?.limits && typeof worker.limits === 'object' && !Array.isArray(worker.limits) ? worker.limits : {};
+  return {
+    ...worker,
+    limits: {
+      ...limits,
+      timeoutMs: limits.timeoutMs ?? workerLimits.DEFAULT_TIMEOUT_MS,
+      maxToolCalls: limits.maxToolCalls ?? workerLimits.DEFAULT_TOOL_LIMIT,
+      maxCheckRuns: limits.maxCheckRuns ?? DEFAULT_CHECK_BUDGET,
+      idleMs: null,
+    },
+  };
+}
+
 function workerEffectiveCheckBudget(worker) {
   const value = worker?.limits?.maxCheckRuns;
   return Number.isInteger(value) && value > 0 ? value : DEFAULT_CHECK_BUDGET;
@@ -1350,6 +1367,7 @@ export async function runBenchmark({
     assertRunnableBenchmarkRole(challenge.role);
   }
   if (!worker || worker.type !== 'pi') invalid('benchmark runner supports only the pi worker adapter');
+  worker = pinBenchmarkWorker(worker);
   try {
     validatePiWorker(worker);
   } catch (error) {
