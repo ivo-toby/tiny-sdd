@@ -1205,7 +1205,11 @@ async function inspectTaskUncached(projectRoot, state, task, nextSeen, cache) {
   // dependents back: the stored acceptance alone must never keep them current.
   const dependenciesCurrent = dependencyBinds(dependencyAcceptances);
   const acceptedCurrent = acceptedCore && (approvalFresh || (dependenciesCurrent && sharedConfirmed));
-  const confirmable = acceptedCore && !approvalFresh && !sharedConfirmed;
+  // A confirmation settles a dependent only when its dependencies are current or
+  // settled by the same confirmation; any other cause holds the whole chain back.
+  const dependenciesSettle = dependencyStates.every((item) => item.acceptanceDigest !== undefined || item.confirmable === true)
+    && dependencyBinds(storedDependencyAcceptances);
+  const confirmable = acceptedCore && !approvalFresh && !sharedConfirmed && dependenciesSettle;
   const acceptanceDigest = acceptedCurrent ? task.review.acceptanceDigest : undefined;
   const blockedBy = dependencyStates.filter((item) => !item.acceptanceDigest).map((item) => item.id);
   let status;
@@ -1255,6 +1259,7 @@ async function inspectTaskUncached(projectRoot, state, task, nextSeen, cache) {
     preparationDigest,
     evidenceDigest,
     staleAcceptance,
+    confirmable,
     // The shared documents `change confirm` would record for this task.
     sharedChanges: confirmable ? changes.filter((change) => change.kind === 'shared').map(({ path, approved, current }) => ({ path, approved, current })) : undefined,
   };

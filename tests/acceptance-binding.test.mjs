@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-import { acceptedPreparationChanges, addTask, approveTask, initProject, mutateControllerState, resolveTaskPacket } from '../src/controller.mjs';
+import { acceptedPreparationChanges, addTask, approveTask, confirmationPlanFor, initProject, mutateControllerState, readControllerState, resolveTaskPacket } from '../src/controller.mjs';
 import { sha256 } from '../src/fs-utils.mjs';
 import { EVIDENCE, accept, rawState, statusOf, taskOf, writeFiles } from './helpers/acceptance-run.mjs';
 
@@ -628,6 +628,31 @@ test('the preparation an accepted task binds: a file the change adds is not a di
     const result = await acceptedPreparationChanges(root, task, dropped);
     assert.equal(result.ok, false);
     assert.deepEqual(result.blocking.map((change) => change.path), [`${CHANGE}/design.md`]);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('one confirmation settles a whole accepted chain with a shared document, and a dependent of a refused slice is refused', async () => {
+  const folders = { a: 'a', b: 'b' };
+  const root = await featureProject(folders);
+  try {
+    await register(root, folders, 'a');
+    await register(root, folders, 'b', { dependsOn: ['a'] });
+    await accept(root, 'a');
+    await accept(root, 'b');
+    await writeFile(join(root, `${CHANGE}/design.md`), '# Design, revised\n');
+    let plan = await confirmationPlanFor(root, await readControllerState(root), FEATURE);
+    assert.deepEqual(plan.tasks.map((item) => item.id), ['a', 'b']);
+    assert.deepEqual(plan.refused, []);
+
+    // A candidate edit refuses a, so b (which depends on a) is refused too, with the dependency as its reason.
+    await writeFile(join(root, 'src/a.ts'), 'edited candidate\n');
+    plan = await confirmationPlanFor(root, await readControllerState(root), FEATURE);
+    assert.deepEqual(plan.tasks, []);
+    assert.deepEqual(plan.refused.map((item) => item.id), ['a', 'b']);
+    const dependent = plan.refused.find((item) => item.id === 'b');
+    assert.ok(dependent.reasons.some((reason) => reason.code === 'dependency' && reason.task === 'a'));
   } finally {
     await cleanup(root);
   }
