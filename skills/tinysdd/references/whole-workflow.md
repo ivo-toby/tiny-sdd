@@ -24,9 +24,9 @@ The CLI records decisions and does not judge quality. A review is never an appro
 
 ## Approvals
 
-The agent runs an approval only after the operator says yes, at its digest. The
-same holds for an apply, an accept and a feature acceptance. Earlier or general
-consent does not count. Never approve, apply, accept or skip on your own.
+The agent runs an approval only after the operator says yes to that exact item:
+a document at the digest shown, or a task. The same holds for an apply, an
+accept, a skip and a feature acceptance. Earlier or general consent does not count.
 
 ## Staleness (today's behaviour)
 
