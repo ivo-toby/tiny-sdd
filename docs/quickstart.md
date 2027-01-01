@@ -1591,6 +1591,15 @@ The controller unions these paths with the planned and already applied paths,
 records their current content identity, and marks the acceptance stale if one
 of them changes later.
 
+`task verify --id ID --run RUN_ID` (#250) runs the task's approved checks against
+that run's retained candidate in the host check runner, independently of the
+worker, and records the result under `.tinysdd/runs/RUN_ID/verifications/` as
+acceptance evidence produced by the CLI, bound to the approval, the checks
+manifest and the candidate. It exits 1 with `VERIFY_CHECKS_FAILED` when a check
+fails and never applies, reviews or accepts; `status --json` shows the latest
+verification per run and whether it is still current. See
+`skills/tinysdd/references/cli-workflow.md` for the refusal codes.
+
 `task apply` copies every retained eligible actual file by content, not by patch,
 so it also works for a `--base-run` revision, whose `patch.diff` is a delta against
 the prior candidate. It follows the revision lineage back to the first run and

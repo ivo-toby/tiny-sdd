@@ -29,6 +29,7 @@ import {
   advancePhase,
   supersedeTask,
   updateTask,
+  verifyTask,
 } from '../src/controller.mjs';
 import { assertInternalPath, atomicWriteJson, canonicalProjectRoot, ensureDirectory, normalizeProjectRelative, readJsonFile, tinyError } from '../src/fs-utils.mjs';
 import { appendUsageRecord, importUsageRecords, USAGE_LEDGER_MAX_BYTES } from '../src/usage.mjs';
@@ -182,13 +183,14 @@ function parseCommand(args) {
     return { command, subcommand, values };
   }
   if (command === 'task') {
-    if (!['add', 'update', 'approve', 'packet', 'apply', 'review', 'close', 'supersede'].includes(subcommand)) throw cliError(`task requires add, update, approve, packet, apply, review, close, or supersede.\n\n${commandHelp('task')}`);
+    if (!['add', 'update', 'approve', 'packet', 'apply', 'verify', 'review', 'close', 'supersede'].includes(subcommand)) throw cliError(`task requires add, update, approve, packet, apply, verify, review, close, or supersede.\n\n${commandHelp('task')}`);
     const allowedByCommand = {
       add: new Map([['id', 'value'], ['brief', 'value'], ['context', 'value'], ['checks', 'value'], ['depends-on', 'list'], ['allow', 'list'], ['protect', 'list'], ['preparation', 'list'], ['feature', 'value'], ['worker', 'value'], ['worker-reason', 'value']]),
       update: new Map([['id', 'value'], ['by', 'value'], ['reason', 'value'], ['brief', 'value'], ['context', 'value'], ['checks', 'value'], ['allow', 'list'], ['protect', 'list'], ['preparation', 'list'], ['depends-on', 'list'], ['worker', 'value'], ['worker-reason', 'value']]),
       approve: new Map([['id', 'value'], ['by', 'value'], ['reason', 'value']]),
       packet: new Map([['id', 'value']]),
       apply: new Map([['id', 'value'], ['run', 'value'], ['by', 'value'], ['exclude', 'list']]),
+      verify: new Map([['id', 'value'], ['run', 'value']]),
       review: new Map([['id', 'value'], ['by', 'value'], ['verdict', 'value'], ['evidence', 'value'], ['candidate-paths', 'list']]),
       close: new Map([['id', 'value'], ['by', 'value'], ['reason', 'value']]),
       supersede: new Map([['id', 'value'], ['with', 'list'], ['by', 'value'], ['reason', 'value']]),
@@ -1019,6 +1021,10 @@ async function run(argv) {
     by: parsed.values.by,
     exclude: parsed.values.exclude,
   });
+  else if (parsed.command === 'task' && parsed.subcommand === 'verify') {
+    data = await verifyTask(project, { id: requiredOption(parsed.values, 'id'), run: requiredOption(parsed.values, 'run') });
+    presentation = 'task-verify';
+  }
   else if (parsed.command === 'task' && parsed.subcommand === 'review') data = await reviewTask(project, {
     id: parsed.values.id,
     verdict: parsed.values.verdict,
@@ -1143,6 +1149,19 @@ async function run(argv) {
     presentation = 'slice-test-review-report';
   }
   else throw cliError('unsupported command');
+  if (presentation === 'task-verify' && data.verification.status !== 'passed') {
+    const failing = data.verification.checks.filter((check) => check.outcome !== 'passed').map((check) => `${check.id} (${check.outcome})`);
+    return {
+      ok: false,
+      error: {
+        code: 'VERIFY_CHECKS_FAILED',
+        message: `verification of run ${data.runId} failed: ${failing.join(', ')}; the result is recorded at ${data.verification.path}`,
+        details: { verificationId: data.verification.verificationId, failing: failing.length },
+      },
+      data,
+      presentation,
+    };
+  }
   // `worker events` only reads a run: the run's outcome is data it reports, not this command's result.
   const readsRun = parsed.command === 'worker' && parsed.subcommand === 'events';
   const failedOutcome = !readsRun && isFailedWorkerOutcome(data?.outcome);
@@ -1163,6 +1182,16 @@ async function run(argv) {
   return { ok: true, data, presentation };
 }
 
+function renderTaskVerify(data) {
+  const { verification } = data;
+  process.stdout.write(`${data.task}: verification of ${data.runId} ${verification.status}\n`);
+  for (const check of verification.checks) {
+    const detail = check.outcome === 'passed' ? '' : `, exit ${check.exitCode ?? 'none'}`;
+    process.stdout.write(`  ${check.id}: ${check.outcome} (${check.durationMs} ms${detail})\n`);
+  }
+  process.stdout.write(`Evidence: ${verification.path}\n`);
+}
+
 function describeStop(data) {
   if (data.status === 'stopping') return `stopping; poll: ${data.statusCommand}`;
   if (data.status !== 'finished') return data.status;
@@ -1180,6 +1209,7 @@ function describeStatusTask(task) {
   let description = `${task.id}  ${describeTask(task)}`;
   if (task.status === 'accepted' && task.applied) description += ` (applied from ${task.applied.runId})`;
   if (task.blockedBy?.length) description += ` (requires ${task.blockedBy.join(', ')})`;
+  for (const verification of task.verifications ?? []) description += ` (verify ${verification.runId}: ${verification.status}${verification.current ? '' : `, stale: ${verification.staleReasons.join('/')}`})`;
   for (const shift of task.contextShifts ?? []) description += ` (cited ${shift.path}:${shift.from.join('-')} shifted to ${shift.to.join('-')})`;
   return description;
 }
@@ -1287,6 +1317,11 @@ function writeResult(result, json) {
   }
   if (result.presentation === 'status') {
     renderStatusTree(result.data);
+    return;
+  }
+  if (result.presentation === 'task-verify') {
+    renderTaskVerify(result.data);
+    if (!result.ok) process.stderr.write(`ERROR [${result.error.code}] ${result.error.message}\n`);
     return;
   }
   if (result.presentation === 'usage-record') {
