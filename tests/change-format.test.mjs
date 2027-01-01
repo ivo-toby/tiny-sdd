@@ -274,6 +274,23 @@ test('protected preparation overlap and compiled context budget remain hard fail
   }
 });
 
+test('a protected file that no slice cites as an interface is recorded as existing', async () => {
+  const root = await fixtureProject();
+  try {
+    await writeFile(join(root, 'examples/artifact-format/protected-only.txt'), 'kept as it is\n');
+    const slicePath = join(root, 'examples/artifact-format/changes/broker-recut/slices/s1/slice.json');
+    const slice = JSON.parse(await readFile(slicePath, 'utf8'));
+    slice.protect.push('examples/artifact-format/protected-only.txt');
+    await writeFile(slicePath, JSON.stringify(slice));
+    const result = await validateChange(root, 'examples/artifact-format/changes/broker-recut/change.json');
+    const entry = result.registrationPlan.flatMap((plan) => plan.preparation).find((item) => item.path === 'examples/artifact-format/protected-only.txt');
+    assert.equal(entry.exists, true);
+    assert.equal(entry.bytes, 14);
+  } finally {
+    await cleanup(root);
+  }
+});
+
 test('cited caller sources remain writable when they are not protected inputs', async () => {
   const root = await fixtureProject();
   try {
