@@ -118,9 +118,10 @@ ID` show the next one.
 1. Operator: `tinysdd task approve --id SLICE --by OPERATOR --reason "TEXT"`.
    The agent does not approve a task. An edit to a brief, context or checks file
    after approval makes the task `stale_approval`. Approve the task again.
-2. Operator decides which worker runs it. Check the worker with
-   `tinysdd config show --worker NAME`. Then: `tinysdd worker start --task SLICE
-   [--worker NAME]`. It prints a launch id.
+2. Operator decides which worker runs it, and says go. Check the worker with
+   `tinysdd config show --worker NAME`. Then the agent runs `tinysdd worker start
+   --task SLICE [--worker NAME]`. It prints a launch id. Without the go-ahead,
+   do not start.
 3. Agent: poll `tinysdd worker status --id LAUNCH_ID` until `data.status` is
    `finished`. Read the result under `data.result`. Read the run's events with
    `tinysdd --json worker events --run RUN_ID`. The run id is
