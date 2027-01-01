@@ -688,13 +688,18 @@ export async function registerChange(projectRoot, options = {}) {
   const warningsOfPlan = validated.warnings.map((warning) => ({ message: warning.message, code: warning.code }));
   if (update) {
     const done = await applyPlanUpdate(root, { feature: id, plan, sources, by, reason, digest });
-    const after = await inspect(root, id, await readControllerState(root), events);
+    const stateAfter = await readControllerState(root);
+    const after = await inspect(root, id, stateAfter, events);
+    // The accepted slices that wait for change confirm, and the order in which the renewed tasks are approved.
+    const waiting = await confirmationView(root, stateAfter, id);
     return {
       schemaVersion: CHANGE_STAGE_SCHEMA_VERSION,
       id,
       registered: done.registered,
       alreadyRegistered: done.alreadyRegistered,
       updated: done.updated,
+      approvalOrder: done.approvalOrder,
+      confirmation: waiting.tasks.length > 0 ? { digest: waiting.digest, tasks: waiting.tasks.map((item) => item.id) } : null,
       differences: [],
       digest: done.digest,
       warnings: [...done.warnings.map((warning) => ({ taskId: warning.taskId, message: warning.message })), ...warningsOfPlan],

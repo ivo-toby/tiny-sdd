@@ -1391,46 +1391,64 @@ function isRenewal(report) {
   return Array.isArray(report.updated) && report.updated.length > 0;
 }
 
-function shortDigest(value) {
-  return value === null || value === undefined ? 'none' : value.slice(0, 12);
-}
-
-// One line per task: the fields that differ, with the two paths of a brief, context or checks copy.
+// One line per task, in plain words. The file list of the change is named once, with its counts, on the
+// first task that carries it; protect entries that are only those preparation files are left out of the lines
+// (--json keeps every field).
 function describeDifferences(items) {
-  const lines = [];
-  for (const item of items) {
-    const head = item.status === 'open' ? `${item.id} (open, renewed by --update)` : `${item.id} (${item.status}, not renewed)`;
+  const shownFileList = { done: false };
+  // The file list of the change is the same for every task: accepted tasks show its files in protect too.
+  const listed = new Set(items.flatMap((item) => [...(item.changes?.preparation?.added ?? []), ...(item.changes?.preparation?.removed ?? [])]));
+  return items.map((item) => {
     const parts = [];
     for (const field of item.fields) {
       const change = item.changes?.[field];
-      if (['brief', 'context', 'checks'].includes(field)) {
-        parts.push(`${field}: ${change.registered ? `registered ${change.registered}, planned ${change.path}` : `${change.path} vs ${change.source}`} (${shortDigest(change.from)} -> ${shortDigest(change.to)})`);
-      } else if (field === 'worker') {
-        parts.push(`worker: ${change.from.worker ?? 'none'} -> ${change.to.worker}`);
-      } else if (field === 'preparation') {
-        const before = new Map(change.from.map((entry) => [entry.path, stableEntry(entry)]));
-        const after = new Map(change.to.map((entry) => [entry.path, stableEntry(entry)]));
-        const added = [...after.keys()].filter((path) => !before.has(path));
-        const removed = [...before.keys()].filter((path) => !after.has(path));
-        const changed = [...after.keys()].filter((path) => before.has(path) && before.get(path) !== after.get(path));
-        parts.push(`preparation: +${added.length} -${removed.length} ~${changed.length} file(s)${[...added, ...removed, ...changed].length > 0 ? ` (${[...added.map((path) => `+${path}`), ...removed.map((path) => `-${path}`), ...changed.map((path) => `~${path}`)].join(', ')})` : ''}`);
-      } else if (field === 'allow' || field === 'protect') {
+      if (field === 'brief' || field === 'context' || field === 'checks') {
+        parts.push(`${field}: ${change.registered ?? change.path} vs ${change.source}`);
+      } else if (field === 'allow') {
+        const signed = signedChanges(change.from, change.to);
+        if (signed) parts.push(`allow: ${signed}`);
+      } else if (field === 'protect') {
+        const signed = signedChanges(change.from.filter((path) => !listed.has(path)), change.to.filter((path) => !listed.has(path)));
+        if (signed) parts.push(`protect: ${signed}`);
+      } else if (field === 'dependsOn') {
         const before = new Set(change.from);
         const after = new Set(change.to);
-        parts.push(`${field}: +${change.to.filter((path) => !before.has(path)).join(', ') || 'none'} -${change.from.filter((path) => !after.has(path)).join(', ') || 'none'}`);
-      } else if (field === 'dependsOn') {
-        parts.push(`dependsOn: ${change.from.join(', ') || 'none'} -> ${change.to.join(', ') || 'none'}`);
+        for (const id of change.to.filter((value) => !before.has(value))) parts.push(`also waits for ${id}`);
+        for (const id of change.from.filter((value) => !after.has(value))) parts.push(`no longer waits for ${id}`);
+      } else if (field === 'worker') {
+        parts.push(`worker: ${change.from.worker ?? 'none'} -> ${change.to.worker}`);
+      } else if (field === 'preparation' && !shownFileList.done) {
+        const counts = [change.added.length > 0 ? `${change.added.length} new` : null, change.removed.length > 0 ? `${change.removed.length} gone` : null].filter(Boolean);
+        parts.push(`file list of the change (${counts.join(', ')})`);
+        shownFileList.done = true;
       }
     }
-    if (item.status === 'open') lines.push(`${head}: ${parts.join('; ')}`);
-    else if (item.status === 'accepted') lines.push(`${head}: ${parts.join('; ')}; ${item.command}`);
-    else lines.push(`${head}: ${item.message}${item.command ? `; ${item.command}` : ''}`);
-  }
-  return lines;
+    if (item.status === 'open') return `${item.id} (open): ${parts.join('; ')}`;
+    if (item.status === 'accepted') return `${item.id} (accepted, not renewed): ${[...parts, item.command].join('; ')}`;
+    if (item.status === 'active') return `${item.id} (worker running, refuses the update): ${item.message}; ${item.command}`;
+    return `${item.id} (${item.status}): ${item.message}${item.command ? `; ${item.command}` : ''}`;
+  });
 }
 
-function stableEntry(entry) {
-  return JSON.stringify([entry.exists === true, entry.bytes ?? null, entry.sha256 ?? null]);
+// The signed entries that go from one list to another: +x for an added entry, -x for a dropped one.
+function signedChanges(from, to) {
+  const before = new Set(from);
+  const after = new Set(to);
+  return [...to.filter((path) => !before.has(path)).map((path) => `+${path}`), ...from.filter((path) => !after.has(path)).map((path) => `-${path}`)].join(' ');
+}
+
+// The steps after an update, in the order they must be taken: confirm the accepted slices that wait,
+// then approve the renewed tasks, dependencies first.
+function renewalNextSteps(report) {
+  const steps = [];
+  if (report.confirmation) {
+    steps.push(`  ${steps.length + 1}. tinysdd change confirm --id ${report.id} --by OPERATOR --digest ${report.confirmation.digest} (accepted slices waiting: ${report.confirmation.tasks.join(', ')}; a task that waits for one cannot be approved before)`);
+  }
+  const [first, ...rest] = report.approvalOrder ?? [];
+  if (first !== undefined) {
+    steps.push(`  ${steps.length + 1}. tinysdd task approve --id ${first} --by OPERATOR --reason TEXT${rest.length > 0 ? `, then ${rest.join(', then ')}` : ''} (dependencies first)`);
+  }
+  return steps;
 }
 
 function renderStatusTree(data) {
@@ -1681,7 +1699,8 @@ function writeResult(result, json) {
   if (result.presentation === 'change-register') {
     const report = result.data;
     if (isRenewal(report)) {
-      process.stdout.write(`Change ${report.id}: renewed ${report.updated.length} open task(s) (${report.updated.join(', ') || 'none'}) and registered ${report.registered.length} (${report.registered.join(', ') || 'none'}). Their approvals are removed: approve each again with \`task approve\`, dependencies first.\n`);
+      process.stdout.write(`Change ${report.id}: renewed ${report.updated.length} open task(s) (${report.updated.join(', ') || 'none'}) and registered ${report.registered.length} (${report.registered.join(', ') || 'none'}). Their approvals are removed.\n`);
+      for (const line of renewalNextSteps(report)) process.stdout.write(`${line}\n`);
     } else {
       const approve = report.differences.length === 0 || report.registered.length > 0 ? ' Approve each with `task approve`.' : '';
       process.stdout.write(`Change ${report.id}: registered ${report.registered.length} task(s)${report.alreadyRegistered.length > 0 ? `, ${report.alreadyRegistered.length} already registered` : ''}.${approve}\n`);

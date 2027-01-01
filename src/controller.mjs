@@ -1846,15 +1846,6 @@ async function registeredCopyDigest(root, path) {
   }
 }
 
-// Preparation entries in the shape the registration plan and the task record use, sorted by path.
-function preparationView(entries) {
-  return (entries ?? [])
-    .map((entry) => (entry.exists === true
-      ? { path: entry.path, exists: true, bytes: entry.bytes, sha256: entry.sha256 }
-      : { path: entry.path, exists: false }))
-    .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
-}
-
 // The fields of one task that differ from its slice. An accepted task is compared on
 // its own brief, context, checks, allowed paths, own protect entries, dependsOn and
 // worker only: the preparation list of the whole change is not a reason to name it.
@@ -1877,10 +1868,14 @@ async function taskPlanChanges(root, task, item, source, accepted, preparationPa
     if (missingOwn.length > 0 || dropped.length > 0) changes.protect = { from: sortedList(storedProtect), to: sortedList(plannedProtect) };
   } else {
     if (!sameList(storedProtect, plannedProtect)) changes.protect = { from: sortedList(storedProtect), to: sortedList(plannedProtect) };
-    // An open task keeps the preparation bytes its approval binds; a change here is listed, so a new file never stays unseen.
-    const from = preparationView(task.preparation);
-    const to = preparationView(item.preparation);
-    if (stableStringify(from) !== stableStringify(to)) changes.preparation = { from, to };
+    // An open task binds the preparation list of the change. A file added or removed is listed, so a new
+    // file never stays unseen. Changed bytes of a file are not listed: the approval goes stale and
+    // task approve binds the new bytes, as it always did.
+    const stored = (task.preparation ?? []).map((entry) => entry.path);
+    const planned = (item.preparation ?? []).map((entry) => entry.path);
+    const added = planned.filter((path) => !stored.includes(path)).sort();
+    const removed = stored.filter((path) => !planned.includes(path)).sort();
+    if (added.length > 0 || removed.length > 0) changes.preparation = { added, removed };
   }
   if (!sameList(task.dependsOn, item.dependsOn)) changes.dependsOn = { from: sortedList(task.dependsOn), to: sortedList(item.dependsOn) };
   if (item.worker !== undefined && (task.worker !== item.worker || (task.workerReason ?? null) !== (item.workerReason ?? null))) {
@@ -1959,6 +1954,21 @@ export async function planRegistrationDiff(projectRoot, state, { feature, plan, 
   return { updates, named, news, alreadyRegistered, digest: empty ? null : digestJson(list) };
 }
 
+// The ids in an order where every dependency inside the set comes before the task that waits for it.
+function dependenciesFirst(ids, dependsOnOf) {
+  const wanted = new Set(ids);
+  const visited = new Set();
+  const order = [];
+  const visit = (id) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    for (const dependency of dependsOnOf(id) ?? []) if (wanted.has(dependency)) visit(dependency);
+    order.push(id);
+  };
+  for (const id of ids) visit(id);
+  return order;
+}
+
 export function assertPlanGraph(graph, touched) {
   for (const id of touched) {
     for (const dependency of graph.get(id).dependsOn) {
@@ -1999,6 +2009,7 @@ export async function applyPlanUpdate(projectRoot, options = {}) {
     }
     const touched = [...diff.updates.map((item) => item.id), ...diff.news];
     const shapes = new Map(touched.map((id) => [id, planShape(items.get(id), state.tasks[id])]));
+    const approvalOrder = dependenciesFirst(touched, (id) => shapes.get(id).dependsOn);
     const graph = new Map(Object.entries(state.tasks).map(([id, task]) => [id, { dependsOn: task.dependsOn, closed: Boolean(task.closure), label: task.closure ? closureLabel(task) : '' }]));
     for (const id of touched) graph.set(id, { dependsOn: shapes.get(id).dependsOn, closed: false, label: '' });
     assertPlanGraph(graph, touched);
@@ -2061,6 +2072,7 @@ export async function applyPlanUpdate(projectRoot, options = {}) {
       updated: diff.updates.map((item) => item.id),
       registered: diff.news,
       alreadyRegistered: diff.alreadyRegistered,
+      approvalOrder,
       digest,
       warnings,
     };
