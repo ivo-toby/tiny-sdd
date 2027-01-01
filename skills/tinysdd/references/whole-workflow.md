@@ -25,18 +25,18 @@ The CLI records decisions and does not judge quality. A review is never an appro
 ## Approvals
 
 The agent runs an approval only after the operator says yes to that exact item:
-a document at the digest shown, or a task. The same holds for an apply, an
-accept, a skip and a feature acceptance. Earlier or general consent does not count.
+a document at the digest shown, or a task. The same holds for an apply, an accept,
+a skip, a confirm and a feature acceptance. Earlier or general consent does not count.
 
-## Staleness (today's behaviour)
+## Staleness
 
-An approval binds the exact bytes that were approved. Any edit under
-`changes/ID/` that the plan lists makes every task of the change stale, accepted
-ones too. Each one needs `task approve`. An accepted one also needs the
-operator's acceptance again. `tinysdd status --feature ID` shows `stale_approval`.
-
-An apply that changes lines an accepted slice cites makes that slice stale too.
-Recover it as in **After registration** (step e).
+An approval binds the exact bytes approved; a changed bound file makes an approved
+task `stale_approval`. An accepted slice stays accepted only when a sibling's
+`brief.md`, `slice.json`, `checks.json` or `context.json` changed, or when the
+operator confirmed a changed shared document (`change.json`, `proposal.md`,
+`design.md`, `feature-checks.json`, `deltas/NAME.json`). Any other bound change
+makes it `stale`, and its dependents `blocked`. Keep each slice's brief, context and checks
+in its own folder; `change validate` refuses a new slice that does not.
 
 ## Steps
 
@@ -156,22 +156,22 @@ approved first. No file is removed. `design.md` still holds one sentence, such a
    `.tinysdd/tasks/`.
 
 **After registration.** `change register` does not update a task that already
-exists. To change a registered slice, the operator decides. Then the agent runs:
+exists. To change a registered slice that is not accepted, the operator decides,
+then the agent runs `tinysdd task update --id SLICE --by OPERATOR --reason "TEXT"
+--brief changes/ID/slices/DIR/brief.md`, adding `--context`, `--checks`, `--allow`,
+`--protect`, `--preparation` or `--depends-on` for each other changed input. Then,
+as the [staleness rule](#staleness) requires:
 
-    tinysdd task update --id SLICE --by OPERATOR --reason "TEXT" --brief changes/ID/slices/DIR/brief.md
-
-Add `--context`, `--checks`, `--allow`, `--protect`, `--preparation` or
-`--depends-on` for each other changed input. Then approve again, as the
-[staleness rule](#staleness-todays-behaviour) requires:
-
-1. Operator says yes to the slices. Agent: read the new digest with `tinysdd
-   --json change status --id ID`, then `tinysdd change approve --id ID --doc
-   slices --by OPERATOR --digest DIGEST`.
-2. Every task of the change is now stale, not only the changed one. In dependency
-   order, for each task: the operator says yes, and the agent runs `tinysdd task
-   approve` (step f.1). An accepted task also needs the operator's yes to accept
-   again. Then the agent runs `tinysdd task review --id SLICE --verdict accepted
-   --evidence PATH --by OPERATOR` before it approves the next task.
+1. Operator says yes to the slices. Agent: `tinysdd --json change status --id ID`
+   gives the digest; then `tinysdd change approve --id ID --doc slices --by
+   OPERATOR --digest DIGEST`. Approve a changed brief or design the same way.
+2. If `change status` lists accepted slices waiting for a confirmation, the
+   operator decides: the agent shows the changed documents and the digest, and
+   waits for a yes. Then `tinysdd change confirm --id ID --by OPERATOR --digest
+   DIGEST` settles the listed slices in one action.
+3. Each slice still stale or `stale_approval`, in dependency order, on the
+   operator's yes: `tinysdd task approve --id SLICE --by OPERATOR --reason TEXT`.
+   An accepted slice approved again needs `task review` before it counts again.
 
 Check the result with `tinysdd status --feature ID`. An old verification can
 still say `stale: approval`. Only the task state counts.
