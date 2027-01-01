@@ -637,6 +637,36 @@ tinysdd worker start --task validation --worker qwen --json
 tinysdd worker status --id LAUNCH_ID --json
 ```
 
+Change workers of an existing project (writes only the worker keys of
+`.tinysdd/config.json`; `--json` prints `worker`, `created`, `changed`,
+`previous`, `current`, `profile` (`selectedBy`, `id`, `status`, `measured`),
+`defaultWorker`, `warnings` and the resulting `config`):
+
+```sh
+tinysdd worker set --worker NAME [--provider ID] [--model ID] [--profile ID|PATH]
+tinysdd worker default --worker NAME
+tinysdd worker remove --worker NAME
+```
+
+`worker set` creates a worker (`--provider` and `--model` required; the first
+worker becomes the default) or changes the given fields and keeps the rest. A
+new model takes the single profile measured on its exact route
+(`PROFILE_MATCH_AMBIGUOUS`: rerun with `--profile ID`; `PROFILE_ROUTE_MISMATCH`
+for a foreign profile); with none the worker has no profile and the old one is
+dropped, announced in `warnings`; no settings are invented. Refusals:
+`WORKER_LAUNCH_RUNNING` (all three commands except `default`; wait or
+`worker stop`), `WORKER_LOCAL_OVERRIDE` (`config.local.json` defines the
+worker or `defaultWorker`), `WORKER_NOT_FOUND`, `INVALID_ARGUMENT`,
+`CONFIG_MISSING`; `worker remove` also `WORKER_IS_DEFAULT` (run `worker
+default` first), `WORKER_REFERENCED` (`workerTiers` or a phase gate names it)
+and `WORKER_IN_USE` (an open task names it; `task update --worker` needs a new
+approval, or close the task). Approvals bind the task's worker name, not the
+worker's provider, model or profile, so a change keeps every approval current;
+the next `worker start` uses the new settings, existing runs keep what they
+recorded, and a qualification of the old identity no longer matches (a warning,
+a refusal in `enforce` mode). A foreground `worker run` is invisible to the
+commands.
+
 Worker per task and escalation:
 
 A task can name the worker that should run it, chosen by the preparing model:
@@ -699,7 +729,8 @@ location, settings and the newest whole-suite baseline pass@1/pass@2. `init
 --model MODEL` writes the one profile measured on that route to
 `workers.NAME.profile`; several matches fail with `PROFILE_MATCH_AMBIGUOUS`
 (rerun with `--profile ID`), no match writes the worker without a profile.
-`init --profile` for another route fails with `PROFILE_ROUTE_MISMATCH`.
+`init --profile` for another route fails with `PROFILE_ROUTE_MISMATCH`;
+`worker set --profile` changes it later.
 `tinysdd profiles new` asks configuration questions only (or takes `--route`,
 `--id`, `--context-window`, `--parallel`, `--max-tokens`, `--timeout-ms`,
 `--thinking`, `--family`, `--quantization`, `--server`) and writes a `proposed`

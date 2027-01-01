@@ -384,6 +384,35 @@ const COMMANDS = [
     example: 'tinysdd --json worker events --run worker-2026-01-01T00-00-00-000Z-0a1b2c3d --after 40',
   },
   {
+    command: 'worker set',
+    group: 'Worker config',
+    summary: 'Create a worker or change its provider, model or profile in .tinysdd/config.json; a new model gets the profile measured on its route.',
+    usage: 'tinysdd [--json] [--project PATH] worker set --worker NAME [--provider ID] [--model ID] [--profile ID|PATH]',
+    flags: [
+      { flag: '--worker NAME', description: 'worker to create or change', required: true },
+      { flag: '--provider ID', description: 'provider id; required with --model when creating' },
+      { flag: '--model ID', description: 'model id; the profile is matched on this exact route' },
+      { flag: '--profile ID|PATH', description: 'explicit profile, required when several match the route' },
+    ],
+    example: 'tinysdd worker set --worker coder --provider pi --model qwen3-30b',
+  },
+  {
+    command: 'worker remove',
+    group: 'Worker config',
+    summary: 'Remove a worker from .tinysdd/config.json; refused for the default worker, one that open tasks or the config name, or that is running.',
+    usage: 'tinysdd [--json] [--project PATH] worker remove --worker NAME',
+    flags: [{ flag: '--worker NAME', description: 'worker to remove', required: true }],
+    example: 'tinysdd worker remove --worker old-coder',
+  },
+  {
+    command: 'worker default',
+    group: 'Worker config',
+    summary: 'Choose the default worker, the one tasks without a worker of their own start with.',
+    usage: 'tinysdd [--json] [--project PATH] worker default --worker NAME',
+    flags: [{ flag: '--worker NAME', description: 'worker of .tinysdd/config.json to make the default', required: true }],
+    example: 'tinysdd worker default --worker coder',
+  },
+  {
     command: 'worker settings',
     group: 'Worker',
     summary: 'Inspect the effective model settings a worker entry would use.',
@@ -636,6 +665,7 @@ const FLOW = 'setup → init → task add → task approve → worker start → 
 const NOTE = [
   // The change stage commands carry no top-level row so the overview stays on one screen.
   'Change stages (brief, design, slices of a feature, approved by the operator): `change new|list|status|approve|skip|register`; run `tinysdd change --help`.',
+  'Worker config (change a project\'s workers, never while a launch of that worker runs): `worker set|remove|default`; run `tinysdd worker --help`.',
   'Usage phases: specify, research, plan, slice, write-tests, review, rescue.',
   'Retired (closed or superseded) tasks leave `next`, cannot be approved, reviewed or dispatched, and are refused while open tasks depend on them.',
   '`task update` keeps shape history and requires explicit reapproval after bound inputs change. Accepted tasks cannot be updated; `task supersede` still refuses a current acceptance and open dependents.',

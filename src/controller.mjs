@@ -1028,9 +1028,9 @@ export async function initProject(projectRoot, options = {}) {
 
 // init records the model, so it also picks the profile measured on that exact
 // route. TinySDD never guesses between several: the operator names one.
-async function selectInitProfile(root, model, requested) {
+async function selectInitProfile(root, model, requested, command = 'init') {
   if (requested !== undefined) {
-    const reference = validateProfileReference(requested, 'init --profile');
+    const reference = validateProfileReference(requested, `${command} --profile`);
     const loaded = await loadProfile(root, reference);
     const route = loaded.data.model?.route;
     if (route !== undefined && route !== model) {
@@ -1044,9 +1044,226 @@ async function selectInitProfile(root, model, requested) {
     return { selectedBy: 'route', id: match.id, location: match.location, path: match.path, status: match.status, reference: match.id };
   }
   if (matches.length > 1) {
-    throw tinyError('PROFILE_MATCH_AMBIGUOUS', `${matches.length} profiles match route ${model}: ${matches.map((match) => match.id).join(', ')}; pass init --profile ID`, { candidates: matches.map((match) => match.id) });
+    throw tinyError('PROFILE_MATCH_AMBIGUOUS', `${matches.length} profiles match route ${model}: ${matches.map((match) => match.id).join(', ')}; pass ${command} --profile ID`, { candidates: matches.map((match) => match.id) });
   }
   return { selectedBy: 'none', reference: undefined };
+}
+
+// Worker commands. They write only the worker keys of .tinysdd/config.json, under
+// the controller lock, and reuse init's profile selection. Approvals bind a
+// task's worker name, never a worker's provider, model or profile, so none of
+// these commands changes whether an approval is current.
+const LAUNCH_STARTING_GRACE_MS = 120_000;
+const PROFILE_MEASURED_STATUSES = ['baseline', 'tested-improved', 'tested-inconclusive'];
+
+function launchPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (error) { return error?.code === 'EPERM'; }
+}
+
+// Launches of this worker that have no result and whose launcher is still alive.
+async function runningLaunches(root, workerName) {
+  const directory = await assertInternalPath(root, ['.tinysdd', 'launches'], { allowMissing: true });
+  let names;
+  try {
+    names = await readdir(directory);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return [];
+    throw error;
+  }
+  const running = [];
+  for (const name of names.sort()) {
+    const request = await readJsonFile(join(directory, name, 'request.json'), { code: 'LAUNCH_MALFORMED' }).catch(() => null);
+    if (request?.value?.worker !== workerName || request.value.id !== name) continue;
+    if (await readJsonFile(join(directory, name, 'result.json'), { code: 'LAUNCH_MALFORMED' }).catch(() => null)) continue;
+    const { pid, status, requestedAt } = request.value;
+    const starting = status === 'starting' && Date.now() - Date.parse(requestedAt) < LAUNCH_STARTING_GRACE_MS;
+    if (launchPidAlive(pid) || starting) running.push({ id: name, taskId: request.value.taskId ?? null });
+  }
+  return running;
+}
+
+// Every place a config document names a worker besides the workers table and defaultWorker.
+function workerReferences(document, workerName, prefix) {
+  const found = [];
+  const walk = (value, path) => {
+    if (Array.isArray(value)) {
+      if (path.endsWith('workerTiers') && value.includes(workerName)) found.push(path);
+      value.forEach((item, index) => walk(item, `${path}[${index}]`));
+    } else if (value !== null && typeof value === 'object') {
+      for (const [key, child] of Object.entries(value)) {
+        if (path === prefix && (key === 'workers' || key === 'defaultWorker')) continue;
+        if ((key === 'worker' || key === 'producer') && child === workerName) found.push(`${path}.${key}`);
+        else walk(child, `${path}.${key}`);
+      }
+    }
+  };
+  walk(document, prefix);
+  return found;
+}
+
+function workerProfileInfo(selectedBy, loaded, previous) {
+  if (loaded === undefined) return { selectedBy: 'none', status: null, measured: false, ...(previous === undefined ? {} : { previous }) };
+  const status = loaded.data.status ?? null;
+  return {
+    selectedBy,
+    id: loaded.data.id,
+    status,
+    measured: PROFILE_MEASURED_STATUSES.includes(status),
+    location: loaded.source.location,
+    path: loaded.source.path,
+    ...(previous === undefined ? {} : { previous }),
+  };
+}
+
+async function withWorkerConfig(projectRoot, mutate) {
+  const root = await canonicalProjectRoot(projectRoot);
+  const info = await layout(root, { create: false });
+  return withExclusiveLock(info.lock, async () => {
+    const configStat = await lstat(info.config).catch((error) => {
+      if (error?.code === 'ENOENT') throw tinyError('CONFIG_MISSING', 'missing .tinysdd/config.json; run tinysdd init first');
+      throw error;
+    });
+    if (configStat.isSymbolicLink()) throw tinyError('SYMLINK_PATH', 'refusing symlinked .tinysdd/config.json');
+    const file = await readJsonFile(info.config, { code: 'CONFIG_MALFORMED' });
+    validateConfigDocument(file.value);
+    const local = await readJsonFile(join(info.tinysdd, 'config.local.json'), { code: 'CONFIG_LOCAL_MALFORMED' });
+    const document = structuredClone(file.value);
+    const outcome = await mutate({ root, info, document, local: local?.value ?? {}, state: await readState(info) });
+    if (stableStringify(document) !== stableStringify(file.value)) {
+      validateConfigDocument(document);
+      await atomicWriteJson(info.config, document);
+    }
+    return { projectRoot: root, configPath: info.config, ...outcome, config: document };
+  });
+}
+
+function refuseLocalOverride(local, workerName, key) {
+  if (key === 'worker' && local.workers !== undefined && Object.hasOwn(local.workers, workerName)) {
+    throw tinyError('WORKER_LOCAL_OVERRIDE', `worker ${workerName} is also defined in .tinysdd/config.local.json, which wins over config.json; edit or remove that entry first`);
+  }
+  if (key === 'default' && local.defaultWorker !== undefined) {
+    throw tinyError('WORKER_LOCAL_OVERRIDE', `defaultWorker is set in .tinysdd/config.local.json (${local.defaultWorker}), which wins over config.json; edit or remove that key first`);
+  }
+}
+
+async function refuseRunningLaunch(root, workerName, action) {
+  const running = await runningLaunches(root, workerName);
+  if (running.length > 0) {
+    throw tinyError('WORKER_LAUNCH_RUNNING', `a launch of worker ${workerName} is running (${running.map((launch) => launch.id).join(', ')}); wait for it to finish or stop it with tinysdd worker stop --id ${running[0].id}, then ${action}`, { launches: running });
+  }
+}
+
+function publicWorkerEntry(worker) {
+  return { type: worker.type, provider: worker.provider, model: worker.model, ...(worker.profile === undefined ? {} : { profile: worker.profile }) };
+}
+
+// Create a worker or change its provider, model or profile. A new model gets
+// the profile measured on its exact route; with none, the old profile is dropped
+// and the result says so, because TinySDD never keeps or invents settings for a
+// route nobody measured.
+export async function setWorker(projectRoot, options = {}) {
+  const name = validateTaskId(options.worker);
+  const provided = ['provider', 'model', 'profile'].filter((key) => options[key] !== undefined);
+  return withWorkerConfig(projectRoot, async ({ root, document, local, state }) => {
+    refuseLocalOverride(local, name, 'worker');
+    const existing = Object.hasOwn(document.workers, name) ? document.workers[name] : undefined;
+    if (existing === undefined && (options.provider === undefined || options.model === undefined)) {
+      throw tinyError('INVALID_ARGUMENT', `worker ${name} does not exist; worker set needs --provider and --model to create it`);
+    }
+    if (existing !== undefined && provided.length === 0) throw tinyError('INVALID_ARGUMENT', 'worker set needs at least one of --provider, --model or --profile');
+    const provider = requireText(options.provider ?? existing.provider, 'provider');
+    const model = requireText(options.model ?? existing.model, 'model');
+    const modelChanged = existing === undefined || model !== existing.model;
+    const previous = existing === undefined ? undefined : publicWorkerEntry(existing);
+    await refuseRunningLaunch(root, name, 'set it again');
+    let selection;
+    if (options.profile !== undefined || modelChanged) selection = await selectInitProfile(root, model, options.profile, 'worker set');
+    const warnings = [];
+    const next = { ...(existing ?? { type: 'pi' }), provider, model };
+    let profile;
+    if (selection === undefined) {
+      profile = existing?.profile === undefined ? workerProfileInfo('none') : workerProfileInfo('config', await loadProfile(root, existing.profile));
+    } else if (selection.reference === undefined) {
+      delete next.profile;
+      profile = workerProfileInfo('none', undefined, existing?.profile);
+      if (existing?.profile !== undefined) warnings.push(`profile ${existing.profile} was measured on another model and is removed from worker ${name}`);
+      warnings.push(`no profile matches model ${model}; the worker runs without model settings. Create one with tinysdd profiles new, then select it with tinysdd worker set --worker ${name} --profile ID`);
+    } else {
+      next.profile = selection.reference;
+      profile = workerProfileInfo(selection.selectedBy, await loadProfile(root, selection.reference), existing?.profile !== undefined && existing.profile !== selection.reference ? existing.profile : undefined);
+    }
+    if (existing?.modelMetadata !== undefined && modelChanged) warnings.push(`workers.${name}.modelMetadata describes the previous model; review it in .tinysdd/config.json`);
+    document.workers[name] = next;
+    const created = existing === undefined;
+    if (created && document.defaultWorker === undefined) document.defaultWorker = name;
+    const open = Object.values(state.tasks).filter((task) => task.worker === name && task.approval !== undefined && task.closure === undefined).map((task) => task.id).sort();
+    if (!created && open.length > 0) warnings.push(`tasks that name worker ${name} and have an approval keep it; their next worker start uses the new settings: ${open.join(', ')}`);
+    return {
+      worker: name,
+      created,
+      changed: created || stableStringify(publicWorkerEntry(next)) !== stableStringify(previous),
+      previous: previous ?? null,
+      current: publicWorkerEntry(next),
+      profile,
+      defaultWorker: document.defaultWorker ?? null,
+      warnings,
+    };
+  });
+}
+
+export async function removeWorker(projectRoot, options = {}) {
+  const name = validateTaskId(options.worker);
+  return withWorkerConfig(projectRoot, async ({ root, document, local, state }) => {
+    if (!Object.hasOwn(document.workers, name)) {
+      const where = local.workers !== undefined && Object.hasOwn(local.workers, name) ? ' (it is defined only in .tinysdd/config.local.json, which this command does not edit)' : '';
+      throw tinyError('WORKER_NOT_FOUND', `unknown worker: ${name}${where}`);
+    }
+    refuseLocalOverride(local, name, 'worker');
+    await refuseRunningLaunch(root, name, 'remove it');
+    if (document.defaultWorker === name) {
+      const others = Object.keys(document.workers).filter((other) => other !== name);
+      throw tinyError('WORKER_IS_DEFAULT', others.length === 0
+        ? `worker ${name} is the default and the only worker; add another with tinysdd worker set, make it the default with tinysdd worker default, then remove ${name}`
+        : `worker ${name} is the default worker; choose another first with tinysdd worker default --worker ${others[0]}`, { others });
+    }
+    const references = [...workerReferences(document, name, 'config'), ...workerReferences(local, name, 'config.local')];
+    if (local.defaultWorker === name) references.push('config.local.defaultWorker');
+    if (references.length > 0) {
+      throw tinyError('WORKER_REFERENCED', `worker ${name} is named by ${references.join(', ')}; remove those references from the config first`, { references });
+    }
+    const named = [];
+    for (const task of Object.values(state.tasks)) {
+      if (task.worker !== name) continue;
+      if (!SETTLED_STATUSES.includes((await inspectTask(root, state, task)).status)) named.push(task.id);
+    }
+    if (named.length > 0) {
+      throw tinyError('WORKER_IN_USE', `open tasks name worker ${name}: ${named.sort().join(', ')}; move each to another worker with tinysdd task update --worker (it needs a new approval), or close it, then remove ${name}`, { tasks: named.sort() });
+    }
+    const previous = publicWorkerEntry(document.workers[name]);
+    delete document.workers[name];
+    return { worker: name, removed: true, previous, defaultWorker: document.defaultWorker ?? null, warnings: [] };
+  });
+}
+
+export async function setDefaultWorker(projectRoot, options = {}) {
+  const name = validateTaskId(options.worker);
+  return withWorkerConfig(projectRoot, async ({ document, local }) => {
+    if (!Object.hasOwn(document.workers, name)) {
+      const where = local.workers !== undefined && Object.hasOwn(local.workers, name) ? ' (it is defined only in .tinysdd/config.local.json; defaultWorker in config.json needs a worker of config.json)' : '';
+      throw tinyError('WORKER_NOT_FOUND', `unknown worker: ${name}${where}`);
+    }
+    refuseLocalOverride(local, name, 'default');
+    const previous = document.defaultWorker ?? null;
+    document.defaultWorker = name;
+    return {
+      worker: name,
+      previous,
+      changed: previous !== name,
+      defaultWorker: name,
+      warnings: previous === name ? [] : ['tasks without a worker of their own use the new default at their next worker start; approvals do not change'],
+    };
+  });
 }
 
 export async function addTask(projectRoot, options = {}) {
