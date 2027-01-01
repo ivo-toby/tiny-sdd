@@ -1,0 +1,608 @@
+// Change stages (#256): derived progress and operator approvals for the three
+// documents of a change (brief, design, slices). Nothing here is stored as a
+// stage; approvals bind the exact bytes of a document and live in controller
+// state (`changeApprovals` in .tinysdd/runs/controller.json), never in a
+// source document.
+import { lstat, mkdir, readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import {
+  addTask,
+  mutateControllerState,
+  readControllerState,
+} from './controller.mjs';
+import { parseChangeDocument, readBounded, validateChange } from './change-format.mjs';
+import { parseChecksManifest } from './checks-manifest.mjs';
+import { readFeatureEvents } from './feature-events.mjs';
+import {
+  assertInternalPath,
+  assertNoSymlinkPath,
+  atomicWriteFile,
+  canonicalProjectRoot,
+  ensureDirectory,
+  sha256,
+  stableStringify,
+  tinyError,
+} from './fs-utils.mjs';
+
+export const CHANGE_STAGE_SCHEMA_VERSION = 1;
+export const CHANGE_DOCUMENTS = Object.freeze(['brief', 'design', 'slices']);
+export const CHANGE_STAGES = Object.freeze(['idea', 'brief', 'design', 'slices', 'build', 'accepted']);
+
+const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
+const RESERVED_IDS = new Set(['archive']);
+const DIGEST_PATTERN = /^[a-f0-9]{64}$/u;
+const MAX_FILE_BYTES = 512 * 1024;
+const MAX_DOC_FILES = 1024;
+const MAX_DOC_BYTES = 32 * 1024 * 1024;
+const MAX_TITLE_CHARS = 200;
+const DEFAULT_BUDGET = Object.freeze({ maxImplementationFiles: 2, maxSliceTestFiles: 1, maxCompiledContextBytes: 65536 });
+
+function requireText(value, label) {
+  if (typeof value !== 'string' || value.trim().length === 0) throw tinyError('INVALID_ARGUMENT', `${label} must be nonempty`);
+  return value;
+}
+
+export function validateChangeId(value) {
+  if (typeof value !== 'string' || !ID_PATTERN.test(value) || RESERVED_IDS.has(value)) {
+    throw tinyError('INVALID_CHANGE_ID', 'change id must use lowercase letters, digits, hyphens or underscores (at most 64 characters, not "archive")', { id: value });
+  }
+  return value;
+}
+
+function validateDoc(value) {
+  if (!CHANGE_DOCUMENTS.includes(value)) {
+    throw tinyError('CHANGE_DOC_UNKNOWN', `--doc must be one of ${CHANGE_DOCUMENTS.join(', ')}`, { doc: value });
+  }
+  return value;
+}
+
+function paths(id) {
+  const dir = `changes/${id}`;
+  return {
+    dir,
+    change: `${dir}/change.json`,
+    title: `${dir}/title.txt`,
+    proposal: `${dir}/proposal.md`,
+    design: `${dir}/design.md`,
+    featureChecks: `${dir}/feature-checks.json`,
+    slices: `${dir}/slices`,
+  };
+}
+
+function sortedFiles(files) {
+  return [...files].sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+}
+
+// The digest covers the exact bytes of every file of the document, in path
+// order, so any edit, addition or removal changes it.
+export function documentDigest(files) {
+  if (files.length === 0) return null;
+  return sha256(sortedFiles(files).map((file) => `${file.path}\0${file.sha256}\n`).join(''));
+}
+
+async function readOne(root, projectPath) {
+  const absolute = join(root, ...projectPath.split('/'));
+  await assertNoSymlinkPath(absolute, { allowMissing: true });
+  let info;
+  try {
+    info = await lstat(absolute);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null;
+    throw error;
+  }
+  if (!info.isFile()) throw tinyError('INVALID_FILE', `${projectPath} must be a regular file`, { path: projectPath });
+  if (info.size > MAX_FILE_BYTES) {
+    throw tinyError('ARTIFACT_READ_LIMIT', `${projectPath} exceeds the ${MAX_FILE_BYTES}-byte ordinary-file limit`, { path: projectPath, bytes: info.size, limit: MAX_FILE_BYTES });
+  }
+  const bytes = await readFile(absolute);
+  return { path: projectPath, bytes: bytes.byteLength, sha256: sha256(bytes), data: bytes };
+}
+
+async function walk(root, directory, found) {
+  const absolute = join(root, ...directory.split('/'));
+  let entries;
+  try {
+    await assertNoSymlinkPath(absolute, { allowMissing: true, requireDirectory: true });
+    entries = await readdir(absolute, { withFileTypes: true });
+  } catch (error) {
+    if (error?.code === 'ENOENT') return;
+    throw error;
+  }
+  for (const entry of entries.sort((left, right) => (left.name < right.name ? -1 : 1))) {
+    const projectPath = `${directory}/${entry.name}`;
+    if (entry.isDirectory()) {
+      await walk(root, projectPath, found);
+    } else {
+      const file = await readOne(root, projectPath);
+      if (file) found.push(file);
+      if (found.length > MAX_DOC_FILES) throw tinyError('CHANGE_DOC_TOO_LARGE', `slices contain more than ${MAX_DOC_FILES} files`, { limit: MAX_DOC_FILES });
+    }
+  }
+}
+
+async function collectDocument(root, id, doc) {
+  const p = paths(id);
+  const files = [];
+  if (doc === 'brief') {
+    const file = await readOne(root, p.proposal);
+    if (file) files.push(file);
+  } else if (doc === 'design') {
+    for (const projectPath of [p.design, p.featureChecks]) {
+      const file = await readOne(root, projectPath);
+      if (file) files.push(file);
+    }
+  } else {
+    const sliceFiles = [];
+    await walk(root, p.slices, sliceFiles);
+    if (sliceFiles.length > 0) {
+      const descriptor = await readOne(root, p.change);
+      if (descriptor) files.push(descriptor);
+      files.push(...sliceFiles);
+    }
+  }
+  if (files.reduce((total, file) => total + file.bytes, 0) > MAX_DOC_BYTES) {
+    throw tinyError('CHANGE_DOC_TOO_LARGE', `${doc} exceeds ${MAX_DOC_BYTES} bytes`, { doc, limit: MAX_DOC_BYTES });
+  }
+  return files;
+}
+
+// Lenient on purpose: a change that is only partly filled in must still have a status.
+async function readDescriptor(root, id) {
+  const p = paths(id);
+  const dir = join(root, ...p.dir.split('/'));
+  let info;
+  try {
+    await assertNoSymlinkPath(dir, { allowMissing: true, requireDirectory: true });
+    info = await lstat(dir);
+  } catch (error) {
+    if (error?.code === 'ENOENT') info = null;
+    else throw error;
+  }
+  if (!info?.isDirectory()) throw tinyError('CHANGE_NOT_FOUND', `no change ${id}: ${p.dir}/ does not exist`, { id });
+  const file = await readOne(root, p.change);
+  if (!file) throw tinyError('CHANGE_INVALID', `${p.change} is missing; create the change with \`change new\``, { id, path: p.change });
+  let value;
+  try {
+    value = JSON.parse(file.data.toString('utf8'));
+  } catch (error) {
+    throw tinyError('CHANGE_INVALID', `${p.change} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`, { id, path: p.change });
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw tinyError('CHANGE_INVALID', `${p.change} must contain a JSON object`, { id, path: p.change });
+  }
+  if (value.id !== id) {
+    throw tinyError('CHANGE_ID_MISMATCH', `${p.change} declares id ${JSON.stringify(value.id)} but its directory is ${id}`, { id, declared: value.id });
+  }
+  let title = null;
+  try {
+    const titleFile = await readOne(root, p.title);
+    if (titleFile) title = titleFile.data.toString('utf8').trim().split('\n')[0].slice(0, MAX_TITLE_CHARS) || null;
+  } catch {
+    title = null;
+  }
+  return { value, title };
+}
+
+function summarize(files) {
+  return sortedFiles(files).map((file) => ({ path: file.path, bytes: file.bytes, sha256: file.sha256 }));
+}
+
+function documentView(doc, files, record) {
+  const digest = documentDigest(files);
+  let state;
+  if (record?.kind === 'skipped') state = 'skipped';
+  else if (files.length === 0) state = 'missing';
+  else if (record?.kind === 'approved') state = record.digest === digest ? 'approved' : 'stale';
+  else state = 'draft';
+  return {
+    doc,
+    state,
+    digest,
+    files: summarize(files),
+    approval: record?.kind === 'approved' ? { by: record.by, at: record.approvedAt, digest: record.digest } : null,
+    skip: record?.kind === 'skipped' ? { by: record.by, at: record.skippedAt, reason: record.reason } : null,
+  };
+}
+
+function settled(view) {
+  return view.state === 'approved' || view.state === 'skipped';
+}
+
+export function deriveStage({ documents, registered, accepted }) {
+  if (documents.brief.state === 'missing') return 'idea';
+  for (const doc of CHANGE_DOCUMENTS) {
+    if (!settled(documents[doc])) return doc;
+  }
+  if (!registered) return 'slices';
+  return accepted ? 'accepted' : 'build';
+}
+
+const NEXT_ACTIONS = {
+  idea: 'write-brief',
+  brief: 'approve-brief',
+  design: 'approve-design',
+  slices: 'approve-slices',
+};
+
+function nextAction(stage, documents, registered) {
+  if (stage === 'build') return 'run-tasks';
+  if (stage === 'accepted') return 'none';
+  const doc = stage === 'idea' ? 'brief' : stage;
+  if (stage === 'slices' && settled(documents.slices) && !registered) return 'register';
+  if (documents[doc].state === 'missing') return `write-${doc}`;
+  return NEXT_ACTIONS[stage];
+}
+
+function sliceIds(descriptor, files) {
+  const listed = Array.isArray(descriptor.slices) ? descriptor.slices : [];
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  const ids = [];
+  for (const path of listed) {
+    const file = typeof path === 'string' ? byPath.get(path) : undefined;
+    if (!file) continue;
+    try {
+      const value = JSON.parse(file.data.toString('utf8'));
+      if (typeof value?.id === 'string') ids.push(value.id);
+    } catch {
+      // An unreadable slice descriptor is reported by validation, not here.
+    }
+  }
+  return ids;
+}
+
+function taskMembership(state, id) {
+  return Object.values(state.tasks)
+    .filter((task) => task.feature === id)
+    .sort((left, right) => (left.id < right.id ? -1 : 1))
+    .map((task) => ({ id: task.id, retired: Boolean(task.closure) }));
+}
+
+function acceptanceFor(events, state, id) {
+  let event;
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (events[index].feature === id) {
+      event = events[index];
+      break;
+    }
+  }
+  if (!event) return null;
+  // Cheap membership check only; `feature report` decides full freshness.
+  if (stableStringify(event.membership) !== stableStringify(taskMembership(state, id))) return null;
+  return { eventId: event.id, by: event.by, at: event.timestamp };
+}
+
+async function inspect(root, id, state, events) {
+  const { value: descriptor, title } = await readDescriptor(root, id);
+  const records = state.changeApprovals?.[id] ?? {};
+  const documents = {};
+  let sliceFiles = [];
+  for (const doc of CHANGE_DOCUMENTS) {
+    const files = await collectDocument(root, id, doc);
+    if (doc === 'slices') sliceFiles = files;
+    documents[doc] = documentView(doc, files, records[doc]);
+  }
+  const expected = sliceIds(descriptor, sliceFiles);
+  const live = new Set(taskMembership(state, id).map((task) => task.id));
+  const registered = expected.length > 0 && expected.every((sliceId) => live.has(sliceId));
+  const acceptance = registered ? acceptanceFor(events, state, id) : null;
+  const stage = deriveStage({ documents, registered, accepted: acceptance !== null });
+  return {
+    id,
+    title,
+    stage,
+    next: nextAction(stage, documents, registered),
+    documents,
+    registration: {
+      expected: expected.slice().sort(),
+      registered: expected.filter((sliceId) => live.has(sliceId)).sort(),
+      complete: registered,
+    },
+    acceptance,
+  };
+}
+
+function failure(error) {
+  return { code: typeof error?.code === 'string' ? error.code : 'CHANGE_INVALID', message: error instanceof Error ? error.message : String(error) };
+}
+
+/** Create `changes/<id>/` with a skeleton descriptor. No document is written. */
+export async function createChange(projectRoot, options = {}) {
+  const id = validateChangeId(options.id);
+  const title = requireText(options.title, 'change title').trim();
+  if (title.length > MAX_TITLE_CHARS || /[\r\n]/u.test(title)) {
+    throw tinyError('INVALID_ARGUMENT', `change title must be one line of at most ${MAX_TITLE_CHARS} characters`);
+  }
+  const root = await canonicalProjectRoot(projectRoot);
+  const p = paths(id);
+  await ensureDirectory(join(root, 'changes'));
+  const dir = join(root, ...p.dir.split('/'));
+  try {
+    await mkdir(dir);
+  } catch (error) {
+    if (error?.code === 'EEXIST') throw tinyError('CHANGE_EXISTS', `change ${id} already exists: ${p.dir}/`, { id });
+    throw error;
+  }
+  // The skeleton has the exact keys the validator reads; the empty lists mean
+  // `change validate` refuses it until slices, deltas and tests are written.
+  const descriptor = {
+    schemaVersion: 1,
+    id,
+    proposal: p.proposal,
+    design: p.design,
+    specDeltas: [],
+    slices: [],
+    budget: { ...DEFAULT_BUDGET },
+    featureTests: [],
+    featureChecks: p.featureChecks,
+    integration: [],
+  };
+  await atomicWriteFile(join(dir, 'change.json'), `${JSON.stringify(descriptor, null, 2)}\n`, { mode: 0o644 });
+  await atomicWriteFile(join(dir, 'title.txt'), `${title}\n`, { mode: 0o644 });
+  return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, id, title, path: p.dir, descriptor: p.change, stage: 'idea' };
+}
+
+/** Cheap overview: no validation or compilation; one broken change never fails the list. */
+export async function listChanges(projectRoot) {
+  const root = await canonicalProjectRoot(projectRoot);
+  const changesDir = join(root, 'changes');
+  let entries = [];
+  try {
+    await assertNoSymlinkPath(changesDir, { allowMissing: true, requireDirectory: true });
+    entries = await readdir(changesDir, { withFileTypes: true });
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  }
+  const state = await readControllerState(root);
+  const events = await readFeatureEvents(root);
+  const changes = [];
+  for (const entry of entries.sort((left, right) => (left.name < right.name ? -1 : 1))) {
+    if (RESERVED_IDS.has(entry.name) || !(entry.isDirectory() || entry.isSymbolicLink())) continue;
+    const id = entry.name;
+    try {
+      validateChangeId(id);
+      const view = await inspect(root, id, state, events);
+      changes.push({
+        id,
+        title: view.title,
+        valid: true,
+        stage: view.stage,
+        next: view.next,
+        documents: Object.fromEntries(CHANGE_DOCUMENTS.map((doc) => {
+          const { state: docState, digest, approval, skip } = view.documents[doc];
+          return [doc, { state: docState, digest, approval, skip }];
+        })),
+        accepted: view.acceptance !== null,
+      });
+    } catch (error) {
+      changes.push({ id, title: null, valid: false, stage: null, error: failure(error) });
+    }
+  }
+  return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, changes };
+}
+
+function wrapInvalid(doc, error) {
+  const issues = Array.isArray(error?.details?.issues) ? error.details.issues.slice(0, 3).map((issue) => issue.message) : [];
+  const message = `${doc} is not valid: ${[error instanceof Error ? error.message : String(error), ...issues].join('; ')}`;
+  return tinyError('CHANGE_DOC_INVALID', message, { doc, cause: typeof error?.code === 'string' ? error.code : undefined });
+}
+
+// Every file a slice or the change names must sit inside the digested tree, or
+// an edit to it would not make the approval stale.
+function assertBound(id, descriptor, validated) {
+  const p = paths(id);
+  const inside = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);
+  const outside = [];
+  if (descriptor.proposal !== p.proposal) outside.push(`proposal must be ${p.proposal}`);
+  if (descriptor.design !== p.design) outside.push(`design must be ${p.design}`);
+  if (descriptor.featureChecks !== p.featureChecks) outside.push(`featureChecks must be ${p.featureChecks}`);
+  for (const path of descriptor.slices) {
+    if (!inside(path, p.slices)) outside.push(`slice descriptor ${path} must be under ${p.slices}/`);
+  }
+  for (const slice of validated?.slices ?? []) {
+    for (const key of ['brief', 'context', 'checks']) {
+      const path = slice.value[key];
+      if (!inside(path, p.slices)) outside.push(`slice ${slice.value.id} ${key} ${path} must be under ${p.slices}/`);
+    }
+  }
+  if (outside.length > 0) {
+    throw tinyError('CHANGE_DOC_INVALID', `slices is not valid: ${outside.slice(0, 3).join('; ')}`, { doc: 'slices', cause: 'CHANGE_LAYOUT_UNBOUND', problems: outside });
+  }
+}
+
+async function validateDocument(root, id, doc) {
+  const p = paths(id);
+  try {
+    if (doc === 'brief') {
+      const file = await readBounded(root, p.proposal, { label: 'proposal.md' });
+      if (file.text.trim().length === 0) throw tinyError('ARTIFACT_FORMAT_INVALID', 'proposal.md is empty');
+    } else if (doc === 'design') {
+      const design = await readBounded(root, p.design, { label: 'design.md' });
+      if (design.text.trim().length === 0) throw tinyError('ARTIFACT_FORMAT_INVALID', 'design.md is empty');
+      const checks = await readBounded(root, p.featureChecks, { label: 'feature-checks.json' });
+      parseChecksManifest(checks.text);
+    } else {
+      const descriptor = await readBounded(root, p.change, { label: 'change.json' });
+      const parsed = parseChangeDocument(descriptor.text);
+      if (parsed.id !== id) throw tinyError('ARTIFACT_FORMAT_INVALID', `change.json declares id ${parsed.id}`);
+      const validated = await validateChange({ projectRoot: root, changePath: p.change, requireReady: true });
+      assertBound(id, parsed, validated);
+      return validated;
+    }
+  } catch (error) {
+    if (error?.code === 'CHANGE_DOC_INVALID') throw error;
+    throw wrapInvalid(doc, error);
+  }
+  return null;
+}
+
+function previousDoc(doc) {
+  return CHANGE_DOCUMENTS[CHANGE_DOCUMENTS.indexOf(doc) - 1];
+}
+
+function assertPrevious(view, doc, verb) {
+  const previous = previousDoc(doc);
+  if (previous === undefined) return;
+  const state = view.documents[previous].state;
+  if (!settled(view.documents[previous])) {
+    throw tinyError('CHANGE_PREVIOUS_NOT_APPROVED', `${previous} must be approved${doc === 'design' || doc === 'slices' ? ' or skipped' : ''} before ${doc} can be ${verb} (it is ${state})`, { doc, previous, previousState: state });
+  }
+}
+
+// Everything approve checks before it records, so `change status` can show the
+// same refusal the command would give.
+async function assertApprovable(root, id, view, doc) {
+  const current = view.documents[doc];
+  if (current.digest === null) throw tinyError('CHANGE_DOC_MISSING', `${doc} does not exist yet: write ${paths(id)[doc === 'brief' ? 'proposal' : doc === 'design' ? 'design' : 'slices']}`, { doc });
+  assertPrevious(view, doc, 'approved');
+  return validateDocument(root, id, doc);
+}
+
+async function approvableReport(root, id, view, doc) {
+  try {
+    await assertApprovable(root, id, view, doc);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, ...failure(error) };
+  }
+}
+
+/** One change with per-document state, digests, approvals and the derived stage. */
+export async function changeStatus(projectRoot, options = {}) {
+  const id = validateChangeId(options.id);
+  const root = await canonicalProjectRoot(projectRoot);
+  const state = await readControllerState(root);
+  const events = await readFeatureEvents(root);
+  const view = await inspect(root, id, state, events);
+  for (const doc of CHANGE_DOCUMENTS) {
+    const current = view.documents[doc];
+    current.approvable = current.state === 'draft' || current.state === 'stale'
+      ? await approvableReport(root, id, view, doc)
+      : null;
+  }
+  return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, ...view };
+}
+
+/** Record approval of exactly the bytes whose digest the operator saw. */
+export async function approveChangeDocument(projectRoot, options = {}) {
+  const id = validateChangeId(options.id);
+  const doc = validateDoc(options.doc);
+  const by = requireText(options.by, 'approval by').trim();
+  const digest = options.digest;
+  if (typeof digest !== 'string' || !DIGEST_PATTERN.test(digest)) {
+    throw tinyError('INVALID_DIGEST', '--digest must be the 64-character lowercase SHA-256 digest shown by `change status`', { digest });
+  }
+  const root = await canonicalProjectRoot(projectRoot);
+  return mutateControllerState(root, async (state) => {
+    const events = await readFeatureEvents(root);
+    const view = await inspect(root, id, state, events);
+    const current = view.documents[doc];
+    if (current.digest === null) await assertApprovable(root, id, view, doc);
+    assertPrevious(view, doc, 'approved');
+    if (current.digest !== digest) {
+      throw tinyError('CHANGE_DIGEST_MISMATCH', `${doc} changed since you looked at it: the files now have digest ${current.digest}, not ${digest}. Review the current ${doc} and approve that digest.`, { doc, expected: digest, actual: current.digest });
+    }
+    if (current.state === 'approved') {
+      return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, id, doc, digest, alreadyApproved: true, approval: current.approval, stage: view.stage };
+    }
+    await validateDocument(root, id, doc);
+    // Re-read after validation: the files must still be the ones that were approved.
+    const after = documentDigest(await collectDocument(root, id, doc));
+    if (after !== digest) {
+      throw tinyError('CHANGE_DIGEST_MISMATCH', `${doc} changed while it was being validated (digest now ${after}); review it again`, { doc, expected: digest, actual: after });
+    }
+    const approvedAt = new Date().toISOString();
+    state.changeApprovals = { ...(state.changeApprovals ?? {}) };
+    state.changeApprovals[id] = { ...(state.changeApprovals[id] ?? {}), [doc]: { kind: 'approved', digest, by, approvedAt } };
+    const next = await inspect(root, id, state, events);
+    return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, id, doc, digest, alreadyApproved: false, approval: { by, at: approvedAt, digest }, stage: next.stage };
+  });
+}
+
+/** Mark the design as not needed for a small change. */
+export async function skipChangeDocument(projectRoot, options = {}) {
+  const id = validateChangeId(options.id);
+  const doc = validateDoc(options.doc);
+  const by = requireText(options.by, 'skip by').trim();
+  const reason = requireText(options.reason, 'skip reason').trim();
+  if (doc !== 'design') {
+    throw tinyError('CHANGE_DOC_NOT_SKIPPABLE', `only the design can be skipped, not ${doc}`, { doc });
+  }
+  const root = await canonicalProjectRoot(projectRoot);
+  return mutateControllerState(root, async (state) => {
+    const events = await readFeatureEvents(root);
+    const view = await inspect(root, id, state, events);
+    assertPrevious(view, doc, 'skipped');
+    const skippedAt = new Date().toISOString();
+    state.changeApprovals = { ...(state.changeApprovals ?? {}) };
+    state.changeApprovals[id] = { ...(state.changeApprovals[id] ?? {}), [doc]: { kind: 'skipped', by, reason, skippedAt } };
+    const next = await inspect(root, id, state, events);
+    return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, id, doc, skip: { by, at: skippedAt, reason }, stage: next.stage };
+  });
+}
+
+/** Register every slice of an approved change as a task, dependencies first. */
+export async function registerChange(projectRoot, options = {}) {
+  const id = validateChangeId(options.id);
+  const root = await canonicalProjectRoot(projectRoot);
+  const state = await readControllerState(root);
+  const events = await readFeatureEvents(root);
+  const view = await inspect(root, id, state, events);
+  for (const doc of CHANGE_DOCUMENTS) {
+    const current = view.documents[doc];
+    if (settled(current)) continue;
+    if (current.state === 'stale') {
+      throw tinyError('CHANGE_DOC_STALE', `${doc} changed after it was approved; review it and approve its current digest ${current.digest} before registering tasks`, { doc, state: current.state, digest: current.digest });
+    }
+    throw tinyError('CHANGE_DOC_NOT_APPROVED', `${doc} is ${current.state}; approve it${doc === 'design' ? ' (or skip it)' : ''} before registering tasks`, { doc, state: current.state });
+  }
+  const approvedDigest = view.documents.slices.digest;
+  const validated = await validateDocument(root, id, 'slices');
+  const afterValidation = documentDigest(await collectDocument(root, id, 'slices'));
+  if (afterValidation !== approvedDigest) {
+    throw tinyError('CHANGE_DOC_STALE', `slices changed while the plan was being built (digest now ${afterValidation}); review and approve it again`, { doc: 'slices', digest: afterValidation });
+  }
+  const plan = validated.registrationPlan;
+  for (const item of plan) {
+    const existing = state.tasks[item.id];
+    if (existing && existing.feature !== id) {
+      throw tinyError('CHANGE_TASK_CONFLICT', `task ${item.id} already exists and belongs to ${existing.feature === undefined ? 'no feature' : `feature ${existing.feature}`}, not ${id}; nothing was registered`, { taskId: item.id, feature: existing.feature ?? null });
+    }
+  }
+  await assertInternalPath(root, ['.tinysdd', 'tasks'], { allowMissing: true });
+  const registered = [];
+  const alreadyRegistered = [];
+  const warnings = [];
+  for (const item of plan) {
+    if (state.tasks[item.id]) {
+      alreadyRegistered.push(item.id);
+      continue;
+    }
+    const slice = validated.slices.find((candidate) => candidate.value.id === item.id);
+    try {
+      for (const [path, file] of [[item.brief, slice.brief], [item.context, slice.context], [item.checks, slice.checks]]) {
+        await atomicWriteFile(join(root, ...path.split('/')), file.text);
+      }
+      const result = await addTask(root, {
+        id: item.id,
+        feature: item.feature,
+        brief: item.brief,
+        context: item.context,
+        checks: item.checks,
+        allow: item.allow,
+        protect: item.protect,
+        preparation: item.preparation,
+        dependsOn: item.dependsOn,
+        ...(item.worker === undefined ? {} : { worker: item.worker }),
+        ...(item.workerReason === undefined ? {} : { workerReason: item.workerReason }),
+      });
+      registered.push(item.id);
+      for (const warning of result.sizing?.warnings ?? []) warnings.push({ taskId: item.id, message: warning });
+    } catch (error) {
+      throw tinyError(typeof error?.code === 'string' ? error.code : 'CHANGE_REGISTER_FAILED', `registering task ${item.id} failed: ${error instanceof Error ? error.message : String(error)}. Registered before the failure: ${registered.join(', ') || 'none'}; rerun \`change register\` after fixing it`, { taskId: item.id, registered, cause: error?.details });
+    }
+  }
+  const stateAfter = await readControllerState(root);
+  const after = await inspect(root, id, stateAfter, events);
+  return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, id, registered, alreadyRegistered, warnings: [...warnings, ...validated.warnings.map((warning) => ({ message: warning.message, code: warning.code }))], stage: after.stage };
+}

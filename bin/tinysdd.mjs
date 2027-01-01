@@ -37,6 +37,7 @@ import { isFailedWorkerOutcome } from '../src/outcomes.mjs';
 import { checkRunnerAvailable } from '../src/check-runner.mjs';
 import { buildRegistrationPlan } from '../src/change-format.mjs';
 import { exportSliceBundle } from '../src/slice-bundle.mjs';
+import { approveChangeDocument, changeStatus, createChange, listChanges, registerChange, skipChangeDocument } from '../src/change-stages.mjs';
 import { inspectEffectiveModelSettings } from '../src/effective-model-settings.mjs';
 import { workerRunner } from '../src/runners/index.mjs';
 import { EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT, readWorkerEvents } from '../src/worker-events.mjs';
@@ -174,11 +175,19 @@ function parseCommand(args) {
     return { command, subcommand, values };
   }
   if (command === 'change') {
-    if (!['validate', 'export'].includes(subcommand)) throw cliError(`change requires validate or export.\n\n${commandHelp('change')}`);
-    const allowed = subcommand === 'validate'
-      ? new Map([['change', 'value'], ['ready', 'flag']])
-      : new Map([['change', 'value'], ['slice', 'value'], ['out', 'value']]);
-    const { values, positional } = parseFlags(rest, allowed, hintFor(subcommand));
+    const subcommands = ['validate', 'export', 'new', 'list', 'status', 'approve', 'skip', 'register'];
+    if (!subcommands.includes(subcommand)) throw cliError(`change requires ${subcommands.slice(0, -1).join(', ')}, or ${subcommands.at(-1)}.\n\n${commandHelp('change')}`);
+    const allowedByCommand = {
+      validate: new Map([['change', 'value'], ['ready', 'flag']]),
+      export: new Map([['change', 'value'], ['slice', 'value'], ['out', 'value']]),
+      new: new Map([['id', 'value'], ['title', 'value']]),
+      list: new Map(),
+      status: new Map([['id', 'value']]),
+      approve: new Map([['id', 'value'], ['doc', 'value'], ['by', 'value'], ['digest', 'value']]),
+      skip: new Map([['id', 'value'], ['doc', 'value'], ['by', 'value'], ['reason', 'value']]),
+      register: new Map([['id', 'value']]),
+    };
+    const { values, positional } = parseFlags(rest, allowedByCommand[subcommand], hintFor(subcommand));
     if (positional.length) throw cliError(`unexpected argument: ${positional[0]}`);
     return { command, subcommand, values };
   }
@@ -964,6 +973,40 @@ async function run(argv) {
     };
     presentation = 'change-validate';
   }
+  else if (parsed.command === 'change' && parsed.subcommand === 'new') {
+    data = await createChange(project, { id: requiredOption(parsed.values, 'id'), title: requiredOption(parsed.values, 'title') });
+    presentation = 'change-new';
+  }
+  else if (parsed.command === 'change' && parsed.subcommand === 'list') {
+    data = await listChanges(project);
+    presentation = 'change-list';
+  }
+  else if (parsed.command === 'change' && parsed.subcommand === 'status') {
+    data = await changeStatus(project, { id: requiredOption(parsed.values, 'id') });
+    presentation = 'change-status';
+  }
+  else if (parsed.command === 'change' && parsed.subcommand === 'approve') {
+    data = await approveChangeDocument(project, {
+      id: requiredOption(parsed.values, 'id'),
+      doc: requiredOption(parsed.values, 'doc'),
+      by: requiredOption(parsed.values, 'by'),
+      digest: requiredOption(parsed.values, 'digest'),
+    });
+    presentation = 'change-approve';
+  }
+  else if (parsed.command === 'change' && parsed.subcommand === 'skip') {
+    data = await skipChangeDocument(project, {
+      id: requiredOption(parsed.values, 'id'),
+      doc: requiredOption(parsed.values, 'doc'),
+      by: requiredOption(parsed.values, 'by'),
+      reason: requiredOption(parsed.values, 'reason'),
+    });
+    presentation = 'change-skip';
+  }
+  else if (parsed.command === 'change' && parsed.subcommand === 'register') {
+    data = await registerChange(project, { id: requiredOption(parsed.values, 'id') });
+    presentation = 'change-register';
+  }
   else if (parsed.command === 'change' && parsed.subcommand === 'export') {
     const result = await exportSliceBundle({
       projectRoot: project,
@@ -1354,6 +1397,45 @@ function writeResult(result, json) {
     process.stdout.write(`Change ${report.changeId}: ${report.readiness.ready ? 'ready' : 'not ready'} (${report.metrics.sliceCount} slice(s), ${report.metrics.deltaCount} delta(s)).\n`);
     for (const warning of report.warnings) process.stderr.write(`Warning: ${warning.message}\n`);
     for (const issue of report.readiness.issues) process.stderr.write(`Not ready: ${issue.message}\n`);
+    return;
+  }
+  if (result.presentation === 'change-new') {
+    process.stdout.write(`Created change ${result.data.id} in ${result.data.path}/. Write ${result.data.path}/proposal.md, then \`change status --id ${result.data.id}\`.\n`);
+    return;
+  }
+  if (result.presentation === 'change-list') {
+    if (result.data.changes.length === 0) process.stdout.write('No changes. Create one with `change new --id ID --title TEXT`.\n');
+    for (const item of result.data.changes) {
+      if (!item.valid) process.stdout.write(`${item.id}: invalid [${item.error.code}] ${item.error.message}\n`);
+      else process.stdout.write(`${item.id}: ${item.stage}${item.title ? ` - ${item.title}` : ''} (${Object.entries(item.documents).map(([doc, value]) => `${doc} ${value.state}`).join(', ')})\n`);
+    }
+    return;
+  }
+  if (result.presentation === 'change-status') {
+    const report = result.data;
+    process.stdout.write(`Change ${report.id}${report.title ? ` - ${report.title}` : ''}: stage ${report.stage}, next ${report.next}\n`);
+    for (const [doc, value] of Object.entries(report.documents)) {
+      process.stdout.write(`  ${doc}: ${value.state}${value.digest ? ` ${value.digest}` : ''}\n`);
+      if (value.approvable && !value.approvable.ok) process.stdout.write(`    cannot approve yet: [${value.approvable.code}] ${value.approvable.message}\n`);
+    }
+    process.stdout.write(`  tasks: ${report.registration.registered.length}/${report.registration.expected.length} registered\n`);
+    return;
+  }
+  if (result.presentation === 'change-approve') {
+    const report = result.data;
+    process.stdout.write(report.alreadyApproved
+      ? `Change ${report.id}: ${report.doc} was already approved for ${report.digest}.\n`
+      : `Change ${report.id}: ${report.doc} approved (${report.digest}). Stage: ${report.stage}.\n`);
+    return;
+  }
+  if (result.presentation === 'change-skip') {
+    process.stdout.write(`Change ${result.data.id}: ${result.data.doc} skipped. Stage: ${result.data.stage}.\n`);
+    return;
+  }
+  if (result.presentation === 'change-register') {
+    const report = result.data;
+    process.stdout.write(`Change ${report.id}: registered ${report.registered.length} task(s)${report.alreadyRegistered.length > 0 ? `, ${report.alreadyRegistered.length} already registered` : ''}. Approve each with \`task approve\`.\n`);
+    for (const warning of report.warnings) process.stderr.write(`Warning: ${warning.message}\n`);
     return;
   }
   if (result.presentation === 'change-export') {
