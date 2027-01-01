@@ -2288,16 +2288,17 @@ async function applyTaskWithinState(root, state, task, { id, by, runId, exclude 
   if (excludedAllowed.length > 0) {
     throw tinyError('APPLY_EXCLUDE_ALLOWED', `--exclude applies only to extra paths, not allowed paths of task ${id}: ${excludedAllowed.join(', ')}; nothing was written`, { paths: excludedAllowed, runId: finalRun.id });
   }
-  // Review evidence and controller state are never written by apply (#301). An
-  // allowed path of that kind is a plan error; a changed one is refused unless
-  // --exclude leaves it out, and it is refused on create, change and delete alike.
-  const reviewAllowed = task.allow.filter(isReviewEvidencePath);
+  // Review evidence and controller state are never written by apply (#301). A
+  // run that changes such a path is refused unless --exclude leaves it out. An
+  // allowed path cannot be excluded, so a changed one is a plan error instead.
+  // A path that no run changed does not block apply, even when the plan allows it.
+  const reviewPaths = [...recorded].filter((path) => isReviewEvidencePath(path) && !exclude.includes(path)).sort();
+  const reviewAllowed = reviewPaths.filter((path) => task.allow.includes(path));
   if (reviewAllowed.length > 0) {
     const others = task.allow.filter((path) => !isReviewEvidencePath(path));
     const fix = `tinysdd task update --id ${id} --allow ${others.length > 0 ? others.join(',') : '<another path>'} --by OPERATOR --reason "..."`;
-    throw tinyError('APPLY_REVIEW_PATH', `task ${id} allows ${reviewAllowed.join(', ')}, which task apply never writes; nothing was written. Remove it from the plan with ${fix}, then dispatch a new run`, { paths: reviewAllowed, runId: finalRun.id, allowed: true });
+    throw tinyError('APPLY_REVIEW_PATH', `run ${finalRun.id} changes ${reviewAllowed.join(', ')}, an allowed path of task ${id} that task apply never writes; nothing was written. Remove it from the plan with ${fix}, then dispatch a new run`, { paths: reviewAllowed, runId: finalRun.id, allowed: true });
   }
-  const reviewPaths = [...recorded].filter((path) => isReviewEvidencePath(path) && !exclude.includes(path)).sort();
   if (reviewPaths.length > 0) {
     const leave = [...new Set([...exclude, ...reviewPaths])].sort();
     const command = `tinysdd task apply --id ${id} --run ${finalRun.id} --by ${shellWord(by)} --exclude ${leave.join(',')}`;

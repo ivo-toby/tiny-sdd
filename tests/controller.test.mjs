@@ -2655,7 +2655,7 @@ test('apply refuses review evidence when docs/reviews is itself a symlink (#301)
   }
 });
 
-test('an old state file whose task allows review evidence still reads and stays approved; apply refuses it with a fix (#301)', async () => {
+test('an old state file whose task allows review evidence still reads and stays approved (#301)', async () => {
   const root = await project();
   try {
     await addOpenTask(root, 'one', { allow: ['src/a.ts'] });
@@ -2665,12 +2665,33 @@ test('an old state file whose task allows review evidence still reads and stays 
     await writeFile(statePath, JSON.stringify(state));
     await approveTask(root, { id: 'one', by: 'operator', reason: 'scope' });
     assert.equal(await taskStatus(root, 'one'), 'ready');
+    // No run changes the allowed review path, so it does not block the apply.
     await fakeRun(root, RUN_ONE, { before: {}, after: { 'src/a.ts': 'v1\n' } });
+    const { applied } = await apply(root);
+    assert.equal(await readProject(root, 'src/a.ts'), 'v1\n');
+    assert.deepEqual(applied.files.map(({ path }) => path), ['src/a.ts']);
+    assert.deepEqual((await rawState(root)).tasks.one.allow, [REVIEW, 'src/a.ts']);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('apply refuses a run that changes an allowed review path, with the plan fix (#301)', async () => {
+  const root = await project();
+  try {
+    await addOpenTask(root, 'one', { allow: ['src/a.ts'] });
+    const statePath = join(root, '.tinysdd', 'runs', 'controller.json');
+    const state = await rawState(root);
+    state.tasks.one.allow = [REVIEW, 'src/a.ts'];
+    await writeFile(statePath, JSON.stringify(state));
+    await approveTask(root, { id: 'one', by: 'operator', reason: 'scope' });
+    await fakeRun(root, RUN_ONE, { before: {}, after: { 'src/a.ts': 'v1\n', [REVIEW]: 'worker\n' } });
     const error = await apply(root).catch((caught) => caught);
     assert.equal(error.code, 'APPLY_REVIEW_PATH');
     assert.deepEqual(error.details, { paths: [REVIEW], runId: RUN_ONE, allowed: true });
     assert.match(error.message, /tinysdd task update --id one --allow src\/a\.ts --by OPERATOR --reason/u);
-    assert.equal((await rawState(root)).tasks.one.applied, undefined);
+    assert.doesNotMatch(error.message, /--exclude/u);
+    await assertNothingApplied(root, { 'src/a.ts': null, [REVIEW]: null });
   } finally {
     await cleanup(root);
   }
