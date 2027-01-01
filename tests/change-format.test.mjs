@@ -123,6 +123,33 @@ test('known credential paths and UTF-8 BOMs are refused before ordinary reads', 
   }
 });
 
+test('a new slice may not allow review evidence, but a registered one keeps it with a warning (#301)', async () => {
+  const root = await fixtureProject();
+  try {
+    const slicePath = join(root, 'examples/artifact-format/changes/broker-recut/slices/s1/slice.json');
+    const original = JSON.parse(await readFile(slicePath, 'utf8'));
+    const changePath = 'examples/artifact-format/changes/broker-recut/change.json';
+    const withAllow = (path) => JSON.stringify({ ...original, implementationFiles: [...original.implementationFiles, path] });
+    // A new slice (no registered task) is refused.
+    await writeFile(slicePath, withAllow('docs/reviews/s1.md'));
+    await assert.rejects(validateChange(root, changePath), { code: 'REVIEW_PATH_IN_SLICE', message: /docs\/reviews\/s1\.md/u });
+    await writeFile(slicePath, withAllow('Docs/Reviews/s1.md'));
+    await assert.rejects(validateChange(root, changePath), { code: 'REVIEW_PATH_IN_SLICE' });
+    // The controller-state folder is refused by the descriptor parser, as before.
+    await writeFile(slicePath, withAllow('.tinysdd/tasks/s1.md'));
+    await assert.rejects(validateChange(root, changePath), { code: 'ARTIFACT_FORMAT_INVALID' });
+    // A slice already registered with the entry keeps it: validation warns and says how to fix it.
+    await mkdir(join(root, '.tinysdd', 'runs'), { recursive: true });
+    await writeFile(join(root, '.tinysdd', 'runs', 'controller.json'), JSON.stringify({ schemaVersion: 1, tasks: { 'broker-s1': { id: 'broker-s1', feature: 'broker-recut', allow: ['docs/reviews/s1.md'] } } }));
+    await writeFile(slicePath, withAllow('docs/reviews/s1.md'));
+    const validated = await validateChange(root, changePath);
+    assert.ok(validated.warnings.some((warning) => warning.code === 'REVIEW_PATH_IN_SLICE' && /task update --allow/u.test(warning.message)), JSON.stringify(validated.warnings));
+    await writeFile(slicePath, JSON.stringify(original));
+  } finally {
+    await cleanup(root);
+  }
+});
+
 test('fixture validates with a topological plan and ordinary create-modify runtime scope', async () => {
   const root = await fixtureProject();
   try {

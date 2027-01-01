@@ -233,6 +233,15 @@ export async function detectCaseInsensitive(projectRoot) {
   return (await detectFilesystemAliases(projectRoot)).caseInsensitive;
 }
 
+// Review evidence and controller state. No path of this kind may reach the
+// project through task apply (#301). Case and Unicode form are folded, so a
+// spelling a case-insensitive file system would map onto one of these is
+// refused on every file system.
+export function isReviewEvidencePath(path) {
+  const parts = path.split('/').map(unicodeCaseFold);
+  return parts.includes('.tinysdd') || (parts[0] === 'docs' && parts[1] === 'reviews');
+}
+
 export function preparationPaths(preparation = []) {
   return preparation.map((entry) => typeof entry === 'string' ? entry : entry.path);
 }

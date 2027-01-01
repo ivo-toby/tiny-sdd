@@ -1296,6 +1296,8 @@ nothing, and never lifts the refusal of a deletion or other ineligible change.
 tinysdd task apply --id validation --run WORKER_RUN_ID --by operator --exclude src/stray.tmp
 ```
 
+`task apply` never writes review evidence or controller state. A run that creates or changes a path under `docs/reviews/` is refused with `APPLY_REVIEW_PATH`, and nothing is written. The error names each such path in `details.paths` and gives the `--exclude` command that applies the rest; the excluded path stays as it is in the project and is listed under `applied.excluded`. A deletion is refused earlier as a scope violation (`RUN_SCOPE_VIOLATION`), so `--exclude` does not reach it. An allowed path of that kind that a run changes is refused the same way, until `task update` removes it from the plan; one that no run changes does not block apply. `task add` and `task update` refuse a new allowed path there (`REVIEW_PATH_NOT_ALLOWED`). A new slice descriptor that allows one is refused (`REVIEW_PATH_IN_SLICE`); a slice already registered with that entry gets a warning from `change validate`, `change register` and `change approve`, with the fix. A run that touches `.tinysdd/` is refused as a scope violation (`RUN_SCOPE_VIOLATION`), and `--exclude` does not reach it. `--exclude docs/reviews` leaves out every extra path under that directory, for a file name that `--exclude` cannot spell.
+
 After an apply the approval keeps binding the context the worker started from
 (the cited lines of a file apply wrote are read from the starting copy the apply
 matched: the first run's, or that of `applied.startRunId`), so applying does not stale it and nothing re-approves the new source. Every

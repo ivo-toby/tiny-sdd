@@ -13,7 +13,7 @@ import {
   stableStringify,
   tinyError,
 } from './fs-utils.mjs';
-import { DEFAULT_RUNTIME_SCOPE } from './file-scope.mjs';
+import { DEFAULT_RUNTIME_SCOPE, isReviewEvidencePath } from './file-scope.mjs';
 import { constitutionContextCoverage, parseConstitutionReference, validateConstitution } from './constitution.mjs';
 
 export const ARTIFACT_SCHEMA_VERSION = 1;
@@ -625,6 +625,13 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
     const value = parseSliceDocument(descriptorFile.text);
     if (sliceIds.has(value.id)) invalid(`slice id is repeated: ${value.id}`);
     sliceIds.add(value.id);
+    // A slice may not allow review evidence: task apply would refuse a run that
+    // changes it. A registered slice keeps its entry, so it gets a warning (#301).
+    for (const filePath of [...value.implementationFiles, ...value.sliceTests].filter(isReviewEvidencePath)) {
+      const message = `slice ${value.id} allows ${filePath}, which is review evidence under docs/reviews/ that task apply never writes`;
+      if (!registered.get(value.id)?.allow?.includes(filePath)) throw tinyError('REVIEW_PATH_IN_SLICE', message, { sliceId: value.id, path: filePath });
+      registrationWarnings.push({ code: 'REVIEW_PATH_IN_SLICE', message: `${message}; the registered task keeps it, and a run that changes it is refused. While the slice is open, remove it from the slice descriptor and with task update --allow`, details: { sliceId: value.id, path: filePath } });
+    }
     addRead(files, descriptorFile);
     const brief = await readBounded(root, value.brief, { label: `slice ${value.id} brief` });
     const context = await readBounded(root, value.context, { label: `slice ${value.id} context` });

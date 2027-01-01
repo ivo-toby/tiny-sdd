@@ -217,8 +217,8 @@ ID` show the next one.
    --by OPERATOR`, then `tinysdd task review --id SLICE --verdict accepted
    --evidence PATH --by OPERATOR`. Apply first, because acceptance binds the files
    in the project. Add `--exclude PATH` to `task apply` for an extra path that the
-   operator rejects. The evidence is a file in the project, such as the last
-   review report.
+   operator rejects, or for a path under `docs/reviews/`, which
+   apply refuses (`APPLY_REVIEW_PATH`). Evidence is a project file, such as the last review report.
 10. Go to the next slice.
 
 ### g. Feature acceptance

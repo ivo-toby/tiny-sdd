@@ -474,6 +474,30 @@ test('register: all slices become tasks in dependency order, rerun is a no-op, t
   }
 });
 
+test('a slice already registered with a review-evidence entry: approve and register warn and name the fix (#301)', async () => {
+  const root = await fixtureProject();
+  try {
+    await approveAll(root);
+    await ok(root, 'change', 'register', '--id', ID);
+    // Older state: the registered task already allows the review path.
+    const statePath = join(root, '.tinysdd/runs/controller.json');
+    const state = JSON.parse(await readFile(statePath, 'utf8'));
+    state.tasks['broker-s1'].allow = [...state.tasks['broker-s1'].allow, 'docs/reviews/s1.md'].sort();
+    await writeFile(statePath, JSON.stringify(state));
+    const sliceJson = join(root, 'changes', ID, 'slices/s1/slice.json');
+    const original = JSON.parse(await readFile(sliceJson, 'utf8'));
+    await writeFile(sliceJson, JSON.stringify({ ...original, implementationFiles: [...original.implementationFiles, 'docs/reviews/s1.md'] }));
+    const approved = await approve(root, 'slices', (await status(root)).documents.slices.digest);
+    const warning = (list) => list.find((item) => item.code === 'REVIEW_PATH_IN_SLICE');
+    assert.match(warning(approved.warnings ?? []).message, /task update --allow/u, JSON.stringify(approved));
+    assert.match(warning(approved.warnings ?? []).message, /docs\/reviews\/s1\.md/u);
+    const registered = await ok(root, 'change', 'register', '--id', ID);
+    assert.match(warning(registered.warnings ?? []).message, /task update --allow/u, JSON.stringify(registered));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('register: a task id owned by another feature is a conflict and nothing is registered', async () => {
   const root = await fixtureProject();
   try {

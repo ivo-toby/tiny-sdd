@@ -296,7 +296,7 @@ const COMMANDS = [
       { flag: '--id ID', description: 'task identifier', required: true },
       { flag: '--run RUN_ID', description: 'worker run whose candidate to apply', required: true },
       { flag: '--by LABEL', description: 'operator label applying', required: true },
-      { flag: '--exclude FILE[,FILE]', description: 'extra (not allowed) candidate paths to leave out of the project' },
+      { flag: '--exclude FILE[,FILE]', description: 'extra (not allowed) candidate paths to leave out of the project; a path under docs/reviews/ must be left out, as task apply never writes it; docs/reviews leaves out all extra paths under it' },
     ],
     example: 'tinysdd task apply --id validation --run WORKER_RUN_ID --by operator',
   },
