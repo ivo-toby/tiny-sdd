@@ -1318,7 +1318,8 @@ more remain. `data.outcome` is set as soon as the run has its `result.json`, and
 `data.complete` is true once that is so and the last event was read. The events
 are parsed from the retained `stdout.jsonl` by the run's own runner (Pi or
 OpenCode); a run without retained output fails with `RUN_OUTPUT_MISSING`, an
-unknown one with `RUN_NOT_FOUND`, a malformed id with `INVALID_RUN_ID`.
+unknown one with `RUN_NOT_FOUND`, a malformed id with `INVALID_RUN_ID`. A run that
+has only just started can still return `RUN_OUTPUT_MISSING`, so a poller retries.
 Reading succeeds whatever the run's outcome: for a run that ended with, say,
 `tool_limit` or `timeout`, the command still exits 0 with `ok: true` and reports
 the outcome in `data.outcome` (unlike `worker run`, which exits 1 with
@@ -1597,8 +1598,10 @@ worker, and records the result under `.tinysdd/runs/RUN_ID/verifications/` as
 acceptance evidence produced by the CLI, bound to the approval, the checks
 manifest and the candidate. It exits 1 with `VERIFY_CHECKS_FAILED` when a check
 fails and never applies, reviews or accepts; `status --json` shows the latest
-verification per run and whether it is still current. See
-`skills/tinysdd/references/cli-workflow.md` for the refusal codes.
+verification per run and whether it is still current. `status` checks the
+candidate only when the approval and checks are current, and a closed task lists
+no verifications. See `skills/tinysdd/references/cli-workflow.md` for the refusal
+codes.
 
 `task apply` copies every retained eligible actual file by content, not by patch,
 so it also works for a `--base-run` revision, whose `patch.diff` is a delta against

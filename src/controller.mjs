@@ -1819,9 +1819,9 @@ export async function verifyTask(projectRoot, options = {}) {
   const afterStatus = afterTask ? await inspectTask(root, afterState, afterTask) : undefined;
   const afterChecks = afterTask?.checks ? await readApprovedChecks(root, afterTask).catch(() => undefined) : undefined;
   const afterCandidate = await retainedCandidateIdentity(root, runId).catch(() => undefined);
-  if (!afterStatus?.approvalFresh || afterTask.approval.approvalDigest !== task.approval.approvalDigest
+  if (!afterStatus?.approvalFresh || afterTask.closure || afterTask.approval.approvalDigest !== task.approval.approvalDigest
     || afterChecks?.sha256 !== checks.sha256 || afterCandidate?.sha256 !== candidate.sha256) {
-    throw tinyError('VERIFY_CHANGED_DURING_RUN', `the task approval, its checks or the candidate of run ${runId} changed while the checks were running; nothing was recorded, run task verify again`, { runId });
+    throw tinyError('VERIFY_CHANGED_DURING_RUN', `the task approval, its checks or the candidate of run ${runId} changed, or the task was closed, while the checks were running; nothing was recorded, run task verify again`, { runId });
   }
 
   const verificationId = `verify-${startedAt.replace(/[:.]/gu, '-')}-${randomBytes(4).toString('hex')}`;

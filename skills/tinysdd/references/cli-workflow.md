@@ -758,7 +758,8 @@ more remain. `data.outcome` is set as soon as the run has its `result.json`, and
 `data.complete` is true once that is so and the last event was read. The events
 are parsed from the retained `stdout.jsonl` by the run's own runner (Pi or
 OpenCode); a run without retained output fails with `RUN_OUTPUT_MISSING`, an
-unknown one with `RUN_NOT_FOUND`, a malformed id with `INVALID_RUN_ID`.
+unknown one with `RUN_NOT_FOUND`, a malformed id with `INVALID_RUN_ID`. A run that
+has only just started can still return `RUN_OUTPUT_MISSING`, so a poller retries.
 Reading succeeds whatever the run's outcome: for a run that ended with, say,
 `tool_limit` or `timeout`, the command still exits 0 with `ok: true` and reports
 the outcome in `data.outcome` (unlike `worker run`, which exits 1 with
@@ -1045,14 +1046,19 @@ nothing: `TASK_NOT_FOUND`, `RUN_NOT_FOUND`, `INVALID_RUN_ID`, `RUN_TASK_MISMATCH
 checks), `VERIFY_NO_CHECKS`, `STALE_CHECKS`, `VERIFY_CANDIDATE_MISMATCH` (the
 retained candidate no longer matches `after-snapshot.json`, is missing, or changed
 while it was copied), `VERIFY_DEPENDENCIES_UNAVAILABLE`, `VERIFY_CHANGED_DURING_RUN`
-(approval, checks or candidate changed while the checks ran) and
-`CHECK_RUNNER_UNAVAILABLE` (no bubblewrap/prlimit, or no Seatbelt, on this host).
+(approval, checks or candidate changed, or the task was closed, while the checks
+ran), `VERIFY_TEMP_UNAVAILABLE` (the temporary directory is not usable; set
+`TINYSDD_TMPDIR`) and `CHECK_RUNNER_UNAVAILABLE` (no bubblewrap/prlimit, or no
+Seatbelt, on this host).
 `status --json` adds `verifications` to a task once a run has one: per run the
 newest readable record with `status` (`passed`/`failed`; a run without an entry
 is absent), `current`, `staleReasons` (`approval`, `checks`, `candidate`) and per
 check the outcome, exit code, duration and a short output tail. A record is
 current only while the approval, the checks manifest and the retained candidate
-still hash to what it was bound to. `task apply` does not require a verification;
+still hash to what it was bound to. `status` checks the candidate only when the
+approval and checks are current: a record whose approval or checks are stale lists
+those reasons and no `candidate`. A closed or superseded task lists no
+verifications. `task apply` does not require a verification;
 a caller that needs one checks it itself.
 
 `task apply` copies every retained eligible actual file by content, so it works for

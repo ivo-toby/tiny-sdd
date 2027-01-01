@@ -385,6 +385,21 @@ test('refusal: a candidate or the checks that change while the checks run record
   }
 });
 
+test('refusal: a task closed while the checks run records nothing', async () => {
+  const root = await project();
+  try {
+    await fakeRun(root, RUN_ONE);
+    const closeDuringRun = async (options) => {
+      await closeTask(root, { id: 'one', by: 'operator', reason: 'closed during the run' });
+      return rawResult(options.check);
+    };
+    await assert.rejects(verify(root, closeDuringRun), { code: 'VERIFY_CHANGED_DURING_RUN' });
+    await assert.rejects(readdir(join(root, '.tinysdd', 'runs', RUN_ONE, 'verifications')), { code: 'ENOENT' });
+  } finally {
+    await cleanup(root);
+  }
+});
+
 test('a runner error is propagated and records nothing', async () => {
   const root = await project();
   try {
