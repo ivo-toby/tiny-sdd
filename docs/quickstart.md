@@ -1082,12 +1082,13 @@ and where each comes from under `provenance.workers.<name>.limitSources`
 
 `set` and `remove` refuse while a launch of that worker is running
 (`WORKER_LAUNCH_RUNNING`; wait or `worker stop`). `default` does not check
-launches. All three refuse when `config.local.json` overrides the same worker or
-`defaultWorker` (`WORKER_LOCAL_OVERRIDE`).
+launches. `set` and `remove` refuse while `config.local.json` defines the same
+worker (`WORKER_LOCAL_OVERRIDE`). `default` refuses while `config.local.json`
+sets `defaultWorker` (`WORKER_LOCAL_OVERRIDE`).
 `worker remove` also refuses the default worker (`WORKER_IS_DEFAULT`: choose
 another with `worker default`, or add one first), a worker named by
-`workerTiers` or a phase gate (`WORKER_REFERENCED`), and a worker that an open
-task names (`WORKER_IN_USE`: move the task with `task update --worker`, which
+`workerTiers`, a phase gate or a local `defaultWorker` (`WORKER_REFERENCED`),
+and a worker that an open task names (`WORKER_IN_USE`: move the task with `task update --worker`, which
 needs a new approval, or close it). An unknown worker is `WORKER_NOT_FOUND`.
 
 What a change means for approved tasks: an approval binds the task's worker

@@ -379,12 +379,17 @@ export async function loadProfile(projectRoot, reference) {
   return { data: validateProfileDocument(parsed, reference), source: { location: 'project', path: reference } };
 }
 
-// The profile limit merge `resolveConfig` runs for one worker. A write that
-// would make it fail is refused before the config file changes.
-export async function checkWorkerProfileLimits(projectRoot, name, worker) {
+// The profile limit merge `resolveConfig` runs for one worker, on the limits it
+// sees: defaults filled in (a missing timeoutMs is 600000), and only the keys
+// the entry writes count as explicit. A write that would make it fail is
+// refused before the config file changes.
+export async function checkWorkerProfileLimits(projectRoot, name, document) {
+  const worker = document.workers[name];
   if (worker.profile === undefined) return;
   const loaded = await loadProfile(projectRoot, worker.profile);
-  if (loaded.data.limits) applyProfileLimits(worker.limits ?? {}, loaded.data.limits, Object.keys(worker.limits ?? {}), { worker: name, profile: loaded.data.id });
+  if (!loaded.data.limits) return;
+  const normalized = validateConfigDocument(document).workers[name];
+  applyProfileLimits(normalized.limits, loaded.data.limits, Object.keys(worker.limits ?? {}), { worker: name, profile: loaded.data.id });
 }
 
 async function validateReferencedPaths(projectRoot, workers, explicitLimits = {}) {

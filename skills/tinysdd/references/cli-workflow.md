@@ -658,11 +658,12 @@ new model takes the single profile measured on its exact route
 for a foreign profile); with none the worker has no profile and the old one is
 dropped, announced in `warnings`; no settings are invented. Refusals:
 `WORKER_LAUNCH_RUNNING` (all three commands except `default`; wait or
-`worker stop`), `WORKER_LOCAL_OVERRIDE` (`config.local.json` defines the
-worker or `defaultWorker`), `WORKER_NOT_FOUND`, `INVALID_ARGUMENT`,
-`CONFIG_MISSING`; `worker remove` also `WORKER_IS_DEFAULT` (run `worker
-default` first), `WORKER_REFERENCED` (`workerTiers` or a phase gate names it)
-and `WORKER_IN_USE` (an open task names it; `task update --worker` needs a new
+`worker stop`), `WORKER_LOCAL_OVERRIDE` (`set` and `remove` when
+`config.local.json` defines the worker; `default` when it sets `defaultWorker`),
+`WORKER_NOT_FOUND`, `INVALID_ARGUMENT`, `CONFIG_MISSING`; `worker remove` also
+`WORKER_IS_DEFAULT` (run `worker default` first), `WORKER_REFERENCED`
+(`workerTiers`, a phase gate or a local `defaultWorker` names it) and
+`WORKER_IN_USE` (an open task names it; `task update --worker` needs a new
 approval, or close the task). Approvals bind the task's worker name, not the
 worker's provider, model or profile, so a change keeps every approval current;
 the next `worker start` uses the new settings, existing runs keep what they
@@ -671,7 +672,9 @@ a refusal in `enforce` mode). A foreground `worker run` is invisible to the
 commands.
 
 An agent changes a worker's provider, model, profile or limits only when the
-operator has decided that change, and reports every change it makes. Approvals
+operator has decided that change, and reports every change it makes. Adding or
+removing a worker, changing its type, and setting the default worker are also
+the operator's decisions. Approvals
 stay current after a change, so nothing else tells the operator which settings
 the next start uses.
 

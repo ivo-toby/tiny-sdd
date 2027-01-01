@@ -511,6 +511,29 @@ test('worker set refuses a limit that conflicts with the profile, the same way c
   }
 });
 
+test('worker set checks profile limits with the default timeout, so it refuses what config show would reject', async () => {
+  const tight = { ...profile('tight-v1', 'titan/tight'), limits: { firstWriteMs: 600000 } };
+  const box = await sandbox([tight, profile('gemma-v1', 'titan/gemma')]);
+  try {
+    assert.equal((await box.cli('init', '--worker', 'coder', '--provider', 'homelab', '--model', 'titan/gemma')).ok, true);
+    const before = await box.rawConfig();
+    const defaulted = await box.cli('worker', 'set', '--worker', 'coder', '--model', 'titan/tight');
+    assert.equal(defaulted.error.code, 'PROFILE_LIMIT_CONFLICT');
+    assert.match(defaulted.error.message, /firstWriteMs 600000 must stay below timeoutMs 600000/u);
+    assert.equal(await box.rawConfig(), before);
+    assert.equal((await box.cli('config', 'show')).ok, true);
+
+    assert.equal((await box.cli('worker', 'set', '--worker', 'coder', '--model', 'titan/tight', '--timeout-ms', '900000')).ok, true);
+    const explicit = await box.rawConfig();
+    const reverted = await box.cli('worker', 'set', '--worker', 'coder', '--timeout-ms', 'default');
+    assert.equal(reverted.error.code, 'PROFILE_LIMIT_CONFLICT');
+    assert.equal(await box.rawConfig(), explicit);
+    assert.equal((await box.cli('config', 'validate')).ok, true);
+  } finally {
+    await box.cleanup();
+  }
+});
+
 test('worker set can repair a worker whose configuration already conflicts, and another broken worker does not block it', async () => {
   const slow = { ...profile('slow-v1', 'titan/slow'), limits: { firstWriteMs: 300000, timeoutMs: 600000 } };
   const box = await sandbox([slow, profile('gemma-v1', 'titan/gemma')]);
