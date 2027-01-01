@@ -240,7 +240,7 @@ the change's tasks). Editing a document after it was approved makes the approval
 Per document the state is `missing`, `draft`, `approved`, `stale` or `skipped`.
 Its digest is the SHA-256 of the lines `<project-relative path>\0<file sha256>\n`
 in path order, so any edit, new file or removal changes it. `deltas/` is not part
-of any digest. `change.json` must name `proposal.md`, `design.md`,
+of any digest, and has no approval of its own. `change.json` must name `proposal.md`, `design.md`,
 `feature-checks.json` and all slice files inside the change directory; approval
 of `slices` is refused otherwise, since an edit elsewhere could not make it stale.
 
@@ -281,26 +281,42 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
   left alone, so a rerun after a failure registers the rest. It never approves a
   task: each one still needs `task approve`, and review, apply and `feature
   accept` keep their authority.
-- An accepted slice stays accepted when another slice's files change. An edit,
-  addition or deletion inside a sibling's slice folder (`changes/<id>/slices/<dir>/`)
-  does not stale it. Its own folder, candidate files, feature tests, protected
-  contracts, constitution and cited excerpts still do. Approval and everything
-  that uses it (dispatch, apply, `task approve`, review, verify) stays as strict
-  as before, so an open slice bound to the edited file still needs `task approve`.
+- An accepted slice stays accepted when another slice's files change, but only
+  for four files: a sibling's `brief.md`, `slice.json`, `checks.json` or
+  `context.json` under `changes/<id>/slices/<dir>/`. Any other file in a sibling's
+  folder (a protected contract, a feature test, a nested file) stales it. The own
+  folder is the one whose `brief.md` holds the brief bytes the approval bound; when
+  more than one bound file holds those bytes, no folder counts as a sibling. The
+  own folder, the own brief, context and checks, candidate files, feature tests,
+  protected contracts, the constitution and cited excerpts still stale an accepted
+  slice. `change validate` refuses `protect` entries, feature tests and the
+  constitution inside a change's `slices/` or `deltas/` folder
+  (`PROTECTED_PATH_IN_CHANGE_FOLDER`). Approval and everything that uses it
+  (dispatch, apply, `task approve`, review, verify) stays as strict as before, so
+  an open slice bound to the edited file still needs `task approve`.
 - A changed shared document (`change.json`, `proposal.md`, `design.md`,
-  `feature-checks.json`, `deltas/`) makes each accepted slice it binds `stale`
-  until the operator confirms it. Approve the new document, then read the digest
-  and the list under `confirmation` in `change status --json`, and confirm that
-  exact list in one action: `change confirm --id ID --by LABEL --digest DIGEST`.
-  It refuses a stale document (`CHANGE_DOC_STALE`), a digest that no longer
-  matches (`CHANGE_CONFIRM_DIGEST_MISMATCH`) and an empty list
-  (`CHANGE_NOTHING_TO_CONFIRM`). A slice whose candidate files or checks changed
-  is never confirmed; it is listed under `refused`. Confirming is the operator's
-  decision: `--by` only records a label.
+  `feature-checks.json`, or a direct `deltas/<name>.json`) makes each accepted
+  slice it binds `stale` until the operator confirms it. Other files under
+  `deltas/` are not shared. A delta has no approval of its own: the confirmation
+  is its only check. Approve the new document (a skipped design counts as settled,
+  as for `register`, and its changed files are listed like any shared document),
+  then read the digest and the list under `confirmation` in `change status --json`,
+  and confirm that exact list in one action: `change confirm --id ID --by LABEL
+  --digest DIGEST`. A slice that depends on one that is not current is not current
+  either, so it stays blocked until that dependency is current again.
+  `change confirm` refuses a stale document (`CHANGE_DOC_STALE`), a digest that no
+  longer matches (`CHANGE_CONFIRM_DIGEST_MISMATCH`) and an empty list
+  (`CHANGE_NOTHING_TO_CONFIRM`). A slice whose candidate files, checks or other
+  inputs changed is never confirmed; it is listed under `refused`. Confirming is
+  the operator's decision: `--by` only records a label.
 - `change status` gives, for each changed document, the project-relative path of
   an older copy kept in a recent run's `workspace-before/` (for a diff), or says
   to use git. `status --json` shows a stale accepted task's changed files as
-  `staleAcceptance`, with whether `change confirm` can settle it.
+  `staleAcceptance`, with whether `change confirm` can settle it, its changed
+  files and its `reasons`: every reason an acceptance is not current, each with a
+  stable code (`approval`, `brief`, `context`, `checks`, `shape`, `dependency`,
+  `evidence`, `candidate`, `slice-tests`, `protected`, `other-input`, `shared`) and,
+  where the stored data names one, the path, paths or task.
 - Approvals are controller state in `.tinysdd/runs/controller.json` under the
   optional `changeApprovals` key, written only by these commands. No source
   document carries an approval flag.
@@ -575,6 +591,7 @@ node scripts/archive-change.mjs --project /path/to/project \
 
 The change descriptor must live inside a dedicated change directory; a root-level `change.json` is rejected before staging.
 The final acceptance check, archive publication and spec writes share the controller lock.
+The archive check accepts exactly the preparation differences an acceptance keeps (a sibling's four slice files and a confirmed shared document) and no others. The approved and current hashes and the confirmation are in the archived controller state; the manifest format is unchanged.
 An external `--draft` is retained separately from the change directory’s default draft.
 
 `merge-draft.json` is a local-model handoff. Its mappings bind each stable
