@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { acceptFeature, addTask, closeTask, initProject } from '../src/controller.mjs';
 import { FEATURE_INTEGRATION_TEST_ENV } from '../src/feature-integration.mjs';
+import { driftedBoundFiles } from '../src/change-stages.mjs';
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL('../bin/tinysdd.mjs', import.meta.url));
@@ -307,6 +308,33 @@ test('register: refused unless every document is approved or skipped and fresh',
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+// registerChange hashes the bound files once for the approval and again in the
+// plan's preparation. An edit in between is a difference between the two, and
+// the race cannot be reproduced deterministically from a test, so the
+// comparison is tested directly.
+test('register refuses a plan whose preparation hashed other bytes than the approved brief or design', () => {
+  const bound = [
+    { doc: 'brief', path: `changes/${ID}/proposal.md`, sha256: 'a'.repeat(64) },
+    { doc: 'design', path: `changes/${ID}/design.md`, sha256: 'b'.repeat(64) },
+    { doc: 'design', path: `changes/${ID}/feature-checks.json`, sha256: 'c'.repeat(64) },
+    { doc: 'slices', path: `changes/${ID}/slices/s1.md`, sha256: 'd'.repeat(64) },
+  ];
+  const preparation = [
+    { path: `changes/${ID}/proposal.md`, exists: true, sha256: 'e'.repeat(64) },
+    { path: `changes/${ID}/design.md`, exists: true, sha256: 'b'.repeat(64) },
+    { path: `changes/${ID}/feature-checks.json`, exists: true, sha256: 'c'.repeat(64) },
+    { path: `changes/${ID}/slices/s1.md`, exists: true, sha256: 'd'.repeat(64) },
+    { path: 'src/not-bound.ts', exists: true, sha256: 'f'.repeat(64) },
+  ];
+  assert.deepEqual(driftedBoundFiles(bound, preparation).map((file) => [file.doc, file.path]), [['brief', `changes/${ID}/proposal.md`]]);
+  const matching = preparation.map((item) => (item.path === `changes/${ID}/proposal.md` ? { ...item, sha256: 'a'.repeat(64) } : item));
+  assert.deepEqual(driftedBoundFiles(bound, matching), []);
+  const designDrift = matching.map((item) => (item.path === `changes/${ID}/design.md` ? { ...item, sha256: 'e'.repeat(64) } : item));
+  assert.deepEqual(driftedBoundFiles(bound, designDrift).map((file) => [file.doc, file.path]), [['design', `changes/${ID}/design.md`]]);
+  const vanished = matching.map((item) => (item.path === `changes/${ID}/design.md` ? { path: item.path, exists: false } : item));
+  assert.deepEqual(driftedBoundFiles(bound, vanished).map((file) => file.path), [`changes/${ID}/design.md`]);
 });
 
 test('register works with a skipped design', async () => {

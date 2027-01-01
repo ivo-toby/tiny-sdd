@@ -83,6 +83,19 @@ export function documentDigest(files) {
   return sha256(sortedFiles(files).map((file) => `${file.path}\0${file.sha256}\n`).join(''));
 }
 
+// The bound files whose bytes the plan's preparation hashed differently: an
+// edit between the digest comparison and validation. A file the plan does not
+// list is not bound by it and is not reported.
+export function driftedBoundFiles(boundFiles, preparation) {
+  const approved = new Map(boundFiles.map((file) => [file.path, file]));
+  const drifted = new Set();
+  for (const item of preparation) {
+    const file = approved.get(item.path);
+    if (file && (!item.exists || item.sha256 !== file.sha256)) drifted.add(file);
+  }
+  return [...drifted];
+}
+
 async function readOne(root, projectPath) {
   const absolute = join(root, ...projectPath.split('/'));
   await assertNoSymlinkPath(absolute, { allowMissing: true });
@@ -564,11 +577,21 @@ export async function registerChange(projectRoot, options = {}) {
     }
     throw tinyError('CHANGE_DOC_NOT_APPROVED', `${doc} is ${current.state}; approve it${doc === 'design' ? ' (or skip it)' : ''} before registering tasks`, { doc, state: current.state });
   }
-  const approvedDigest = view.documents.slices.digest;
+  // The per-file hashes come from the same collection as each digest, so they
+  // belong to the digest that was approved.
+  const approvedDocs = CHANGE_DOCUMENTS.filter((doc) => view.documents[doc].state === 'approved');
+  const boundFiles = approvedDocs.flatMap((doc) => view.documents[doc].files.map((file) => ({ ...file, doc })));
   const validated = await validateDocument(root, id, 'slices');
-  const afterValidation = documentDigest(await collectDocument(root, id, 'slices'));
-  if (afterValidation !== approvedDigest) {
-    throw tinyError('CHANGE_DOC_STALE', `slices changed while the plan was being built (digest now ${afterValidation}); review and approve it again`, { doc: 'slices', digest: afterValidation });
+  for (const doc of approvedDocs) {
+    const digest = documentDigest(await collectDocument(root, id, doc));
+    if (digest !== view.documents[doc].digest) {
+      throw tinyError('CHANGE_DOC_STALE', `${doc} changed while the plan was being built (digest now ${digest}); review and approve it again`, { doc, digest });
+    }
+  }
+  const drifted = driftedBoundFiles(boundFiles, validated.registrationPlan.flatMap((item) => item.preparation));
+  if (drifted.length > 0) {
+    const docs = [...new Set(drifted.map((file) => file.doc))];
+    throw tinyError('CHANGE_DOC_STALE', `${drifted.map((file) => file.path).join(', ')} changed while the plan was being built; review and approve it again`, { doc: docs[0], docs, paths: drifted.map((file) => file.path) });
   }
   const plan = validated.registrationPlan;
   for (const item of plan) {
