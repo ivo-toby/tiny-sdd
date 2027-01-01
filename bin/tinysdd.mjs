@@ -1263,7 +1263,7 @@ async function run(argv) {
         code: scopeViolations ? 'WORKER_SCOPE_VIOLATION' : 'WORKER_FAILED',
         message: scopeViolations
           ? 'worker changed paths outside packet.allowedPaths'
-          : `worker ended with outcome ${data.outcome}${data.escalation ? `; suggested next worker: ${data.escalation.suggestedWorker} (${data.escalation.command})` : ''}${data.continueWith ? `; continue with: ${data.continueWith}` : data.continueNote ? `; a fresh start is needed: ${data.continueNote}` : ''}`,
+          : `worker ended with outcome ${data.outcome}${data.escalation ? `; suggested next worker: ${data.escalation.suggestedWorker} (${data.escalation.command})` : ''}${data.continueWith ? `; continue with: ${data.continueWith}` : data.continueError ? `; the continue command could not be decided: ${data.continueError.message}` : data.continueNote ? `; a fresh start is needed: ${data.continueNote}` : ''}`,
         details: { outcome: data?.outcome, scopeViolations: data?.scopeViolations ?? [] },
       },
       data,

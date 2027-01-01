@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { PassThrough, pipeline, Readable } from "node:stream";
+import { PassThrough, pipeline } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
@@ -50,7 +50,8 @@ export function createNodeTransport({ request = httpRequest, requestSecure = htt
     const target = new URL(url);
     const client = target.protocol === "https:" ? requestSecure : request;
     const body = options.body ?? Buffer.alloc(0);
-    const headers = { ...Object.fromEntries(options.headers), "content-length": String(body.length), "accept-encoding": "identity" };
+    const { host: _host, ...sent } = Object.fromEntries(options.headers); // As with fetch, the URL alone decides the host.
+    const headers = { accept: "*/*", "user-agent": "node", ...sent, "content-length": String(body.length), "accept-encoding": "identity" };
     const req = client({
       protocol: target.protocol,
       hostname: target.hostname.replace(/^\[(.*)\]$/u, "$1"),
@@ -61,6 +62,8 @@ export function createNodeTransport({ request = httpRequest, requestSecure = htt
       signal: options.signal,
     });
     req.on("error", reject);
+    // An upstream that ends without a response (an unasked protocol upgrade) must not keep the relay busy.
+    req.on("close", () => reject(new Error("Inference upstream closed without a response")));
     req.on("response", (res) => {
       try {
         const status = res.statusCode ?? 502;
@@ -80,7 +83,7 @@ export function createNodeTransport({ request = httpRequest, requestSecure = htt
         const stream = pipeline(res, decoder(), () => {});
         const bodyless = [204, 205, 304].includes(status);
         if (bodyless) stream.resume();
-        resolve(new Response(bodyless ? null : Readable.toWeb(stream), { status, headers: { "Content-Type": res.headers["content-type"] ?? "application/json" } }));
+        resolve(new Response(bodyless ? null : ReadableStream.from(stream), { status, headers: { "Content-Type": res.headers["content-type"] ?? "application/json" } }));
       } catch (error) {
         reject(error);
       }

@@ -202,3 +202,45 @@ test('aborting the relay call destroys the upstream request', async () => {
   await closed;
   await close(upstream.server);
 });
+
+test('an error status from the upstream reaches the worker and does not crash the host', async () => {
+  for (const status of [429, 500]) {
+    const upstream = await listen((request, response) => { request.resume(); request.on('end', () => { response.writeHead(status); response.end('slow down'); }); });
+    let relay;
+    try {
+      relay = await startInferenceRelay({ provider: { ...provider, baseUrl: `http://127.0.0.1:${upstream.port}/v1` }, model, env: {}, sourceEnv: {} });
+      for (let turn = 0; turn < 2; turn += 1) {
+        const response = await post(`${relay.baseUrl}/chat/completions`, { Authorization: `Bearer ${relay.token}` }, body);
+        assert.equal(response.status, status);
+        assert.doesNotMatch(response.text, /slow down/u);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    } finally {
+      await relay?.close();
+      await close(upstream.server);
+    }
+  }
+});
+
+test('an upstream that switches protocols fails the request instead of hanging it', async () => {
+  const upstream = await listen(() => {});
+  upstream.server.removeAllListeners('request');
+  upstream.server.on('request', (request) => request.socket.end('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: other\r\n\r\n'));
+  try {
+    await assert.rejects(createNodeTransport()(`http://127.0.0.1:${upstream.port}/v1/chat/completions`, { method: 'POST', headers: new Headers(), body, redirect: 'error' }));
+  } finally {
+    await close(upstream.server);
+  }
+});
+
+test('the node transport names itself as before and takes the host from the URL', async () => {
+  const upstream = await listen((request, response) => { request.resume(); request.on('end', () => response.end('ok')); });
+  try {
+    const response = await createNodeTransport()(`http://127.0.0.1:${upstream.port}/v1/chat/completions`, { method: 'POST', headers: new Headers({ Host: 'other.example' }), body, redirect: 'error' });
+    await response.text();
+    const { headers } = upstream.seen[0];
+    assert.deepEqual([headers.accept, headers['user-agent'], headers.host], ['*/*', 'node', `127.0.0.1:${upstream.port}`]);
+  } finally {
+    await close(upstream.server);
+  }
+});
