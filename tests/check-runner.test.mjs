@@ -438,7 +438,8 @@ describe('check runner', { skip: SKIP }, () => {
     process.env.TINYSDD_SECRET_PROBE = 'x';
     try {
       const candidate = await makeDir({ 'env.mjs': 'console.log(JSON.stringify(process.env));\n' });
-      const result = await run(candidate, { argv: ['node', 'env.mjs'] });
+      // With git on the host the runner also sets GIT_CONFIG_NOSYSTEM; gitPath null pins the fixed set.
+      const result = await run(candidate, { argv: ['node', 'env.mjs'] }, { gitPath: null });
       assert.equal(result.exitCode, 0);
       const environment = JSON.parse(result.output.text.trim());
       assert.equal(environment.TINYSDD_SECRET_PROBE, undefined);
