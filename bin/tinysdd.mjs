@@ -1455,6 +1455,7 @@ function checkParts(change) {
   for (const id of change.detail.removed) parts.push(`check ${id} is gone`);
   for (const entry of change.detail.changed) parts.push(`check ${entry.id} changed: ${entry.fields.map((field) => `${field.field} ${shortened(field.from)} -> ${shortened(field.to)}`).join('; ')}`);
   if (change.detail.dependencyMounts) parts.push(`dependencyMounts ${shortened(change.detail.dependencyMounts.from)} -> ${shortened(change.detail.dependencyMounts.to)}`);
+  if (parts.length === 0) parts.push(`checks: no check changed, only the text of the file; ${change.registered ?? change.path} is replaced by ${change.source}`);
   return parts;
 }
 
@@ -1628,7 +1629,7 @@ function writeResult(result, json) {
       process.stdout.write(`Change ${change.feature}: the approved plan differs from ${change.open.length + change.named.length + change.news.length} task(s) (${[...change.open, ...change.named.map((item) => item.id), ...change.news].join(', ')}); run tinysdd change register --id ${change.feature} to list them.\n`);
     }
     for (const problem of result.data.planProblems ?? []) {
-      process.stdout.write(`Change ${problem.feature}: the plan cannot be checked (${planProblemText(problem)}); fix it, then run tinysdd change validate --id ${problem.feature}.\n`);
+      process.stdout.write(`Change ${problem.feature}: the plan cannot be checked (${planProblemText(problem)}); fix it, then run tinysdd change validate --change changes/${problem.feature}/change.json --ready.\n`);
     }
     return;
   }
@@ -1705,7 +1706,7 @@ function writeResult(result, json) {
       }
     }
     if (report.registration.problem) {
-      process.stdout.write(`  the plan cannot be checked (${planProblemText({ ...report.registration.problem, feature: report.id })}); fix it, then run tinysdd change validate --id ${report.id}\n`);
+      process.stdout.write(`  the plan cannot be checked (${planProblemText({ ...report.registration.problem, feature: report.id })}); fix it, then run tinysdd change validate --change changes/${report.id}/change.json --ready\n`);
     }
     if (report.registration.differences) {
       const differences = report.registration.differences;

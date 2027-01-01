@@ -759,7 +759,7 @@ test('an open task with an applied run that is not accepted says its files stay 
   }
 });
 
-test('a cited file that cannot be read is a plan problem: status still succeeds, and the next step is not run-tasks', async () => {
+test('a cited file that cannot be read is a plan problem: status still succeeds, and registered tasks stay runnable', async () => {
   const root = await registeredScenario();
   try {
     await acceptedAndOpen(root);
@@ -768,12 +768,28 @@ test('a cited file that cannot be read is a plan problem: status still succeeds,
     assert.equal(view.registration.problem.code, 'CHANGE_DOC_INVALID');
     assert.equal(view.registration.problem.slice, 'broker-s1');
     assert.match(view.registration.problem.message, /selected context resource is not readable: src\/entrypoint\.mjs/u);
-    assert.equal(view.next, 'fix-slices');
+    assert.equal(view.next, 'run-tasks');
     const status = await ok(root, 'status');
     assert.equal(status.planProblems[0].feature, ID);
     assert.equal(status.planProblems[0].slice, 'broker-s1');
     const text = await human(root, 'status');
-    assert.match(text, /Change broker-recut: the plan cannot be checked \(CHANGE_DOC_INVALID: slices is not valid: selected context resource is not readable: src\/entrypoint\.mjs; slice broker-s1\); fix it, then run tinysdd change validate --id broker-recut\./u);
+    assert.match(text, /Change broker-recut: the plan cannot be checked \(CHANGE_DOC_INVALID: slices is not valid: selected context resource is not readable: src\/entrypoint\.mjs; slice broker-s1\); fix it, then run tinysdd change validate --change changes\/broker-recut\/change\.json --ready\./u);
+    // The printed command is one the CLI accepts: it fails on the plan, not on an unknown option.
+    await refused(root, 'CONTEXT_MANIFEST_INVALID', 'change', 'validate', '--change', `${CHANGE_DIR}/change.json`, '--ready');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a plan that cannot be read while a slice is not registered yet asks to fix the slices first', async () => {
+  const root = await registeredScenario();
+  try {
+    await recut(root);
+    for (const doc of ['brief', 'design', 'slices']) if ((await changeStatus(root)).documents[doc].state !== 'approved') await approveDoc(root, doc);
+    await rm(join(root, 'src', 'entrypoint.mjs'), { force: true });
+    const view = await changeStatus(root);
+    assert.equal(view.registration.complete, false);
+    assert.equal(view.next, 'fix-slices');
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -817,5 +833,38 @@ test('worker start warns about a ready task that differs from the approved plan,
     }
     await rm(root, { recursive: true, force: true });
     await rm(agentDir, { recursive: true, force: true });
+  }
+});
+
+test('a checks file that differs only in its layout is named as that, not as a file list change', async () => {
+  const root = await registeredScenario();
+  try {
+    const path = `${CHANGE_DIR}/slices/s1/checks.json`;
+    await writeFile(join(root, path), `${JSON.stringify(await readJson(root, path), null, 4)}\n`);
+    await approveDoc(root, 'slices');
+    const listed = await human(root, 'change', 'register', '--id', ID);
+    assert.match(listed, /broker-s1 \(open\): checks: no check changed, only the text of the file/u);
+    assert.doesNotMatch(listed, /named above/u);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a removed task that another removed task waits for says to close that one first', async () => {
+  const root = await registeredScenario();
+  try {
+    const change = await readJson(root, `${CHANGE_DIR}/change.json`);
+    change.slices = change.slices.filter((path) => !/\/(s4|s5a)\//u.test(path));
+    change.integration[0].requirementIds = change.integration[0].requirementIds.filter((id) => !/s4|s5a/u.test(id));
+    change.integration[0] = JSON.parse(JSON.stringify(change.integration[0]).replaceAll('broker-s5a', 'broker-s3'));
+    await writeJson(root, `${CHANGE_DIR}/change.json`, change);
+    for (const slice of ['s4', 's5a']) await rm(join(root, CHANGE_DIR, 'slices', slice), { recursive: true });
+    await approveDoc(root, 'slices');
+    const s4 = (await register(root)).differences.find((item) => item.id === 'broker-s4');
+    assert.match(s4.message, /after closing broker-s5a, close it/u);
+    await ok(root, 'task', 'close', '--id', 'broker-s5a', '--by', 'operator', '--reason', 'gone');
+    await ok(root, 'task', 'close', '--id', 'broker-s4', '--by', 'operator', '--reason', 'gone');
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

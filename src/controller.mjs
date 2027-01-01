@@ -2007,7 +2007,10 @@ export async function planRegistrationDiff(projectRoot, state, { feature, plan, 
     const gone = `no longer in the plan of ${feature}`;
     const waiting = openDependents(state, task.id);
     // The printed command is one the CLI accepts at that moment, or the text says what comes first.
-    const after = waiting.length > 0 ? `after --update, ` : '';
+    // --update changes only planned tasks: a removed task that waits has to be closed by hand first.
+    const removedWaiting = waiting.filter((other) => !planned.has(other));
+    const firstSteps = [removedWaiting.length < waiting.length ? '--update' : null, removedWaiting.length > 0 ? `closing ${removedWaiting.join(', ')}` : null].filter(Boolean);
+    const after = waiting.length > 0 ? `after ${firstSteps.join(' and ')}, ` : '';
     const blocked = waiting.length > 0 ? ` (${waiting.join(', ')} wait for it until then)` : '';
     let outcome;
     if (accepted && (await inspectTask(root, state, task)).status === 'accepted') {

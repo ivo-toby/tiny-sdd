@@ -507,7 +507,8 @@ export async function changeStatus(projectRoot, options = {}) {
   const differences = await planDifferences(root, id, { state, events });
   if (differences?.problem) {
     view.registration.problem = differences.problem;
-    if (view.stage !== 'accepted') view.next = 'fix-slices';
+    // A cited file can stop matching through ordinary progress; registered tasks keep their own copies and can run.
+    if (view.stage !== 'accepted' && !view.registration.complete) view.next = 'fix-slices';
   } else if (differences !== null) {
     const count = differences.updates.length + differences.named.length + differences.news.length;
     // Before the first registration every slice is new; that is no difference from registered tasks.
@@ -648,7 +649,7 @@ export async function planDifferences(projectRoot, id, options = {}) {
     return await planRegistrationDiff(root, state, { feature: id, plan: validated.registrationPlan, sources: plannedSources(validated) });
   } catch (error) {
     // A feature without a change folder (tasks added one by one, or an archived change) has no plan to compare.
-    if (error?.code === 'CHANGE_NOT_FOUND') return null;
+    if (error?.code === 'CHANGE_NOT_FOUND' || error?.code === 'INVALID_CHANGE_ID') return null;
     // The plan cannot be checked: its code, message and slice are shown, and nothing else changes.
     return { problem: await planProblem(root, id, error) };
   }
