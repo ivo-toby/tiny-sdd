@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, lstat, mkdir, mkdtemp, open, opendir, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, stat, mkdir, mkdtemp, open, opendir, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { checkRunnerAvailable, runCheck } from './check-runner.mjs';
 import { containedSymlinkTarget } from './fs-utils.mjs';
@@ -179,6 +179,25 @@ export const CHECK_TOOLS = Object.freeze({
   'pi-extension': { source: './run-checks-extension.mjs', path: 'run-checks.mjs', target: '/opt/tinysdd/run-checks.mjs', directory: false },
   'opencode-plugin': { source: './run-checks-opencode-plugin.mjs', path: 'run-checks-plugin', target: '/opt/tinysdd/run-checks-plugin', directory: true },
 });
+
+// Lists the declared mounts that are absent or not directories in the project.
+// Anything else wrong with a mount is reported by identifyDependencyMounts.
+export async function missingDependencyMounts(manifest, sourceRoot) {
+  const missing = [];
+  for (const target of manifest.dependencyMounts) {
+    const info = await stat(join(sourceRoot, target)).catch((error) => {
+      if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return null;
+      throw error;
+    });
+    if (info === null || !info.isDirectory()) missing.push(target);
+  }
+  return missing;
+}
+
+export function dependencyMountMissingMessage(missing) {
+  const folders = missing.join(', ');
+  return `The project's dependencies are not installed: the folder ${folders} ${missing.length === 1 ? 'is' : 'are'} missing. Install them in the project, for example with npm ci, then start again.`;
+}
 
 // Validates the declared mounts and fingerprints them. Configuration errors
 // throw plainly; an error with code DEPENDENCY_IDENTITY_UNAVAILABLE means the

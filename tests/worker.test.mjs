@@ -1494,6 +1494,33 @@ describe("Pi worker capture and scope", () => {
     }
   });
 
+  test("refuses with DEPENDENCY_MOUNT_MISSING before anything is written when a declared mount is absent", async () => {
+    const project = await realpath(await makeProject());
+    try {
+      const checksText = JSON.stringify({ schemaVersion: 1, dependencyMounts: ["node_modules"], checks: [{ id: "unit", argv: ["node", "-e", "0"], timeoutMs: 1000 }] });
+      const checks = { path: ".tinysdd/tasks/checks.json", text: checksText, sha256: createHash("sha256").update(checksText).digest("hex") };
+      const checkRuntime = { ...runtime(undefined, "complete"), checkRunner: async () => ({ exitCode: 0, signal: null, timedOut: false, durationMs: 1, output: { text: "ok", tail: "ok", totalBytes: 2, truncated: false } }) };
+      await assert.rejects(
+        runWorker({ projectRoot: project, packet: { ...packet(), checks }, worker: worker(), runtime: checkRuntime }),
+        (error) => {
+          assert.equal(error.code, "DEPENDENCY_MOUNT_MISSING");
+          assert.equal(error.message, "The project's dependencies are not installed: the folder node_modules is missing. Install them in the project, for example with npm ci, then start again.");
+          assert.deepEqual(error.details, { missing: ["node_modules"] });
+          return true;
+        },
+      );
+      await assert.rejects(readdir(join(project, ".tinysdd", "runs")), { code: "ENOENT" });
+      // A file in place of the folder is the same refusal.
+      await writeFile(join(project, "node_modules"), "not a directory");
+      await assert.rejects(
+        runWorker({ projectRoot: project, packet: { ...packet(), checks }, worker: worker(), runtime: checkRuntime }),
+        { code: "DEPENDENCY_MOUNT_MISSING" },
+      );
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
   test("accepts workspace links and turns run_checks off when a dependency mount cannot be identified", async () => {
     const project = await realpath(await makeProject());
     const outside = await mkdtemp(join(canonicalTmpdir, "tinysdd-worker-outside-"));

@@ -13,6 +13,7 @@ import {
 } from './controller.mjs';
 import { parseChangeDocument, readBounded, validateChange } from './change-format.mjs';
 import { parseChecksManifest } from './checks-manifest.mjs';
+import { dependencyMountMissingMessage, missingDependencyMounts } from './check-channel.mjs';
 import { FEATURE_EVENTS_RELATIVE_PATH, readFeatureEvents } from './feature-events.mjs';
 import {
   assertInternalPath,
@@ -605,6 +606,8 @@ export async function registerChange(projectRoot, options = {}) {
       });
       registered.push(item.id);
       for (const warning of result.sizing?.warnings ?? []) warnings.push({ taskId: item.id, message: warning });
+      const missingMounts = await missingDependencyMounts(parseChecksManifest(slice.checks.text), root);
+      if (missingMounts.length > 0) warnings.push({ taskId: item.id, code: 'DEPENDENCY_MOUNT_MISSING', message: dependencyMountMissingMessage(missingMounts).replace(/ then start again\.$/u, ' before starting a worker.') });
     } catch (error) {
       throw tinyError(typeof error?.code === 'string' ? error.code : 'CHANGE_REGISTER_FAILED', `registering task ${item.id} failed: ${error instanceof Error ? error.message : String(error)}. Registered before the failure: ${registered.join(', ') || 'none'}; rerun \`change register\` after fixing it`, { taskId: item.id, registered, cause: error?.details });
     }

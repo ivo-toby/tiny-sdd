@@ -962,6 +962,14 @@ warning and runs without the tool. `worker start` and `worker run` repeat the
 same `run_checks unavailable: ...` warning on stderr; `--json` keeps stdout to
 one JSON result.
 
+A declared dependency mount that is not a directory in the project (for example
+`node_modules` when the dependencies were never installed) makes `worker start`
+and `worker run` refuse before anything is written or any model is called, with
+`DEPENDENCY_MOUNT_MISSING` ("The project's dependencies are not installed: the
+folder node_modules is missing. Install them in the project, for example with
+npm ci, then start again."). `change register` registers the task anyway and adds
+a `DEPENDENCY_MOUNT_MISSING` entry to `warnings`.
+
 `limits.maxCheckRuns` defaults to 12 and accepts integers from 1 to 20 when the
 tool is available. Each individual check consumes one run, including checks
 requested by an all-checks call, so size the budget for the number of declared

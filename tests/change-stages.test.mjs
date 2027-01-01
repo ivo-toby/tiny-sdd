@@ -323,6 +323,25 @@ test('register works with a skipped design', async () => {
   }
 });
 
+test('register warns, without refusing, when a declared dependency mount is missing', async () => {
+  const root = await fixtureProject();
+  try {
+    const checksPath = join(root, 'changes', ID, 'slices/s1/checks.json');
+    const manifest = JSON.parse(await readFile(checksPath, 'utf8'));
+    manifest.dependencyMounts = ['node_modules'];
+    await writeFile(checksPath, JSON.stringify(manifest));
+    await approveAll(root);
+    const result = await ok(root, 'change', 'register', '--id', ID);
+    assert.equal(result.registered.length, 6);
+    const warning = result.warnings.find((item) => item.code === 'DEPENDENCY_MOUNT_MISSING');
+    assert.equal(warning.taskId, 'broker-s1');
+    assert.match(warning.message, /dependencies are not installed: the folder node_modules is missing/u);
+    assert.equal(result.warnings.filter((item) => item.code === 'DEPENDENCY_MOUNT_MISSING').length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('register: all slices become tasks in dependency order, rerun is a no-op, tasks stay unapproved', async () => {
   const root = await fixtureProject();
   try {

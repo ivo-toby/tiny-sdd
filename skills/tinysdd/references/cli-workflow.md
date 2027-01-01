@@ -1219,6 +1219,15 @@ paths. Symlinks inside a mount may point anywhere inside the project (npm
 workspace links). A mount that cannot be fingerprinted (a symlink leaving the
 project, more than 250,000 entries or 512 MiB) starts the worker without
 `run_checks`, with the reason `dependency mount identity unavailable: ...`.
+
+A declared dependency mount that is not a directory in the project (for example
+`node_modules` when the dependencies were never installed) makes `worker start`
+and `worker run` refuse before anything is written or any model is called, with
+`DEPENDENCY_MOUNT_MISSING` ("The project's dependencies are not installed: the
+folder node_modules is missing. Install them in the project, for example with
+npm ci, then start again."). `change register` registers the task anyway and adds
+a `DEPENDENCY_MOUNT_MISSING` entry to `warnings`.
+
 `limits.maxCheckRuns` defaults to 12 (integer 1–20), charged per individual
 check, so size it for the number of declared checks: a slice declaring `test`,
 `lint` and `typecheck` spends 3 runs per all-checks call. Budget exhaustion, unknown ids and runner unavailability throw tool
