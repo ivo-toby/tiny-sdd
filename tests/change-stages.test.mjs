@@ -1,14 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-import { acceptFeature, addTask, closeTask, initProject } from '../src/controller.mjs';
+import { acceptFeature, addTask, approveTask, closeTask, initProject } from '../src/controller.mjs';
 import { FEATURE_INTEGRATION_TEST_ENV } from '../src/feature-integration.mjs';
+import { driftedBoundFiles, registerChange } from '../src/change-stages.mjs';
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL('../bin/tinysdd.mjs', import.meta.url));
@@ -293,6 +296,28 @@ test('upstream edits move the stage back; a stale document is not approved again
   }
 });
 
+test('slices cannot be approved while an earlier document is stale, even when the one before is approved', async () => {
+  const root = await fixtureProject();
+  try {
+    await approve(root, 'brief', (await status(root)).documents.brief.digest);
+    await approve(root, 'design', (await status(root)).documents.design.digest);
+    const slicesDigest = (await status(root)).documents.slices.digest;
+    await writeFile(join(root, 'changes', ID, 'proposal.md'), `${await readFile(join(root, 'changes', ID, 'proposal.md'), 'utf8')}\nedited after approval\n`);
+    const view = await status(root);
+    assert.equal(view.documents.brief.state, 'stale');
+    assert.equal(view.documents.design.state, 'approved');
+    assert.equal(view.documents.slices.approvable.ok, false);
+    assert.equal(view.documents.slices.approvable.code, 'CHANGE_PREVIOUS_NOT_APPROVED');
+    const refusal = await refused(root, 'CHANGE_PREVIOUS_NOT_APPROVED', 'change', 'approve', '--id', ID, '--doc', 'slices', '--by', 'operator', '--digest', slicesDigest);
+    assert.equal(refusal.details.previous, 'brief');
+    await approve(root, 'brief', view.documents.brief.digest);
+    assert.equal((await status(root)).documents.slices.approvable.ok, true);
+    await approve(root, 'slices', slicesDigest);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('register: refused unless every document is approved or skipped and fresh', async () => {
   const root = await fixtureProject();
   try {
@@ -308,6 +333,73 @@ test('register: refused unless every document is approved or skipped and fresh',
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// registerChange hashes the bound files once for the approval and again in the
+// plan's preparation. An edit in between is a difference between the two. This
+// test covers the comparison itself; the race is covered end to end below.
+test('register refuses a plan whose preparation hashed other bytes than the approved brief or design', () => {
+  const bound = [
+    { doc: 'brief', path: `changes/${ID}/proposal.md`, sha256: 'a'.repeat(64) },
+    { doc: 'design', path: `changes/${ID}/design.md`, sha256: 'b'.repeat(64) },
+    { doc: 'design', path: `changes/${ID}/feature-checks.json`, sha256: 'c'.repeat(64) },
+    { doc: 'slices', path: `changes/${ID}/slices/s1.md`, sha256: 'd'.repeat(64) },
+  ];
+  const preparation = [
+    { path: `changes/${ID}/proposal.md`, exists: true, sha256: 'e'.repeat(64) },
+    { path: `changes/${ID}/design.md`, exists: true, sha256: 'b'.repeat(64) },
+    { path: `changes/${ID}/feature-checks.json`, exists: true, sha256: 'c'.repeat(64) },
+    { path: `changes/${ID}/slices/s1.md`, exists: true, sha256: 'd'.repeat(64) },
+    { path: 'src/not-bound.ts', exists: true, sha256: 'f'.repeat(64) },
+  ];
+  assert.deepEqual(driftedBoundFiles(bound, preparation).map((file) => [file.doc, file.path]), [['brief', `changes/${ID}/proposal.md`]]);
+  const matching = preparation.map((item) => (item.path === `changes/${ID}/proposal.md` ? { ...item, sha256: 'a'.repeat(64) } : item));
+  assert.deepEqual(driftedBoundFiles(bound, matching), []);
+  const designDrift = matching.map((item) => (item.path === `changes/${ID}/design.md` ? { ...item, sha256: 'e'.repeat(64) } : item));
+  assert.deepEqual(driftedBoundFiles(bound, designDrift).map((file) => [file.doc, file.path]), [['design', `changes/${ID}/design.md`]]);
+  const vanished = matching.map((item) => (item.path === `changes/${ID}/design.md` ? { path: item.path, exists: false } : item));
+  assert.deepEqual(driftedBoundFiles(bound, vanished).map((file) => file.path), [`changes/${ID}/design.md`]);
+});
+
+// Edits design.md right after registerChange has hashed it for the approval
+// check. collectDocument reads with readFile; the validator reads with open(),
+// so the plan's preparation sees the edit. `revert` restores the bytes before
+// the second collection, which leaves only the preparation comparison to see it.
+for (const revert of [false, true]) {
+  test(`register adds no task when design.md is edited during validation${revert ? ' and restored' : ''}`, async (t) => {
+    const root = await fixtureProject();
+    try {
+      for (const doc of ['brief', 'design', 'slices']) await approve(root, doc, (await status(root)).documents[doc].digest);
+      const design = join(root, 'changes', ID, 'design.md');
+      const approved = await readFile(design, 'utf8');
+      const original = fs.promises.readFile;
+      let reads = 0;
+      t.mock.method(fs.promises, 'readFile', async (path, ...args) => {
+        if (!String(path).endsWith(`/changes/${ID}/design.md`)) return original(path, ...args);
+        reads += 1;
+        if (revert && reads === 2) fs.writeFileSync(design, approved);
+        const out = await original(path, ...args);
+        if (reads === 1) fs.appendFileSync(design, '\nunapproved line\n');
+        return out;
+      });
+      syncBuiltinESMExports();
+      try {
+        await assert.rejects(registerChange(root, { id: ID }), (error) => {
+          assert.equal(error.code, 'CHANGE_DOC_STALE');
+          assert.equal(error.details.doc, 'design');
+          if (revert) assert.deepEqual(error.details.paths, [`changes/${ID}/design.md`]);
+          return true;
+        });
+      } finally {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+      }
+      assert.equal(reads >= 2, true);
+      assert.deepEqual((await ok(root, 'status')).tasks, []);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
 
 test('register works with a skipped design', async () => {
   const root = await fixtureProject();
@@ -510,6 +602,34 @@ test('controller state: files without changeApprovals stay valid; the field surv
     after.changeApprovals = { feat: { notes: {} } };
     await writeFile(statePath, JSON.stringify(after));
     await refused(root, 'STATE_MALFORMED', 'status');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('an existing task approval stays fresh beside changeApprovals: a state file without the field keeps the task ready after a change document is approved', async () => {
+  const root = await emptyProject();
+  try {
+    await writeFile(join(root, 'brief.md'), '# b\n');
+    await addTask(root, { id: 'plain', brief: 'brief.md', allow: ['src/a.mjs'] });
+    await approveTask(root, { id: 'plain', by: 'operator', reason: 'reviewed' });
+    const statePath = join(root, '.tinysdd/runs/controller.json');
+    const before = JSON.parse(await readFile(statePath, 'utf8'));
+    assert.equal(before.changeApprovals, undefined);
+    const taskBefore = (await ok(root, 'status')).tasks.find((task) => task.id === 'plain');
+    assert.equal(taskBefore.status, 'ready');
+    assert.equal(taskBefore.approval.current, true);
+
+    await ok(root, 'change', 'new', '--id', 'feat', '--title', 'Feat');
+    await writeFile(join(root, 'changes/feat/proposal.md'), '# p\n');
+    await approve(root, 'brief', (await status(root, 'feat')).documents.brief.digest, 'feat');
+
+    const after = JSON.parse(await readFile(statePath, 'utf8'));
+    assert.equal(after.changeApprovals.feat.brief.kind, 'approved');
+    assert.deepEqual(after.tasks.plain, before.tasks.plain);
+    const taskAfter = (await ok(root, 'status')).tasks.find((task) => task.id === 'plain');
+    assert.equal(taskAfter.status, 'ready');
+    assert.equal(taskAfter.approval.current, true);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

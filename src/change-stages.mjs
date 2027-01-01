@@ -83,6 +83,19 @@ export function documentDigest(files) {
   return sha256(sortedFiles(files).map((file) => `${file.path}\0${file.sha256}\n`).join(''));
 }
 
+// The bound files whose bytes the plan's preparation hashed differently: an
+// edit between the digest comparison and validation. A file the plan does not
+// list is not bound by it and is not reported.
+export function driftedBoundFiles(boundFiles, preparation) {
+  const approved = new Map(boundFiles.map((file) => [file.path, file]));
+  const drifted = new Set();
+  for (const item of preparation) {
+    const file = approved.get(item.path);
+    if (file && (!item.exists || item.sha256 !== file.sha256)) drifted.add(file);
+  }
+  return [...drifted];
+}
+
 async function readOne(root, projectPath) {
   const absolute = join(root, ...projectPath.split('/'));
   await assertNoSymlinkPath(absolute, { allowMissing: true });
@@ -444,17 +457,13 @@ async function validateDocument(root, id, doc) {
   return null;
 }
 
-function previousDoc(doc) {
-  return CHANGE_DOCUMENTS[CHANGE_DOCUMENTS.indexOf(doc) - 1];
-}
-
+// Every earlier document must be settled, not only the one before it: an
+// approved slices under a stale brief would be approved against an outdated brief.
 function assertPrevious(view, doc, verb) {
-  const previous = previousDoc(doc);
+  const previous = CHANGE_DOCUMENTS.slice(0, CHANGE_DOCUMENTS.indexOf(doc)).find((item) => !settled(view.documents[item]));
   if (previous === undefined) return;
   const state = view.documents[previous].state;
-  if (!settled(view.documents[previous])) {
-    throw tinyError('CHANGE_PREVIOUS_NOT_APPROVED', `${previous} must be approved${doc === 'design' || doc === 'slices' ? ' or skipped' : ''} before ${doc} can be ${verb} (it is ${state})`, { doc, previous, previousState: state });
-  }
+  throw tinyError('CHANGE_PREVIOUS_NOT_APPROVED', `${previous} must be approved${previous === 'design' ? ' or skipped' : ''} before ${doc} can be ${verb} (it is ${state})`, { doc, previous, previousState: state });
 }
 
 // Everything approve checks before it records, so `change status` can show the
@@ -564,11 +573,21 @@ export async function registerChange(projectRoot, options = {}) {
     }
     throw tinyError('CHANGE_DOC_NOT_APPROVED', `${doc} is ${current.state}; approve it${doc === 'design' ? ' (or skip it)' : ''} before registering tasks`, { doc, state: current.state });
   }
-  const approvedDigest = view.documents.slices.digest;
+  // The per-file hashes come from the same collection as each digest, so they
+  // belong to the digest that was approved.
+  const approvedDocs = CHANGE_DOCUMENTS.filter((doc) => view.documents[doc].state === 'approved');
+  const boundFiles = approvedDocs.flatMap((doc) => view.documents[doc].files.map((file) => ({ ...file, doc })));
   const validated = await validateDocument(root, id, 'slices');
-  const afterValidation = documentDigest(await collectDocument(root, id, 'slices'));
-  if (afterValidation !== approvedDigest) {
-    throw tinyError('CHANGE_DOC_STALE', `slices changed while the plan was being built (digest now ${afterValidation}); review and approve it again`, { doc: 'slices', digest: afterValidation });
+  for (const doc of approvedDocs) {
+    const digest = documentDigest(await collectDocument(root, id, doc));
+    if (digest !== view.documents[doc].digest) {
+      throw tinyError('CHANGE_DOC_STALE', `${doc} changed while the plan was being built (digest now ${digest}); review and approve it again`, { doc, digest });
+    }
+  }
+  const drifted = driftedBoundFiles(boundFiles, validated.registrationPlan.flatMap((item) => item.preparation));
+  if (drifted.length > 0) {
+    const docs = [...new Set(drifted.map((file) => file.doc))];
+    throw tinyError('CHANGE_DOC_STALE', `${drifted.map((file) => file.path).join(', ')} changed while the plan was being built; review and approve it again`, { doc: docs[0], docs, paths: drifted.map((file) => file.path) });
   }
   const plan = validated.registrationPlan;
   for (const item of plan) {

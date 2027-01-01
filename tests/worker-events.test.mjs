@@ -230,3 +230,24 @@ test('CLI: worker events in JSON and human mode, and its argument errors', () =>
   const missing = await invoke('--json', '--project', project, 'worker', 'events');
   assert.equal(JSON.parse(missing.stdout).error.code, 'INVALID_ARGUMENT');
 }));
+
+test('CLI: worker-written control characters and line breaks never split or fake a printed event', () => withProject(async (project) => {
+  const lines = [
+    { type: 'tool_execution_start', toolName: 'read', args: { path: 'src/a\nunit passed' } },
+    { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Editing\u001b[31m now\u0007 and\u202e reversed' }] } },
+  ].map((event) => JSON.stringify(event));
+  await makeRun(project, PI_RUN, { stdout: `${lines.join('\n')}\n`, adapter: 'pi', result: { outcome: 'completed' } });
+  const human = await invoke('--project', project, 'worker', 'events', '--run', PI_RUN);
+  assert.equal(human.status, 0);
+  assert.deepEqual(human.stdout.split('\n'), [
+    '1 --:--:-- tool_call read src/a unit passed',
+    '2 --:--:-- assistant_text Editing [31m now and reversed',
+    '3 --:--:-- outcome completed',
+    'next --after 3 (complete, outcome completed)',
+    '',
+  ]);
+  const json = await invoke('--json', '--project', project, 'worker', 'events', '--run', PI_RUN);
+  const parsed = JSON.parse(json.stdout);
+  assert.equal(parsed.data.events[0].path, 'src/a\nunit passed');
+  assert.equal(parsed.data.events[1].text, 'Editing\u001b[31m now\u0007 and\u202e reversed');
+}));

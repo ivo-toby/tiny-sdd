@@ -45,6 +45,7 @@ import { inspectEffectiveModelSettings } from '../src/effective-model-settings.m
 import { isLaunchLauncher } from '../src/launcher-process.mjs';
 import { workerRunner } from '../src/runners/index.mjs';
 import { EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT, readWorkerEvents } from '../src/worker-events.mjs';
+import { probeCheckRunner, refuseMissingDependencyMounts } from '../src/worker.mjs';
 import { inspectBenchmarkIdentity, runBenchmark } from '../src/benchmark-runner.mjs';
 import { assessQualification, resolveBenchmarkSuite as resolveCurrentBenchmarkSuite } from '../src/qualification-dispatch.mjs';
 import { BENCHMARK_ROLES } from '../src/benchmark-schema.mjs';
@@ -360,6 +361,12 @@ async function startWorker(project, options) {
   const packet = options['baseline-run']
     ? await resolveBenchmarkPacket(project, options.task)
     : await resolveTaskPacket(project, options.task);
+  // Refused before the launch directory exists, as runWorker refuses before it writes anything.
+  await refuseMissingDependencyMounts({
+    projectRoot: resolved.projectRoot,
+    checks: packet.checks ?? null,
+    availability: probeCheckRunner({ test: false }, undefined, workerRunner(resolved.worker.type)),
+  });
   const warnings = declaredRunCheckWarningsForPacket(packet);
   const qualification = await assessQualification({
     projectRoot: resolved.projectRoot,
@@ -666,23 +673,28 @@ async function workerEvents(project, options) {
   return readWorkerEvents(project, requiredOption(options, 'run'), { after: options.after, limit: options.limit });
 }
 
+// Worker-written text reaches the terminal: one line, no control or format characters.
+function terminalText(value) {
+  if (typeof value !== 'string') return value;
+  return value.replace(/[\p{Cc}\p{Cf}\u2028\u2029\s]+/gu, ' ').trim().slice(0, 100);
+}
+
 function describeEvent(event) {
-  const time = event.time ? event.time.slice(11, 19) : '--:--:--';
-  const oneLine = (text) => text.replace(/\s+/gu, ' ').trim().slice(0, 100);
+  const time = terminalText(event.time)?.slice(11, 19) || '--:--:--';
   let detail;
-  if (event.kind === 'tool_call') detail = `${event.tool}${event.path ? ` ${event.path}` : ''}`;
-  else if (event.kind === 'tool_result') detail = `${event.tool} ${event.ok ? 'ok' : 'error'} ${oneLine(event.text)}`;
-  else if (event.kind === 'check_run') detail = `${event.checkId ?? '?'} ${event.passed ? 'passed' : `failed (exit ${event.exitCode ?? 'none'}${event.timedOut ? ', timed out' : ''})`}`;
+  if (event.kind === 'tool_call') detail = `${terminalText(event.tool)}${event.path ? ` ${terminalText(event.path)}` : ''}`;
+  else if (event.kind === 'tool_result') detail = `${terminalText(event.tool)} ${event.ok ? 'ok' : 'error'} ${terminalText(event.text)}`;
+  else if (event.kind === 'check_run') detail = `${terminalText(event.checkId) ?? '?'} ${event.passed ? 'passed' : `failed (exit ${event.exitCode ?? 'none'}${event.timedOut ? ', timed out' : ''})`}`;
   else if (event.kind === 'usage') detail = `input ${event.input ?? '?'} output ${event.output ?? '?'} total ${event.totalTokens ?? '?'}`;
-  else if (event.kind === 'outcome') detail = event.outcome;
-  else if (event.kind === 'other') detail = event.type;
-  else detail = oneLine(event.text);
-  return `${event.index} ${time} ${event.kind} ${detail}`.trimEnd();
+  else if (event.kind === 'outcome') detail = terminalText(event.outcome);
+  else if (event.kind === 'other') detail = terminalText(event.type);
+  else detail = terminalText(event.text);
+  return `${event.index} ${time} ${terminalText(event.kind)} ${detail}`.trimEnd();
 }
 
 function renderWorkerEvents(data) {
   for (const event of data.events) process.stdout.write(`${describeEvent(event)}\n`);
-  process.stdout.write(`next --after ${data.nextCursor}${data.hasMore ? ' (more)' : ''}${data.complete ? ` (complete${data.outcome ? `, outcome ${data.outcome}` : ''})` : ''}\n`);
+  process.stdout.write(`next --after ${data.nextCursor}${data.hasMore ? ' (more)' : ''}${data.complete ? ` (complete${data.outcome ? `, outcome ${terminalText(data.outcome)}` : ''})` : ''}\n`);
 }
 
 async function workerStatus(project, options) {

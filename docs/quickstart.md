@@ -312,7 +312,7 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
 - `change approve` records the approval only if the files still hash to
   `--digest`, the document exists and validates (brief and design: non-empty,
   and `feature-checks.json` parses; slices: `change validate --ready`), and the
-  previous document is approved or skipped. Approving what is already approved
+  every earlier document (brief, then design) is approved or skipped. Approving what is already approved
   with the same digest changes nothing (`alreadyApproved: true`).
 - `change skip` is only for the design and needs the brief approved. A skip
   binds nothing; approving the design later replaces it.
@@ -711,11 +711,25 @@ stale once (`project dependency bytes changed`) when its mounts held
 secret-named package files or those caches; rerun `tinysdd feature accept` to
 refresh it.
 
-On macOS the check's `node_modules` is a writable scratch directory of links
-into the retained mount, so Vite's `.vite-temp` works without flags, and
+Every check that declares a dependency mount (a worker's checks, `task verify`,
+`feature accept` and the benchmark runner) sees the mount's target as a writable
+scratch directory of links into the mount, on both platforms, so Vite's
+`.vite-temp` works without flags (no `--configLoader runner` needed) and
 top-level workspace links (`@scope/pkg -> ../../packages/pkg`) resolve into the
-checked copy, as on Linux. On Linux the mount is bound read-only, so a vite or
-vitest config file needs `--configLoader runner` (vitest 3.1+). An `argv` path
+checked copy, also when a third-party package imports a workspace package. On
+macOS the links point into the retained mount. On Linux the mount is bound
+read-only once, below `/mnt/tinysdd/<n>/<target>` (so a package's real path is
+there, not under `/work`), and the links are made inside the sandbox; a mount
+with thousands of top-level entries adds about a second at 6,000 entries. The
+sibling links that send a workspace link inside the mount to the work copy are
+taken before the check starts, so a directory the check creates later is not
+reachable through a mount link followed from inside the hidden bind (it still
+resolves from `/work/<target>`). On Linux the tool
+caches are empty directories even when the project has a link or file of that
+name (macOS keeps a link). Within one run a check can add top-level entries, delete or repoint a
+top-level link, or rename the whole target aside and create its own, so
+`import 'pkg'` can resolve to the check's own copy; that stays in the run's
+scratch, and the mount's content is never writable. An `argv` path
 under `node_modules/` without a dependency mount refuses with
 `FEATURE_INTEGRATION_CONFIG` and says to declare
 `"dependencyMounts": ["node_modules"]`.
@@ -769,12 +783,10 @@ With `docker` declared:
   or changing it makes an earlier proof stale, and the proof records
   `dockerAccess.granted` with the socket the runner bound.
 
-On Linux the check runs under an 8 GiB address-space limit, which V8's
-WebAssembly guard regions exceed in vitest (`WebAssembly.instantiate(): Out of
-memory`). Add `--disable-wasm-trap-handler` after `node` in `argv` and run the
-workers as forks with the same flag (`pool: 'forks'`,
-`poolOptions.forks.execArgv: ['--disable-wasm-trap-handler']`). macOS does not
-apply that limit.
+On Linux the check runs under a 32 GiB address-space limit, because Node 24's
+V8 reserves more than 24 GiB of virtual address space for WebAssembly guard
+regions (vitest otherwise fails with `WebAssembly.instantiate(): Out of
+memory`). macOS does not apply that limit.
 
 ```sh
 tinysdd feature accept --feature reservations --by ivo --reason 'Reviewed the complete feature window'
@@ -964,7 +976,9 @@ one JSON result.
 
 A declared dependency mount that is not a directory in the project (for example
 `node_modules` when the dependencies were never installed) makes `worker start`
-and `worker run` refuse before anything is written or any model is called, with
+and `worker run` refuse before anything is written or any model is called, but
+only when `run_checks` can be used on this host; on an unavailable host the
+worker runs without the tool, as above. The refusal uses
 `DEPENDENCY_MOUNT_MISSING` ("The project's dependencies are not installed: the
 folder node_modules is missing. Install them in the project, for example with
 npm ci, then start again."). `change register` registers the task anyway and adds
@@ -1467,7 +1481,8 @@ more remain. `data.outcome` is set as soon as the run has its `result.json`, and
 `data.complete` is true once that is so and the last event was read. The events
 are parsed from the retained `stdout.jsonl` by the run's own runner (Pi or
 OpenCode); a run without retained output fails with `RUN_OUTPUT_MISSING`, an
-unknown one with `RUN_NOT_FOUND`, a malformed id with `INVALID_RUN_ID`.
+unknown one with `RUN_NOT_FOUND`, a malformed id with `INVALID_RUN_ID`. A run that
+has only just started can still return `RUN_OUTPUT_MISSING`, so a poller retries.
 Reading succeeds whatever the run's outcome: for a run that ended with, say,
 `tool_limit` or `timeout`, the command still exits 0 with `ok: true` and reports
 the outcome in `data.outcome` (unlike `worker run`, which exits 1 with
@@ -1746,8 +1761,10 @@ worker, and records the result under `.tinysdd/runs/RUN_ID/verifications/` as
 acceptance evidence produced by the CLI, bound to the approval, the checks
 manifest and the candidate. It exits 1 with `VERIFY_CHECKS_FAILED` when a check
 fails and never applies, reviews or accepts; `status --json` shows the latest
-verification per run and whether it is still current. See
-`skills/tinysdd/references/cli-workflow.md` for the refusal codes.
+verification per run and whether it is still current. `status` checks the
+candidate only when the approval and checks are current, and a closed task lists
+no verifications. See `skills/tinysdd/references/cli-workflow.md` for the refusal
+codes.
 
 `task apply` copies every retained eligible actual file by content, not by patch,
 so it also works for a `--base-run` revision, whose `patch.diff` is a delta against

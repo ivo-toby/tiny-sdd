@@ -265,7 +265,7 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
 - `change approve` records the approval only if the files still hash to
   `--digest`, the document exists and validates (brief and design: non-empty,
   and `feature-checks.json` parses; slices: `change validate --ready`), and the
-  previous document is approved or skipped. Approving what is already approved
+  every earlier document (brief, then design) is approved or skipped. Approving what is already approved
   with the same digest changes nothing (`alreadyApproved: true`).
 - `change skip` is only for the design and needs the brief approved. A skip
   binds nothing; approving the design later replaces it.
@@ -504,10 +504,13 @@ the proof and are empty writable directories in the check. An acceptance
 recorded before that change reads stale once (`project dependency bytes
 changed`); rerun `feature accept`. The feature check always gets loopback
 (`localhost` resolves; on macOS through a Node `--require` shim in
-`NODE_OPTIONS`) and no other network. On macOS the check's `node_modules` is
-writable scratch made of links into the mount (workspace links resolve into the
-checked copy); on Linux it is bound read-only, so pass `--configLoader runner`
-when a vite/vitest config exists. An `argv` path under `node_modules/` without
+`NODE_OPTIONS`) and no other network. The check's `node_modules` is a
+writable scratch directory of links into the mount on macOS and Linux
+(workspace links resolve into the checked copy; on Linux the mount is bound
+read-only once below `/mnt/tinysdd`), so a vite/vitest config works without
+`--configLoader runner`. Within one run the top level can be shadowed (a check
+may replace a link or the whole target in its own scratch); the mount itself is
+never writable. An `argv` path under `node_modules/` without
 a mount refuses and names the missing `dependencyMounts`. An entry may declare
 `"docker": { "socket": "/var/run/docker.sock" }` (optional `daemonSocket`,
 default `/var/run/docker.sock`, for Ryuk). Then only that `feature accept`
@@ -518,9 +521,9 @@ network). Docker access is host-level access: declare it only for trusted
 feature tests. A missing socket refuses with
 `FEATURE_INTEGRATION_DOCKER_SOCKET`; the declaration is part of the proof's
 command identity and the proof records `dockerAccess`. `HOME` is scratch, so no
-Docker credentials reach the check. With vitest on Linux, add
-`--disable-wasm-trap-handler` (8 GiB address-space limit) and run forks with
-the same `execArgv`. `run_checks` gets the same loopback (#215) but never
+Docker credentials reach the check. The Linux address-space limit is 32 GiB,
+because Node 24's V8 reserves more than 24 GiB of virtual address space for
+WebAssembly guard regions. `run_checks` gets the same loopback (#215) but never
 Docker; the worker's inference sandbox gets neither.
 Historical events without this optional proof remain readable but are reported
 as ineligible; their frozen usage report is unchanged.
@@ -888,7 +891,8 @@ more remain. `data.outcome` is set as soon as the run has its `result.json`, and
 `data.complete` is true once that is so and the last event was read. The events
 are parsed from the retained `stdout.jsonl` by the run's own runner (Pi or
 OpenCode); a run without retained output fails with `RUN_OUTPUT_MISSING`, an
-unknown one with `RUN_NOT_FOUND`, a malformed id with `INVALID_RUN_ID`.
+unknown one with `RUN_NOT_FOUND`, a malformed id with `INVALID_RUN_ID`. A run that
+has only just started can still return `RUN_OUTPUT_MISSING`, so a poller retries.
 Reading succeeds whatever the run's outcome: for a run that ended with, say,
 `tool_limit` or `timeout`, the command still exits 0 with `ok: true` and reports
 the outcome in `data.outcome` (unlike `worker run`, which exits 1 with
@@ -1175,14 +1179,19 @@ nothing: `TASK_NOT_FOUND`, `RUN_NOT_FOUND`, `INVALID_RUN_ID`, `RUN_TASK_MISMATCH
 checks), `VERIFY_NO_CHECKS`, `STALE_CHECKS`, `VERIFY_CANDIDATE_MISMATCH` (the
 retained candidate no longer matches `after-snapshot.json`, is missing, or changed
 while it was copied), `VERIFY_DEPENDENCIES_UNAVAILABLE`, `VERIFY_CHANGED_DURING_RUN`
-(approval, checks or candidate changed while the checks ran) and
-`CHECK_RUNNER_UNAVAILABLE` (no bubblewrap/prlimit, or no Seatbelt, on this host).
+(approval, checks or candidate changed, or the task was closed, while the checks
+ran), `VERIFY_TEMP_UNAVAILABLE` (the temporary directory is not usable; set
+`TINYSDD_TMPDIR`) and `CHECK_RUNNER_UNAVAILABLE` (no bubblewrap/prlimit, or no
+Seatbelt, on this host).
 `status --json` adds `verifications` to a task once a run has one: per run the
 newest readable record with `status` (`passed`/`failed`; a run without an entry
 is absent), `current`, `staleReasons` (`approval`, `checks`, `candidate`) and per
 check the outcome, exit code, duration and a short output tail. A record is
 current only while the approval, the checks manifest and the retained candidate
-still hash to what it was bound to. `task apply` does not require a verification;
+still hash to what it was bound to. `status` checks the candidate only when the
+approval and checks are current: a record whose approval or checks are stale lists
+those reasons and no `candidate`. A closed or superseded task lists no
+verifications. `task apply` does not require a verification;
 a caller that needs one checks it itself.
 
 `task apply` copies every retained eligible actual file by content, so it works for
@@ -1280,7 +1289,9 @@ project, more than 250,000 entries or 512 MiB) starts the worker without
 
 A declared dependency mount that is not a directory in the project (for example
 `node_modules` when the dependencies were never installed) makes `worker start`
-and `worker run` refuse before anything is written or any model is called, with
+and `worker run` refuse before anything is written or any model is called, but
+only when `run_checks` can be used on this host; on an unavailable host the
+worker runs without the tool, as above. The refusal uses
 `DEPENDENCY_MOUNT_MISSING` ("The project's dependencies are not installed: the
 folder node_modules is missing. Install them in the project, for example with
 npm ci, then start again."). `change register` registers the task anyway and adds
