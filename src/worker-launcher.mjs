@@ -9,7 +9,7 @@ function invalid(message) {
   return error;
 }
 
-const [projectRoot, taskId, workerName, launchDirectory, baseRunId, baselineRunId, profile, escalatedFrom] = process.argv.slice(2);
+const [projectRoot, taskId, workerName, launchDirectory, baseRunId, baselineRunId, profile, escalatedFrom, project] = process.argv.slice(2);
 
 // `worker stop` sends SIGTERM. Handling it (instead of the default exit) keeps
 // this process alive to kill Pi and finalize the run as `stopped`. The handlers
@@ -30,6 +30,8 @@ try {
     baseRunId: baseRunId || undefined,
     baselineRunId: baselineRunId || undefined,
     escalatedFrom: escalatedFrom || undefined,
+    // The --project the operator gave to worker start, which the continue command names.
+    project: project || undefined,
     signal: stopController.signal,
   });
   const failedOutcome = isFailedWorkerOutcome(data?.outcome);

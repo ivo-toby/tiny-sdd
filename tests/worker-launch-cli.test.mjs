@@ -481,6 +481,29 @@ test('worker status of a run that stopped at a limit names the command that cont
   }
 });
 
+test('worker status and worker stop name the profile and project a finished launch was started with (#299)', async () => {
+  const root = await project();
+  const id = 'launch-44444444-5555-6666-7777-888888888888';
+  const runId = 'worker-2026-01-01T00-00-00-000Z-prof';
+  try {
+    const directory = join(root, '.tinysdd', 'launches', id);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'request.json'), JSON.stringify({ schemaVersion: 1, id, taskId: 'one', worker: 'qwen', profile: 'gemma-v1', project: root, status: 'running', pid: 0 }));
+    const data = { outcome: 'timeout', runId, changedPaths: [{ path: 'src/a.txt', change: 'modified' }], scopeViolations: [] };
+    await writeFile(join(directory, 'result.json'), JSON.stringify({ ok: false, error: { code: 'WORKER_FAILED', message: 'x' }, data }));
+    const expected = `tinysdd worker start --task one --worker qwen --profile gemma-v1 --project ${root} --base-run ${runId}`;
+    const status = JSON.parse((await exec(process.execPath, [cli.pathname, '--json', '--project', root, 'worker', 'status', '--id', id])).stdout).data;
+    assert.equal(status.continueWith, expected);
+    const stopped = JSON.parse((await exec(process.execPath, [cli.pathname, '--json', '--project', root, 'worker', 'stop', '--id', id])).stdout).data;
+    assert.equal(stopped.status, 'finished');
+    assert.equal(stopped.continueWith, expected);
+    const human = (await exec(process.execPath, [cli.pathname, '--project', root, 'worker', 'stop', '--id', id])).stdout;
+    assert.match(human, new RegExp(`^Continue from the candidate: ${expected.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`, 'mu'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('worker status of a limit-stopped run with no changes says a fresh start is needed, and gives no command', async () => {
   const root = await project();
   const id = 'launch-33333333-4444-5555-6666-777777777777';

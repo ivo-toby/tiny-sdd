@@ -17,6 +17,7 @@ import {
   controllerNext,
   controllerStatus,
   dispatchWorker,
+  finishedRunContinuation,
   selectTaskWorker,
   initProject,
   removeWorker,
@@ -37,7 +38,7 @@ import {
 import { benchmarkWorker } from '../src/config.mjs';
 import { assertInternalPath, atomicWriteJson, canonicalProjectRoot, ensureDirectory, normalizeProjectRelative, readJsonFile, tinyError } from '../src/fs-utils.mjs';
 import { appendUsageRecord, importUsageRecords, USAGE_LEDGER_MAX_BYTES } from '../src/usage.mjs';
-import { continuationFor, isFailedWorkerOutcome } from '../src/outcomes.mjs';
+import { isFailedWorkerOutcome } from '../src/outcomes.mjs';
 import { checkRunnerAvailable } from '../src/check-runner.mjs';
 import { buildRegistrationPlan } from '../src/change-format.mjs';
 import { exportSliceBundle } from '../src/slice-bundle.mjs';
@@ -390,7 +391,7 @@ async function startWorker(project, options) {
   });
   const launcher = fileURLToPath(new URL('../src/worker-launcher.mjs', import.meta.url));
   // The launcher repeats the selection, so an explicit --worker is passed only when one was given.
-  const child = spawn(process.execPath, [launcher, location.root, options.task, options.worker ?? '', location.directory, options['base-run'] ?? '', options['baseline-run'] ?? '', options.profile ?? '', options['escalated-from'] ?? ''], {
+  const child = spawn(process.execPath, [launcher, location.root, options.task, options.worker ?? '', location.directory, options['base-run'] ?? '', options['baseline-run'] ?? '', options.profile ?? '', options['escalated-from'] ?? '', cliProjectFlag ?? ''], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
@@ -406,6 +407,7 @@ async function startWorker(project, options) {
     ...(options['base-run'] ? { baseRun: options['base-run'] } : {}),
     ...(options['baseline-run'] ? { baselineRun: options['baseline-run'] } : {}),
     ...(options.profile ? { profile: options.profile } : {}),
+    ...(cliProjectFlag ? { project: cliProjectFlag } : {}),
     requestedAt: new Date().toISOString(),
     status: 'running',
     pid: child.pid,
@@ -443,6 +445,7 @@ async function runWorkerCommand(project, options) {
       taskId: options.task,
       worker: options.worker,
       profile: options.profile,
+      project: cliProjectFlag,
       baseRunId: options['base-run'],
       baselineRunId: options['baseline-run'],
       escalatedFrom: options['escalated-from'],
@@ -707,15 +710,7 @@ async function workerStatus(project, options) {
   const stopFields = stop ? { stopRequestedAt: stop.value?.requestedAt ?? null } : {};
   if (result) {
     // The continue command is computed from the stored result, so launches made before it existed get it too (#299).
-    const data = result.value?.data;
-    const continuation = data?.outcome === undefined ? null : continuationFor({
-      outcome: data.outcome,
-      runId: data.runId,
-      taskId: request.taskId,
-      worker: request.worker,
-      scopeViolations: data.scopeViolations ?? [],
-      changedPaths: data.changedPaths ?? [],
-    });
+    const continuation = await launchContinuation(project, request, result.value?.data);
     return { id, status: 'finished', ...stopFields, request, result: result.value, ...(continuation ?? {}) };
   }
   if (!pidAlive(pid)) return { id, status: 'interrupted', ...stopFields, request };
@@ -727,7 +722,7 @@ async function workerStop(project, options) {
   const resultPath = join(location.directory, 'result.json');
   const stopPath = join(location.directory, 'stop.json');
   const readResult = () => readJsonFile(resultPath, { code: 'LAUNCH_MALFORMED' });
-  const finished = (result, stopRequested) => ({ id, status: 'finished', stopRequested, request, result: result.value });
+  const finished = async (result, stopRequested) => ({ id, status: 'finished', stopRequested, request, result: result.value, ...(await launchContinuation(project, request, result.value?.data) ?? {}) });
   const early = await readResult();
   if (early) return finished(early, false);
   if (!pidAlive(pid)) return { id, status: 'interrupted', stopRequested: false, request };
@@ -746,7 +741,7 @@ async function workerStop(project, options) {
       // The launcher exited on its own between the checks and the signal.
       if (error?.code === 'ESRCH') {
         const late = await readResult();
-        return late ? finished(late, false) : { id, status: 'interrupted', stopRequested: false, request };
+        return late ? await finished(late, false) : { id, status: 'interrupted', stopRequested: false, request };
       }
       throw error;
     }
@@ -754,7 +749,7 @@ async function workerStop(project, options) {
   const deadline = Date.now() + options.waitMs;
   for (;;) {
     const result = await readResult();
-    if (result) return finished(result, true);
+    if (result) return await finished(result, true);
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     await new Promise((resolve) => setTimeout(resolve, Math.min(200, remaining)));
@@ -928,8 +923,12 @@ function renderModels(data) {
   }
 }
 
+// The --project the operator gave, if any: continue commands name it so they run the same project.
+let cliProjectFlag;
+
 async function run(argv) {
   const { args, json, help, version, project, projectSpecified } = extractGlobals(argv);
+  cliProjectFlag = projectSpecified ? project : undefined;
   if (version) return { ok: true, data: { version: VERSION }, presentation: 'version' };
   if (help || args[0] === 'help') {
     let topic = args[0] === 'help' ? args.slice(1) : args;
@@ -1354,7 +1353,14 @@ function writeRunCheckWarnings(result) {
 // The command that continues a run from its candidate, or why a fresh start is needed (#299).
 function writeContinuation(data) {
   if (data.continueWith) process.stdout.write(`Continue from the candidate: ${data.continueWith}\n`);
+  if (data.continueNote && data.continueWith) process.stdout.write(`Note: ${data.continueNote}.\n`);
   else if (data.continueNote) process.stdout.write(`A fresh start is needed: ${data.continueNote}.\n`);
+}
+
+// The continue command for a launch that finished, with the profile and project it was started with (#299).
+async function launchContinuation(project, request, data) {
+  if (data?.outcome === undefined) return null;
+  return finishedRunContinuation(project, { ...data, taskId: request.taskId, worker: request.worker, profile: request.profile, project: request.project });
 }
 
 function writeResult(result, json) {

@@ -94,6 +94,7 @@ import {
   prepareSliceTestOperatorRevision,
   sliceTestAcceptanceFreshness,
   withSliceTestApplyGate,
+  testReviewBlocksWorker,
   withSliceTestWorkerGate,
 } from './slice-test-review-workflow.mjs';
 
@@ -2957,6 +2958,12 @@ export function suggestEscalation(workerTiers, workerName, taskId, runId) {
   return { suggestedWorker: next, command: `tinysdd worker run --task ${taskId} --worker ${next} --escalated-from ${runId}` };
 }
 
+// The continue command for a finished run, as the CLI and the launcher print it (#299).
+export async function finishedRunContinuation(projectRoot, { outcome, failureCause, runId, taskId, worker, profile, project, scopeViolations, changedPaths, baseRun }) {
+  const testReviewBlocked = await testReviewBlocksWorker(projectRoot, taskId);
+  return continuationFor({ outcome, failureCause, runId, taskId, worker, profile, project, scopeViolations: scopeViolations ?? [], changedPaths: changedPaths ?? [], baseRun, testReviewBlocked });
+}
+
 export async function dispatchWorker(projectRoot, options = {}) {
   const root = await canonicalProjectRoot(projectRoot);
   const selection = await selectTaskWorker(root, options.taskId, options.worker);
@@ -3001,7 +3008,7 @@ export async function dispatchWorker(projectRoot, options = {}) {
     : undefined;
   // A run that stopped at a limit names the command that continues from its candidate (#299).
   const continuation = result && typeof result === 'object' && result.outcome !== undefined
-    ? continuationFor({ outcome: result.outcome, runId: result.runId, taskId: options.taskId, worker: resolved.workerName, scopeViolations: result.scopeViolations ?? [], changedPaths: result.changedPaths ?? [] })
+    ? await finishedRunContinuation(root, { ...result, taskId: options.taskId, worker: resolved.workerName, profile: options.profile, project: options.project })
     : null;
   const extra = { ...(escalation === undefined ? {} : { escalation }), ...(continuation ?? {}) };
   return Object.keys(extra).length === 0 ? result : { ...result, ...extra };
