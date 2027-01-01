@@ -3736,3 +3736,19 @@ test('controller state without extendedBy stays valid and a malformed extendedBy
     await cleanup(root);
   }
 });
+
+for (const [name, extra] of [['no-op', {}], ['file-adding', { 'src/c.ts': 'c\n' }]]) {
+  test('a ' + name + ' revision of an unapplied run conflicts when the project holds other files', async () => {
+    const root = await applyProject({ 'src/a.ts': 'v0\n' });
+    try {
+      const one = { 'src/a.ts': 'v1\n', 'src/b.ts': 'b1\n' };
+      await fakeRun(root, RUN_ONE, { before: { 'src/a.ts': 'v0\n' }, after: one });
+      await fakeRun(root, RUN_TWO, { before: one, after: { ...one, ...extra }, baseRun: { id: RUN_ONE, paths: ['src/a.ts', 'src/b.ts'] } });
+      await writeFile(join(root, 'src', 'a.ts'), 'written by another slice\n');
+      await assert.rejects(apply(root, RUN_TWO), { code: 'APPLY_CONFLICT', details: { paths: ['src/a.ts'], runId: RUN_TWO, rootRunId: RUN_ONE } });
+      await assertNothingApplied(root, { 'src/a.ts': 'written by another slice\n' });
+    } finally {
+      await cleanup(root);
+    }
+  });
+}

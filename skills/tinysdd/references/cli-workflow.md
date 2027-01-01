@@ -1002,7 +1002,8 @@ validates complete snapshot and before/after identity evidence, and applies only
 the paths those runs recorded as changed. It refuses with `APPLY_CONFLICT`,
 writing nothing, if one of those project files no longer matches the state the
 lineage, or a later run of it, started from; files that already equal the candidate are recorded as
-`already-applied`. It refuses missing or tampered evidence, protected or other
+`already-applied`. The same conflict applies when the
+project lacks a file a later run inherited unchanged. It refuses missing or tampered evidence, protected or other
 ineligible changes, another task's run, a benchmark replay, boundary violations
 and a run whose outcome is not `completed` (a timed-out run included), with no
 override. It also refuses, with `APPLY_CHANGES_TASK_INPUT` and nothing written, a
