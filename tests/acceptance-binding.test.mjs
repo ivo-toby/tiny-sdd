@@ -324,3 +324,33 @@ test('a malformed documentConfirmation is refused in state', async () => {
   }
 });
 
+
+test('a changed cited excerpt stales an accepted slice and is never confirmable', async () => {
+  const folders = { a: 'a' };
+  const root = await featureProject(folders);
+  try {
+    await writeFiles(root, {
+      'src/cited.ts': 'cited\n',
+      'docs/context.json': `${JSON.stringify({ schemaVersion: 1, facts: [], resources: [{ path: 'src/cited.ts', startLine: 1, endLine: 1, purpose: 'the cited rule' }] })}\n`,
+    });
+    const preparation = preparationFor(folders);
+    await addTask(root, {
+      id: 'a',
+      feature: FEATURE,
+      brief: `${CHANGE}/slices/a/brief.md`,
+      allow: ['src/a.ts'],
+      context: 'docs/context.json',
+      protect: [FEATURE_TEST, CONTRACT, ...preparation],
+      preparation: preparation.map((path) => ({ path })),
+    });
+    await accept(root, 'a');
+    assert.equal(await statusOf(root, 'a'), 'accepted');
+    await writeFile(join(root, 'src/cited.ts'), 'cited, edited\n');
+    const task = await taskOf(root, 'a');
+    assert.equal(task.status, 'stale');
+    assert.equal(task.staleAcceptance.confirmable, false);
+    assert.deepEqual(task.staleAcceptance.files, []);
+  } finally {
+    await cleanup(root);
+  }
+});

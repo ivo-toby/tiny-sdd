@@ -131,6 +131,23 @@ test('change confirm: one action settles several accepted slices, and a further 
   }
 });
 
+test('an edit between change status and change confirm changes the digest, and nothing is confirmed', async () => {
+  const root = await acceptedFixture();
+  try {
+    await editDesign(root, '\nrevised\n');
+    await approveDoc(root, 'design');
+    const view = await changeStatus(root);
+    assert.equal(view.confirmation.tasks.length, 6);
+    await writeFile(join(root, 'src/s3-backend.mjs'), 'edited after status\n');
+    const mismatch = await refused(root, 'CHANGE_CONFIRM_DIGEST_MISMATCH', ...confirmArgs(view.confirmation.digest));
+    assert.equal(mismatch.details.tasks.includes('broker-s3'), false);
+    assert.equal((await taskOf(root, 'broker-s1')).status, 'stale');
+    assert.equal((await taskOf(root, 'broker-s1')).staleAcceptance.confirmable, true);
+  } finally {
+    await cleanup(root);
+  }
+});
+
 test('change confirm does not settle a slice whose candidate file changed, and confirms the rest', async () => {
   const root = await acceptedFixture();
   try {
