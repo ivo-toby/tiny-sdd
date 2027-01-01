@@ -966,7 +966,7 @@ A declared dependency mount that is not a directory in the project (for example
 `node_modules` when the dependencies were never installed) makes `worker start`
 and `worker run` refuse before anything is written or any model is called, but
 only when `run_checks` can be used on this host; on an unavailable host the
-worker runs without the tool, as above. The refusal is the same, with
+worker runs without the tool, as above. The refusal uses
 `DEPENDENCY_MOUNT_MISSING` ("The project's dependencies are not installed: the
 folder node_modules is missing. Install them in the project, for example with
 npm ci, then start again."). `change register` registers the task anyway and adds

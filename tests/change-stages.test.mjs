@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -9,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { acceptFeature, addTask, approveTask, closeTask, initProject } from '../src/controller.mjs';
 import { FEATURE_INTEGRATION_TEST_ENV } from '../src/feature-integration.mjs';
-import { driftedBoundFiles } from '../src/change-stages.mjs';
+import { driftedBoundFiles, registerChange } from '../src/change-stages.mjs';
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL('../bin/tinysdd.mjs', import.meta.url));
@@ -333,9 +335,8 @@ test('register: refused unless every document is approved or skipped and fresh',
 });
 
 // registerChange hashes the bound files once for the approval and again in the
-// plan's preparation. An edit in between is a difference between the two, and
-// the race cannot be reproduced deterministically from a test, so the
-// comparison is tested directly.
+// plan's preparation. An edit in between is a difference between the two. This
+// test covers the comparison itself; the race is covered end to end below.
 test('register refuses a plan whose preparation hashed other bytes than the approved brief or design', () => {
   const bound = [
     { doc: 'brief', path: `changes/${ID}/proposal.md`, sha256: 'a'.repeat(64) },
@@ -358,6 +359,47 @@ test('register refuses a plan whose preparation hashed other bytes than the appr
   const vanished = matching.map((item) => (item.path === `changes/${ID}/design.md` ? { path: item.path, exists: false } : item));
   assert.deepEqual(driftedBoundFiles(bound, vanished).map((file) => file.path), [`changes/${ID}/design.md`]);
 });
+
+// Edits design.md right after registerChange has hashed it for the approval
+// check. collectDocument reads with readFile; the validator reads with open(),
+// so the plan's preparation sees the edit. `revert` restores the bytes before
+// the second collection, which leaves only the preparation comparison to see it.
+for (const revert of [false, true]) {
+  test(`register adds no task when design.md is edited during validation${revert ? ' and restored' : ''}`, async (t) => {
+    const root = await fixtureProject();
+    try {
+      for (const doc of ['brief', 'design', 'slices']) await approve(root, doc, (await status(root)).documents[doc].digest);
+      const design = join(root, 'changes', ID, 'design.md');
+      const approved = await readFile(design, 'utf8');
+      const original = fs.promises.readFile;
+      let reads = 0;
+      t.mock.method(fs.promises, 'readFile', async (path, ...args) => {
+        if (!String(path).endsWith(`/changes/${ID}/design.md`)) return original(path, ...args);
+        reads += 1;
+        if (revert && reads === 2) fs.writeFileSync(design, approved);
+        const out = await original(path, ...args);
+        if (reads === 1) fs.appendFileSync(design, '\nunapproved line\n');
+        return out;
+      });
+      syncBuiltinESMExports();
+      try {
+        await assert.rejects(registerChange(root, { id: ID }), (error) => {
+          assert.equal(error.code, 'CHANGE_DOC_STALE');
+          assert.equal(error.details.doc, 'design');
+          if (revert) assert.deepEqual(error.details.paths, [`changes/${ID}/design.md`]);
+          return true;
+        });
+      } finally {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+      }
+      assert.equal(reads >= 2, true);
+      assert.deepEqual((await ok(root, 'status')).tasks, []);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
 
 test('register works with a skipped design', async () => {
   const root = await fixtureProject();
