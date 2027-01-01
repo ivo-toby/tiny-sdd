@@ -43,14 +43,23 @@ function slugify(heading) {
   return heading.replace(/`/gu, '').trim().toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /gu, '-');
 }
 
-// Command lines of a document: fenced lines (with `\` continuations joined) and inline code.
+// Inline code spans of the prose, with a span that wraps over lines joined into one line.
+function inlineSpans(text) {
+  return [...withoutFences(text).matchAll(/`([^`]+)`/gu)].map((span) => span[1].replace(/\s*\n\s*/gu, ' ').trim());
+}
+
+// Command lines of a document: fenced lines (with `\` continuations joined) and inline code. An inline span that starts
+// with a TinySDD command word (`worker set --x`, `change approve ...`) is a command line too.
 function commandLines(text) {
   const lines = [];
   for (const block of text.matchAll(/^```[^\n]*\n([\s\S]*?)^```/gmu)) {
     const joined = block[1].replace(/\\\n\s*/gu, ' ');
     for (const line of joined.split('\n')) if (line.includes('tinysdd ')) lines.push(line);
   }
-  for (const span of text.matchAll(/`([^`\n]*tinysdd [^`\n]*)`/gu)) lines.push(span[1]);
+  for (const span of inlineSpans(text)) {
+    if (span.includes('tinysdd ')) lines.push(span);
+    else if (commandHelp(span.split(/\s+/u)[0]) !== undefined) lines.push(`tinysdd ${span}`);
+  }
   return lines;
 }
 
@@ -138,9 +147,10 @@ test('every `tinysdd <command> <sub>` in the route exists in the CLI help data',
   assert.deepEqual(problems, []);
 });
 
-test('every `--flag` on a command line of the route is a flag of that command', async () => {
+// Problems with the flags of each command line: a flag that the command's own help does not declare.
+function flagProblems(text) {
   const problems = [];
-  for (const line of commandLines(await read(route))) {
+  for (const line of commandLines(text)) {
     const { command, subcommand, flags } = parseInvocation(line);
     if (command === undefined || commandHelp(command) === undefined) continue;
     const helpText = commandHelp(command, subcommand ?? '') ?? commandHelp(command);
@@ -151,7 +161,21 @@ test('every `--flag` on a command line of the route is a flag of that command', 
       }
     }
   }
-  assert.deepEqual(problems, []);
+  return problems;
+}
+
+test('every `--flag` on a command line of the route is a flag of that command', async () => {
+  assert.deepEqual(flagProblems(await read(route)), []);
+});
+
+test('a flag borrowed from another command is caught, also in a wrapped or bare inline span', () => {
+  const wrapped = 'Run `tinysdd change approve --id ID --doc brief --by OPERATOR\n  --reason "TEXT"` first.';
+  const bare = 'Then `change approve --id ID --reason TEXT`.';
+  const worker = 'A `worker set --x` flag is not in the help.';
+  assert.deepEqual(flagProblems(wrapped), ['--reason is not a flag of "change approve": tinysdd change approve --id ID --doc brief --by OPERATOR --reason "TEXT"']);
+  assert.equal(flagProblems(bare).length, 1);
+  assert.equal(flagProblems(worker).length, 1);
+  assert.deepEqual(flagProblems('Use `tinysdd change approve --id ID --by OPERATOR --digest SHA`.'), []);
 });
 
 test('every `--flag` anywhere in the route exists in the CLI help data', async () => {
@@ -159,4 +183,20 @@ test('every `--flag` anywhere in the route exists in the CLI help data', async (
   const unknown = [...new Set([...text.matchAll(/--[a-z][a-z0-9-]*/gu)].map((m) => m[0]))]
     .filter((flag) => !knownFlags.has(flag));
   assert.deepEqual(unknown, []);
+});
+
+test('the route stays short enough for an agent to follow in one read', async () => {
+  const lines = (await read(route)).split('\n').length;
+  assert.ok(lines <= 350, `${route} has ${lines} lines; the limit is 350`);
+});
+
+test('the route links only to files that ship inside skills/', async () => {
+  const outside = [];
+  for (const match of withoutFences(await read(route)).matchAll(/\]\(([^)\s#]+)(#[^)\s]*)?\)/gu)) {
+    const target = match[1];
+    if (/^(https?:|mailto:)/u.test(target)) continue;
+    const resolved = relative(join(root, 'skills'), resolve(dirname(join(root, route)), target));
+    if (resolved.startsWith('..')) outside.push(target);
+  }
+  assert.deepEqual(outside, []);
 });
