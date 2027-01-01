@@ -594,7 +594,11 @@ export async function preparePiEnvironment({ worker, profile = null, sourceAgent
     await writeFile(join(stateDir, "models.json"), `${JSON.stringify({ providers: { [worker.provider]: safeProvider } }, null, 2)}\n`, { mode: 0o600 });
     // The user's global Pi settings are never inherited; a profile's thinking
     // budgets are the only settings it contributes.
-    const settings = { retry: { enabled: false, provider: { maxRetries: 0, timeoutMs: 120000 } }, compaction: piCompactionSettings(preflight.compaction) };
+    // Pi waits for response headers up to retry.provider.timeoutMs and for each body chunk up to
+    // httpIdleTimeoutMs (its undici timeouts, 5 minutes by default). A real run's silence is its idle
+    // limit, so both follow idleMs; a benchmark (idleMs null) keeps the 120-second header limit.
+    const settings = { retry: { enabled: false, provider: { maxRetries: 0, timeoutMs: limits.idleMs ?? 120000 } }, compaction: piCompactionSettings(preflight.compaction) };
+    if (limits.idleMs !== null) settings.httpIdleTimeoutMs = limits.idleMs;
     if (profile?.runtime?.thinkingBudgets) settings.thinkingBudgets = { ...profile.runtime.thinkingBudgets };
     await writeFile(join(stateDir, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
     // Pi's startup/auth checks may create this file.  It is intentionally an

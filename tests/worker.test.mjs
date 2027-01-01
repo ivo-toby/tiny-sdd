@@ -583,6 +583,26 @@ describe("worker temporary root", () => {
 });
 
 describe("Pi environment filtering", () => {
+  test("Pi's request and body limits follow the idle limit of a real run, and a benchmark keeps 120 seconds", async () => {
+    const settingsFor = async (limits) => {
+      const prepared = await preparePiEnvironment({ worker: worker(limits), sourceAgentDir, sourceEnv: { FAKE_BASE: "http://127.0.0.1:9/v1", FAKE_TOKEN: "synthetic-header-secret" } });
+      try {
+        return JSON.parse(await readFile(join(prepared.stateDir, "settings.json"), "utf8"));
+      } finally {
+        await prepared.cleanup();
+      }
+    };
+    const real = await settingsFor({ timeoutMs: 3_600_000, idleMs: 600_000 });
+    assert.equal(real.retry.provider.timeoutMs, 600000);
+    assert.equal(real.httpIdleTimeoutMs, 600000);
+    const defaulted = await settingsFor({ timeoutMs: 3_600_000 });
+    assert.equal(defaulted.retry.provider.timeoutMs, 900000);
+    assert.equal(defaulted.httpIdleTimeoutMs, 900000);
+    const benchmark = await settingsFor({ timeoutMs: 600_000, idleMs: null });
+    assert.equal(benchmark.retry.provider.timeoutMs, 120000);
+    assert.equal(Object.hasOwn(benchmark, "httpIdleTimeoutMs"), false);
+  });
+
   test("copies only placeholders and expands selected credential references in child env", async () => {
     const prepared = await preparePiEnvironment({ worker: worker(), profile: { schemaVersion: 1, id: "test-profile", runtime: { reasoning: true, compat: { thinkingFormat: "qwen-chat-template" } } }, sourceAgentDir, sourceEnv: { FAKE_BASE: "http://127.0.0.1:9/v1", FAKE_TOKEN: "synthetic-header-secret" } });
     try {
@@ -596,7 +616,8 @@ describe("Pi environment filtering", () => {
       assert.ok(Object.values(prepared.env).includes("Bearer synthetic-header-secret"));
       assert.ok(Object.values(prepared.env).includes("prefix-$literal-synthetic-header-secret"));
       const settings = JSON.parse(await readFile(join(prepared.stateDir, "settings.json"), "utf8"));
-      assert.deepEqual(settings, { retry: { enabled: false, provider: { maxRetries: 0, timeoutMs: 120000 } }, compaction: { enabled: false } });
+      // A real run's header and body limits follow its idle limit (capped at its 2-second timeout here).
+      assert.deepEqual(settings, { retry: { enabled: false, provider: { maxRetries: 0, timeoutMs: 2000 } }, compaction: { enabled: false }, httpIdleTimeoutMs: 2000 });
       assert.equal(prepared.metadata.provider, "fake");
       assert.equal(prepared.metadata.model, "fake/exact-model");
       assert.equal(prepared.metadata.rawReasoning, false);
