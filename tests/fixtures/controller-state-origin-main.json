@@ -1,0 +1,430 @@
+{
+  "files": {
+    "changes/feat/change.json": "{\"id\":\"feat\"}\n",
+    "changes/feat/proposal.md": "# P\n",
+    "changes/feat/design.md": "# Design\n",
+    "changes/feat/feature-checks.json": "{\"schemaVersion\":1,\"checks\":[]}\n",
+    "changes/feat/deltas/d.json": "{}\n",
+    "changes/feat/slices/a/brief.md": "# Slice a\n",
+    "changes/feat/slices/b/brief.md": "# Slice b\n",
+    "tests/feature.test.ts": "feature test\n",
+    "src/contract.ts": "contract\n",
+    "docs/constitution.md": "constitution\n",
+    ".tinysdd/reviews/evidence.md": "observed evidence\n",
+    "src/a.ts": "a\n"
+  },
+  "controller": {
+    "schemaVersion": 1,
+    "tasks": {
+      "a": {
+        "id": "a",
+        "feature": "feat",
+        "brief": "changes/feat/slices/a/brief.md",
+        "dependsOn": [],
+        "allow": [
+          "src/a.ts"
+        ],
+        "protect": [
+          "changes/feat/change.json",
+          "changes/feat/deltas/d.json",
+          "changes/feat/design.md",
+          "changes/feat/feature-checks.json",
+          "changes/feat/proposal.md",
+          "changes/feat/slices/a/brief.md",
+          "changes/feat/slices/b/brief.md",
+          "docs/constitution.md",
+          "src/contract.ts",
+          "tests/feature.test.ts"
+        ],
+        "preparation": [
+          {
+            "path": "changes/feat/change.json",
+            "exists": true,
+            "bytes": 14,
+            "sha256": "af07f012c2c7aeb2db8d30c73167a66c5e30c081940731659e39854d2da6f3cc"
+          },
+          {
+            "path": "changes/feat/deltas/d.json",
+            "exists": true,
+            "bytes": 3,
+            "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+          },
+          {
+            "path": "changes/feat/design.md",
+            "exists": true,
+            "bytes": 9,
+            "sha256": "2c1f01e37a150fd02e10dd63ce8a268c168a68813b40f16f18c3430319073ce6"
+          },
+          {
+            "path": "changes/feat/feature-checks.json",
+            "exists": true,
+            "bytes": 32,
+            "sha256": "4cd58320f4951295c15daa02b1a1fe360aad21dff7335afe0dafe938e46ecb3e"
+          },
+          {
+            "path": "changes/feat/proposal.md",
+            "exists": true,
+            "bytes": 4,
+            "sha256": "38d47cf1b3682cedc0c2220af95b1f31f44163315b773ddc5e1766b34ad761e5"
+          },
+          {
+            "path": "changes/feat/slices/a/brief.md",
+            "exists": true,
+            "bytes": 10,
+            "sha256": "f0f7c57bb69b5a1651024c7ce5a17893bec282304903f5460f08bb2b56faa82a"
+          },
+          {
+            "path": "changes/feat/slices/b/brief.md",
+            "exists": true,
+            "bytes": 10,
+            "sha256": "1c679170b6a440ebdf2de7eac785cb806d0e03866ac7583ee5cedfd54ea8b1ed"
+          },
+          {
+            "path": "docs/constitution.md",
+            "exists": true,
+            "bytes": 13,
+            "sha256": "bc277aacc6ce0b4cfdedb3909bbb1932a68acfed36be0c4160a0234934a77880"
+          },
+          {
+            "path": "src/contract.ts",
+            "exists": true,
+            "bytes": 9,
+            "sha256": "3dd7131bf1c92dd2a9c9eb03891f3fbaf0321ef9ef019be728d8cc29225d6928"
+          },
+          {
+            "path": "tests/feature.test.ts",
+            "exists": true,
+            "bytes": 13,
+            "sha256": "e5220894c99385d6246e1c319bdd36490a4ded62488dae00932146cb234e2909"
+          }
+        ],
+        "createdAt": "2027-01-01T17:27:32.377Z",
+        "approval": {
+          "taskId": "a",
+          "briefDigest": "f0f7c57bb69b5a1651024c7ce5a17893bec282304903f5460f08bb2b56faa82a",
+          "context": null,
+          "contextDigest": null,
+          "checks": null,
+          "checksDigest": null,
+          "protect": [
+            "changes/feat/change.json",
+            "changes/feat/deltas/d.json",
+            "changes/feat/design.md",
+            "changes/feat/feature-checks.json",
+            "changes/feat/proposal.md",
+            "changes/feat/slices/a/brief.md",
+            "changes/feat/slices/b/brief.md",
+            "docs/constitution.md",
+            "src/contract.ts",
+            "tests/feature.test.ts"
+          ],
+          "protectDigest": "678f86a56b133206acec9d4b160d4b6d3ef777f272c2c0923584a056456afd1c",
+          "preparation": [
+            {
+              "path": "changes/feat/change.json",
+              "exists": true,
+              "bytes": 14,
+              "sha256": "af07f012c2c7aeb2db8d30c73167a66c5e30c081940731659e39854d2da6f3cc"
+            },
+            {
+              "path": "changes/feat/deltas/d.json",
+              "exists": true,
+              "bytes": 3,
+              "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+            },
+            {
+              "path": "changes/feat/design.md",
+              "exists": true,
+              "bytes": 9,
+              "sha256": "2c1f01e37a150fd02e10dd63ce8a268c168a68813b40f16f18c3430319073ce6"
+            },
+            {
+              "path": "changes/feat/feature-checks.json",
+              "exists": true,
+              "bytes": 32,
+              "sha256": "4cd58320f4951295c15daa02b1a1fe360aad21dff7335afe0dafe938e46ecb3e"
+            },
+            {
+              "path": "changes/feat/proposal.md",
+              "exists": true,
+              "bytes": 4,
+              "sha256": "38d47cf1b3682cedc0c2220af95b1f31f44163315b773ddc5e1766b34ad761e5"
+            },
+            {
+              "path": "changes/feat/slices/a/brief.md",
+              "exists": true,
+              "bytes": 10,
+              "sha256": "f0f7c57bb69b5a1651024c7ce5a17893bec282304903f5460f08bb2b56faa82a"
+            },
+            {
+              "path": "changes/feat/slices/b/brief.md",
+              "exists": true,
+              "bytes": 10,
+              "sha256": "1c679170b6a440ebdf2de7eac785cb806d0e03866ac7583ee5cedfd54ea8b1ed"
+            },
+            {
+              "path": "docs/constitution.md",
+              "exists": true,
+              "bytes": 13,
+              "sha256": "bc277aacc6ce0b4cfdedb3909bbb1932a68acfed36be0c4160a0234934a77880"
+            },
+            {
+              "path": "src/contract.ts",
+              "exists": true,
+              "bytes": 9,
+              "sha256": "3dd7131bf1c92dd2a9c9eb03891f3fbaf0321ef9ef019be728d8cc29225d6928"
+            },
+            {
+              "path": "tests/feature.test.ts",
+              "exists": true,
+              "bytes": 13,
+              "sha256": "e5220894c99385d6246e1c319bdd36490a4ded62488dae00932146cb234e2909"
+            }
+          ],
+          "preparationDigest": "678f86a56b133206acec9d4b160d4b6d3ef777f272c2c0923584a056456afd1c",
+          "dependsOn": [],
+          "allow": [
+            "src/a.ts"
+          ],
+          "dependencyAcceptances": {},
+          "by": "operator",
+          "reason": "scope",
+          "approvedAt": "2027-01-01T17:27:32.481Z",
+          "approvalDigest": "220c1b5112052f797de90218067d4db1f138a9b44e209f1c61dc4582a75aabf3"
+        },
+        "applied": {
+          "runId": "worker-2026-09-02T10-00-00-000Z-00000001",
+          "rootRunId": "worker-2026-09-02T10-00-00-000Z-00000001",
+          "appliedAt": "2027-01-01T17:27:32.670Z",
+          "by": "operator",
+          "allowedDigest": "ba2d915a99e9cab3a8ff9bc09b90381c0d3f78714c25f1d3a4b554becb3ff7c7",
+          "actualPaths": [
+            "src/a.ts"
+          ],
+          "actualDigest": "ba2d915a99e9cab3a8ff9bc09b90381c0d3f78714c25f1d3a4b554becb3ff7c7",
+          "files": [
+            {
+              "path": "src/a.ts",
+              "change": "created",
+              "sha256": "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7",
+              "status": "written"
+            }
+          ]
+        },
+        "review": {
+          "verdict": "accepted",
+          "by": "reviewer",
+          "reviewedAt": "2027-01-01T17:27:32.806Z",
+          "evidence": ".tinysdd/reviews/evidence.md",
+          "evidenceDigest": "27d751eacaea4f30afe111beee7d2e89cde936365dc124876ef8ca238a48b2b5",
+          "briefDigest": "f0f7c57bb69b5a1651024c7ce5a17893bec282304903f5460f08bb2b56faa82a",
+          "approvalDigest": "220c1b5112052f797de90218067d4db1f138a9b44e209f1c61dc4582a75aabf3",
+          "allowedDigest": "ba2d915a99e9cab3a8ff9bc09b90381c0d3f78714c25f1d3a4b554becb3ff7c7",
+          "candidatePaths": [
+            "src/a.ts"
+          ],
+          "candidateDigest": "ba2d915a99e9cab3a8ff9bc09b90381c0d3f78714c25f1d3a4b554becb3ff7c7",
+          "appliedFromRun": {
+            "runId": "worker-2026-09-02T10-00-00-000Z-00000001",
+            "identical": true
+          },
+          "acceptanceDigest": "684ad98c8533fd108215ba385840a9d12a009bdf00b75b45b2f061166df5edb2"
+        }
+      },
+      "b": {
+        "id": "b",
+        "feature": "feat",
+        "brief": "changes/feat/slices/b/brief.md",
+        "dependsOn": [
+          "a"
+        ],
+        "allow": [
+          "src/b.ts"
+        ],
+        "protect": [
+          "changes/feat/change.json",
+          "changes/feat/deltas/d.json",
+          "changes/feat/design.md",
+          "changes/feat/feature-checks.json",
+          "changes/feat/proposal.md",
+          "changes/feat/slices/a/brief.md",
+          "changes/feat/slices/b/brief.md",
+          "docs/constitution.md",
+          "src/contract.ts",
+          "tests/feature.test.ts"
+        ],
+        "preparation": [
+          {
+            "path": "changes/feat/change.json",
+            "exists": true,
+            "bytes": 14,
+            "sha256": "af07f012c2c7aeb2db8d30c73167a66c5e30c081940731659e39854d2da6f3cc"
+          },
+          {
+            "path": "changes/feat/deltas/d.json",
+            "exists": true,
+            "bytes": 3,
+            "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+          },
+          {
+            "path": "changes/feat/design.md",
+            "exists": true,
+            "bytes": 9,
+            "sha256": "2c1f01e37a150fd02e10dd63ce8a268c168a68813b40f16f18c3430319073ce6"
+          },
+          {
+            "path": "changes/feat/feature-checks.json",
+            "exists": true,
+            "bytes": 32,
+            "sha256": "4cd58320f4951295c15daa02b1a1fe360aad21dff7335afe0dafe938e46ecb3e"
+          },
+          {
+            "path": "changes/feat/proposal.md",
+            "exists": true,
+            "bytes": 4,
+            "sha256": "38d47cf1b3682cedc0c2220af95b1f31f44163315b773ddc5e1766b34ad761e5"
+          },
+          {
+            "path": "changes/feat/slices/a/brief.md",
+            "exists": true,
+            "bytes": 10,
+            "sha256": "f0f7c57bb69b5a1651024c7ce5a17893bec282304903f5460f08bb2b56faa82a"
+          },
+          {
+            "path": "changes/feat/slices/b/brief.md",
+            "exists": true,
+            "bytes": 10,
+            "sha256": "1c679170b6a440ebdf2de7eac785cb806d0e03866ac7583ee5cedfd54ea8b1ed"
+          },
+          {
+            "path": "docs/constitution.md",
+            "exists": true,
+            "bytes": 13,
+            "sha256": "bc277aacc6ce0b4cfdedb3909bbb1932a68acfed36be0c4160a0234934a77880"
+          },
+          {
+            "path": "src/contract.ts",
+            "exists": true,
+            "bytes": 9,
+            "sha256": "3dd7131bf1c92dd2a9c9eb03891f3fbaf0321ef9ef019be728d8cc29225d6928"
+          },
+          {
+            "path": "tests/feature.test.ts",
+            "exists": true,
+            "bytes": 13,
+            "sha256": "e5220894c99385d6246e1c319bdd36490a4ded62488dae00932146cb234e2909"
+          }
+        ],
+        "createdAt": "2027-01-01T17:27:32.932Z",
+        "approval": {
+          "taskId": "b",
+          "briefDigest": "1c679170b6a440ebdf2de7eac785cb806d0e03866ac7583ee5cedfd54ea8b1ed",
+          "context": null,
+          "contextDigest": null,
+          "checks": null,
+          "checksDigest": null,
+          "protect": [
+            "changes/feat/change.json",
+            "changes/feat/deltas/d.json",
+            "changes/feat/design.md",
+            "changes/feat/feature-checks.json",
+            "changes/feat/proposal.md",
+            "changes/feat/slices/a/brief.md",
+            "changes/feat/slices/b/brief.md",
+            "docs/constitution.md",
+            "src/contract.ts",
+            "tests/feature.test.ts"
+          ],
+          "protectDigest": "678f86a56b133206acec9d4b160d4b6d3ef777f272c2c0923584a056456afd1c",
+          "preparation": [
+            {
+              "path": "changes/feat/change.json",
+              "exists": true,
+              "bytes": 14,
+              "sha256": "af07f012c2c7aeb2db8d30c73167a66c5e30c081940731659e39854d2da6f3cc"
+            },
+            {
+              "path": "changes/feat/deltas/d.json",
+              "exists": true,
+              "bytes": 3,
+              "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+            },
+            {
+              "path": "changes/feat/design.md",
+              "exists": true,
+              "bytes": 9,
+              "sha256": "2c1f01e37a150fd02e10dd63ce8a268c168a68813b40f16f18c3430319073ce6"
+            },
+            {
+              "path": "changes/feat/feature-checks.json",
+              "exists": true,
+              "bytes": 32,
+              "sha256": "4cd58320f4951295c15daa02b1a1fe360aad21dff7335afe0dafe938e46ecb3e"
+            },
+            {
+              "path": "changes/feat/proposal.md",
+              "exists": true,
+              "bytes": 4,
+              "sha256": "38d47cf1b3682cedc0c2220af95b1f31f44163315b773ddc5e1766b34ad761e5"
+            },
+            {
+              "path": "changes/feat/slices/a/brief.md",
+              "exists": true,
+              "bytes": 10,
+              "sha256": "f0f7c57bb69b5a1651024c7ce5a17893bec282304903f5460f08bb2b56faa82a"
+            },
+            {
+              "path": "changes/feat/slices/b/brief.md",
+              "exists": true,
+              "bytes": 10,
+              "sha256": "1c679170b6a440ebdf2de7eac785cb806d0e03866ac7583ee5cedfd54ea8b1ed"
+            },
+            {
+              "path": "docs/constitution.md",
+              "exists": true,
+              "bytes": 13,
+              "sha256": "bc277aacc6ce0b4cfdedb3909bbb1932a68acfed36be0c4160a0234934a77880"
+            },
+            {
+              "path": "src/contract.ts",
+              "exists": true,
+              "bytes": 9,
+              "sha256": "3dd7131bf1c92dd2a9c9eb03891f3fbaf0321ef9ef019be728d8cc29225d6928"
+            },
+            {
+              "path": "tests/feature.test.ts",
+              "exists": true,
+              "bytes": 13,
+              "sha256": "e5220894c99385d6246e1c319bdd36490a4ded62488dae00932146cb234e2909"
+            }
+          ],
+          "preparationDigest": "678f86a56b133206acec9d4b160d4b6d3ef777f272c2c0923584a056456afd1c",
+          "dependsOn": [
+            "a"
+          ],
+          "allow": [
+            "src/b.ts"
+          ],
+          "dependencyAcceptances": {
+            "a": "684ad98c8533fd108215ba385840a9d12a009bdf00b75b45b2f061166df5edb2"
+          },
+          "by": "operator",
+          "reason": "scope",
+          "approvedAt": "2027-01-01T17:27:33.086Z",
+          "approvalDigest": "115fe2a03521935140da1d0f37aee57bce201df5f5b8af7f3816eb72071b1937"
+        }
+      }
+    },
+    "updatedAt": "2027-01-01T17:27:33.151Z"
+  },
+  "status": [
+    [
+      "a",
+      "accepted"
+    ],
+    [
+      "b",
+      "ready"
+    ]
+  ]
+}
