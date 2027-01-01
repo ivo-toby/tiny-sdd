@@ -107,6 +107,17 @@ function validateLimits(value, label) {
   return { timeoutMs, maxToolCalls, maxCheckRuns, firstWriteMs: value.firstWriteMs };
 }
 
+// A `worker set` limit flag: a whole number in the config's range, or the word
+// `default`, which removes the key so the default (or the profile's value) applies.
+export function parseLimitOption(flag, raw) {
+  if (raw === 'default') return 'default';
+  const max = flag === '--timeout-ms' ? MAX_TIMEOUT_MS : MAX_TOOL_CALLS;
+  if (typeof raw !== 'string' || !/^[0-9]+$/u.test(raw) || Number(raw) < 1 || Number(raw) > max) {
+    throw tinyError('INVALID_ARGUMENT', `${flag} must be a whole number from 1 to ${max}, or "default" to use the default`);
+  }
+  return Number(raw);
+}
+
 function validateModelMetadata(value, label) {
   assertPlainObject(value, 'CONFIG_INVALID', label);
   assertExactKeys(value, MODEL_METADATA_KEYS, 'CONFIG_INVALID', label);
@@ -399,6 +410,14 @@ function explicitLimitKeys(document) {
   ]));
 }
 
+// Where each effective limit comes from: the worker entry, its profile, or the built-in default.
+function limitSources(worker, explicitKeys) {
+  return Object.fromEntries(Object.keys(worker.limits).map((key) => [
+    key,
+    explicitKeys.includes(key) ? 'worker' : worker.profileLimitProvenance?.[key] === undefined ? 'default' : 'profile',
+  ]));
+}
+
 export function defaultConfig() {
   return { schemaVersion: CONFIG_SCHEMA_VERSION, workers: {} };
 }
@@ -462,6 +481,7 @@ export async function resolveConfig(projectRoot, options = {}) {
     },
     workers: Object.fromEntries(Object.keys(effectiveWorkers).map((name) => [name, {
       source: workerSources[name] ?? 'config.local.json',
+      limitSources: limitSources(effectiveWorkers[name], explicitLimits[name] ?? []),
       ...(effectiveWorkers[name].profileSource ? {
         profile: { ...effectiveWorkers[name].profileSource, selectedBy: name === selectedWorkerName && options.profile !== undefined ? 'argument' : 'config' },
       } : {}),
