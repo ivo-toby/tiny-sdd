@@ -426,3 +426,67 @@ test('a protected path or feature test inside a slice or delta folder is refused
     await cleanup(deltaRoot);
   }
 });
+
+const CHANGE_DIRECTORY = 'examples/artifact-format/changes/broker-recut';
+
+// A registered task of this change, as the controller state file holds it.
+async function registerState(root, tasks) {
+  const { mkdir } = await import('node:fs/promises');
+  await mkdir(join(root, '.tinysdd', 'runs'), { recursive: true });
+  await writeFile(join(root, '.tinysdd', 'runs', 'controller.json'), JSON.stringify({ schemaVersion: 1, tasks }));
+}
+
+test('a new slice whose brief, context or checks sits outside its slice folder is refused', async () => {
+  for (const kind of ['brief', 'context', 'checks']) {
+    const root = await fixtureProject();
+    try {
+      const slicePath = join(root, CHANGE_DIRECTORY, 'slices/s1/slice.json');
+      const slice = JSON.parse(await readFile(slicePath, 'utf8'));
+      slice[kind] = `${CHANGE_DIRECTORY}/slices/s2/${{ brief: 'brief.md', context: 'context.json', checks: 'checks.json' }[kind]}`;
+      await writeFile(slicePath, JSON.stringify(slice));
+      await assert.rejects(validateChange(root, `${CHANGE_DIRECTORY}/change.json`), { code: 'SLICE_INPUT_OUTSIDE_FOLDER' }, kind);
+    } finally {
+      await cleanup(root);
+    }
+  }
+});
+
+test('a registered slice whose input sits outside its folder keeps it, with a warning', async () => {
+  const root = await fixtureProject();
+  try {
+    const slicePath = join(root, CHANGE_DIRECTORY, 'slices/s1/slice.json');
+    const slice = JSON.parse(await readFile(slicePath, 'utf8'));
+    slice.context = `${CHANGE_DIRECTORY}/slices/s2/context.json`;
+    await writeFile(slicePath, JSON.stringify(slice));
+    await registerState(root, { 'broker-s1': { id: 'broker-s1', feature: 'broker-recut' } });
+    const result = await validateChange(root, `${CHANGE_DIRECTORY}/change.json`);
+    const warning = result.warnings.find((item) => item.code === 'SLICE_INPUT_OUTSIDE_FOLDER');
+    assert.ok(warning, 'the registered slice gets a warning');
+    assert.match(warning.message, /slice broker-s1 context must be in the slice folder/u);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('a registered task keeps its protected path in a change folder as a warning; a new one is still refused', async () => {
+  const root = await fixtureProject();
+  try {
+    const contract = `${CHANGE_DIRECTORY}/slices/s1/contract.mjs`;
+    await writeFile(join(root, contract), 'contract\n');
+    const slicePath = join(root, CHANGE_DIRECTORY, 'slices/s1/slice.json');
+    const slice = JSON.parse(await readFile(slicePath, 'utf8'));
+    slice.protect = [contract];
+    await writeFile(slicePath, JSON.stringify(slice));
+    await registerState(root, { 'broker-s1': { id: 'broker-s1', feature: 'broker-recut', protect: [contract] } });
+    const result = await validateChange(root, `${CHANGE_DIRECTORY}/change.json`);
+    const warning = result.warnings.find((item) => item.code === 'PROTECTED_PATH_IN_CHANGE_FOLDER');
+    assert.ok(warning, 'the registered protect entry gets a warning');
+    assert.match(warning.message, /Move it out of slices\/ or deltas\//u);
+
+    // The same path named by a slice that is not registered, or by another slice, is new.
+    await registerState(root, { 'broker-s2': { id: 'broker-s2', feature: 'broker-recut', protect: [contract] } });
+    await assert.rejects(validateChange(root, `${CHANGE_DIRECTORY}/change.json`), { code: 'PROTECTED_PATH_IN_CHANGE_FOLDER' });
+  } finally {
+    await cleanup(root);
+  }
+});

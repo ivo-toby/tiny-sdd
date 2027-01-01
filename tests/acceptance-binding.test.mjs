@@ -569,3 +569,41 @@ test("a task's own checks file is not a sibling file even inside a sibling folde
   }
 });
 
+
+// A registered slice's context and checks are copies under .tinysdd/tasks, and
+// their sources can sit in a sibling's folder. The source is a preparation file
+// of the slice, so an edit to it is the slice's own change, not a sibling's.
+for (const kind of ['context', 'checks']) {
+  test(`a registered slice's own ${kind} source in a sibling folder is its own: an edit stales it`, async () => {
+    const folders = { a: 'a', b: 'b' };
+    const root = await featureProject(folders);
+    try {
+      const source = `${CHANGE}/slices/b/${kind}.json`;
+      const manifest = kind === 'context'
+        ? { schemaVersion: 1, facts: [], resources: [{ path: CONTRACT, startLine: 1, endLine: 1, purpose: 'the contract' }] }
+        : { schemaVersion: 1, dependencyMounts: [], checks: [{ id: 'slice', argv: ['node', 'tests/slice.test.mjs'], criteria: ['C1'] }] };
+      const text = `${JSON.stringify(manifest)}\n`;
+      await writeFiles(root, { [source]: text, [`.tinysdd/tasks/a.${kind}.json`]: text, 'tests/slice.test.mjs': 'slice\n' });
+      const preparation = preparationFor(folders, [source]);
+      await addTask(root, {
+        id: 'a',
+        feature: FEATURE,
+        brief: `${CHANGE}/slices/a/brief.md`,
+        allow: ['src/a.ts'],
+        [kind]: `.tinysdd/tasks/a.${kind}.json`,
+        protect: [FEATURE_TEST, CONTRACT, ...preparation],
+        preparation: preparation.map((path) => ({ path })),
+      });
+      await accept(root, 'a');
+      assert.equal(await statusOf(root, 'a'), 'accepted');
+      // The copy is what the worker reads; the sibling folder's file is not a sibling's to edit here.
+      await writeFile(join(root, source), `${text.trimEnd()}\n\n`);
+      const task = await taskOf(root, 'a');
+      assert.equal(task.status, 'stale');
+      assert.equal(task.staleAcceptance.confirmable, false);
+      assert.ok(task.staleAcceptance.reasons.some((reason) => reason.code === kind && reason.path === source));
+    } finally {
+      await cleanup(root);
+    }
+  });
+}

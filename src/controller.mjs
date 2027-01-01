@@ -936,8 +936,10 @@ const SHARED_DOCUMENT_NAMES = ['change.json', 'proposal.md', 'design.md', 'featu
 // cannot be named. Null keeps the strict rule: any changed preparation file
 // makes the acceptance stale. The own slice folder is the one whose brief.md is
 // the only bound file with the approved brief bytes; zero or several matches
-// name no owner, so no folder counts as a sibling.
-function changeLayoutFor(task, approval) {
+// name no owner, so no folder counts as a sibling. The task's own context and
+// checks are the bound files with the approved bytes of those inputs, wherever
+// they sit: the approval names no source path, so their bytes name them.
+function changeLayoutFor(task, approval, ownContextDigest) {
   const feature = validFeatureOrNull(task.feature);
   if (!approval || feature === null || typeof approval.briefDigest !== 'string') return null;
   const changeDir = `changes/${feature}`;
@@ -954,14 +956,30 @@ function changeLayoutFor(task, approval) {
     const folder = sliceFolderOf(path, slicesPrefix);
     if (folder !== null) folders.add(folder);
   }
+  const own = new Set([briefMatches[0].path]);
+  for (const entry of preparation) {
+    if (entry.exists !== true) continue;
+    if (entry.sha256 === ownContextDigest || (typeof approval.checksDigest === 'string' && entry.sha256 === approval.checksDigest)) own.add(entry.path);
+  }
   return {
     sharedPaths: new Set(SHARED_DOCUMENT_NAMES.map((name) => `${changeDir}/${name}`)),
     deltaPrefix: `${changeDir}/deltas/`,
     slicesPrefix,
     folders,
     ownFolder,
-    own: new Set([task.brief, task.context, task.checks].filter((item) => typeof item === 'string')),
+    own,
   };
+}
+
+// The approved bytes of the task's own context file. A context path that is a
+// bound preparation file takes that file's approved digest. A registered copy
+// (.tinysdd/tasks/...) is not bound, and the controller keeps it unchanged, so
+// its current bytes are the approved ones.
+async function ownContextDigestOf(projectRoot, task) {
+  if (!task.context) return undefined;
+  const entry = (task.approval?.preparation ?? []).find((item) => item.path === task.context);
+  if (entry) return entry.exists === true ? entry.sha256 : undefined;
+  return digestProjectFile(projectRoot, task.context, taskBriefOptions()).catch(() => undefined);
 }
 
 // 'sibling' changes do not affect an accepted slice; 'shared' ones need the
@@ -974,13 +992,15 @@ function classifyPreparationChange(path, layout) {
     const name = path.slice(layout.deltaPrefix.length);
     return name.endsWith('.json') && !name.includes('/') ? 'shared' : 'other';
   }
+  if (layout.own.has(path)) return 'other';
   const folder = sliceFolderOf(path, layout.slicesPrefix);
   if (folder === null || folder === layout.ownFolder || !layout.folders.has(folder)) return 'other';
   const name = path.slice(folder.length + 1);
-  return SIBLING_FILE_NAMES.includes(name) && !layout.own.has(path) ? 'sibling' : 'other';
+  return SIBLING_FILE_NAMES.includes(name) ? 'sibling' : 'other';
 }
 
-// Every bound preparation file whose bytes differ from the approval.
+// Every bound preparation file whose bytes differ from the approval. `role` names
+// the task's own brief, context or checks when the file is one of them.
 function preparationChanges(task, approval, facts, layout) {
   const approved = new Map((approval.preparation ?? []).map((entry) => [entry.path, factRecord(entry)]));
   const confirmed = task.review?.documentConfirmation?.documents ?? {};
@@ -993,24 +1013,39 @@ function preparationChanges(task, approval, facts, layout) {
     // A deleted shared document is stale, not a change that can be confirmed.
     if (kind === 'shared' && !fact.exists) kind = 'other';
     const isConfirmed = kind === 'shared' && stableStringify(confirmed[fact.path] ?? null) === stableStringify(now);
-    changes.push({ path: fact.path, kind, approved: was, current: now, confirmed: isConfirmed });
+    changes.push({ path: fact.path, kind, approved: was, current: now, confirmed: isConfirmed, role: layout?.own.has(fact.path) ? ownRole(fact.path, approval, layout) : undefined });
   }
   return changes;
+}
+
+// brief, context or checks: the role of an own file, for the reason it names.
+function ownRole(path, approval, layout) {
+  if (path === `${layout.ownFolder}/brief.md`) return 'brief';
+  const entry = (approval.preparation ?? []).find((item) => item.path === path);
+  return entry?.sha256 !== undefined && entry.sha256 === approval.checksDigest ? 'checks' : 'context';
 }
 
 // The preparation an accepted task's approval differs on from the given current
 // records (the validated preparation of its change). `ok` only when every
 // difference is one an acceptance keeps: a sibling file, or a shared document the
-// operator confirmed. Feature acceptance and archive use this, not a second set of rules.
-export function acceptedPreparationChanges(task, currentRecords) {
-  const bound = (task.preparation ?? []).map((entry) => entry.path).sort();
-  const current = currentRecords.map((record) => record.path).sort();
-  if (stableStringify(bound) !== stableStringify(current)) return { ok: false, changes: [], blocking: [] };
-  const facts = currentRecords.map((record) => (record.exists
+// operator confirmed. A file the change added after the task was registered is
+// not one the acceptance reads, so it is not a difference. A file the task
+// binds that the change no longer names is one the acceptance reads, so it is
+// blocking. Feature acceptance and archive use this, not a second set of rules.
+export async function acceptedPreparationChanges(projectRoot, task, currentRecords) {
+  const bound = new Set((task.preparation ?? []).map((entry) => entry.path));
+  const named = new Set(currentRecords.map((record) => record.path));
+  const removed = [...bound].filter((path) => !named.has(path)).sort();
+  if (removed.length > 0) {
+    return { ok: false, changes: [], blocking: removed.map((path) => ({ path, kind: 'removed' })) };
+  }
+  const bindingRecords = currentRecords.filter((record) => bound.has(record.path));
+  const facts = bindingRecords.map((record) => (record.exists
     ? { path: record.path, exists: true, bytes: record.bytes, sha256: record.sha256 }
     : { path: record.path, exists: false }));
   const approval = task.approval ?? { preparation: [] };
-  const changes = preparationChanges(task, approval, facts, task.approval ? changeLayoutFor(task, approval) : null);
+  const layout = task.approval ? changeLayoutFor(task, approval, await ownContextDigestOf(projectRoot, task)) : null;
+  const changes = preparationChanges(task, approval, facts, layout);
   const blocking = changes.filter((change) => !(change.kind === 'sibling' || (change.kind === 'shared' && change.confirmed)));
   return { ok: blocking.length === 0, changes, blocking };
 }
@@ -1039,6 +1074,7 @@ function acceptanceReasons({ task, approval, briefDigest, checksDigest, compiled
     if (change.kind === 'shared' && change.confirmed) continue;
     if (change.kind === 'sibling') continue;
     if (change.kind === 'shared') reasons.push({ code: 'shared', path: change.path });
+    else if (change.role !== undefined) reasons.push({ code: change.role, path: change.path });
     else reasons.push({ code: task.protect?.includes(change.path) ? 'protected' : 'other-input', path: change.path });
   }
   if (!protectMatchesApproval && !changes.some((change) => change.kind === 'other')) reasons.push({ code: 'protected' });
@@ -1123,7 +1159,7 @@ async function inspectTaskUncached(projectRoot, state, task, nextSeen, cache) {
   // An accepted slice keeps its acceptance when the only bound inputs that changed
   // are a sibling's slice folder or a shared document. Shared documents also need
   // the operator's confirmation (acceptance fields below), so they are reported.
-  const layout = approval ? changeLayoutFor(task, approval) : null;
+  const layout = approval ? changeLayoutFor(task, approval, await ownContextDigestOf(projectRoot, task)) : null;
   const changes = approval && facts !== undefined ? preparationChanges(task, approval, facts, layout) : [];
   const substitutions = new Map(changes.filter((change) => change.kind !== 'other').map((change) => [change.path, change.approved]));
   let protectMatchesApproval = false;

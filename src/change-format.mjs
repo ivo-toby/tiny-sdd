@@ -1,5 +1,5 @@
-import { lstat, open } from 'node:fs/promises';
-import { posix } from 'node:path';
+import { lstat, open, readFile } from 'node:fs/promises';
+import { join, posix } from 'node:path';
 import { compileContext, contextSizeMetrics, MAX_COMPILED_CONTEXT_BYTES, parseContextManifest } from './context-compiler.mjs';
 import { checksRunTypecheck, isTypecheckRelevantPath, parseChecksManifest } from './checks-manifest.mjs';
 import {
@@ -508,6 +508,24 @@ function makeReadinessIssue(code, message, details = undefined) {
  * so callers can export the same preparation identity without rereading large
  * untrusted inputs. No controller state is read or modified here.
  */
+// The controller tasks of this change, keyed by slice id. A state file that is
+// missing or unreadable registers nothing, so every slice counts as new.
+async function registeredChangeTasks(root, changeId) {
+  const text = await readFile(join(root, '.tinysdd', 'runs', 'controller.json'), 'utf8').catch(() => null);
+  const tasks = new Map();
+  if (text === null) return tasks;
+  let state;
+  try {
+    state = JSON.parse(text);
+  } catch {
+    return tasks;
+  }
+  for (const [id, task] of Object.entries(state?.tasks ?? {})) {
+    if (task?.feature === changeId) tasks.set(id, task);
+  }
+  return tasks;
+}
+
 export async function validateChange(projectRootOrOptions, changePathArgument, optionsArgument = {}) {
   const options = typeof projectRootOrOptions === 'object' && projectRootOrOptions !== null
     ? projectRootOrOptions
@@ -584,6 +602,8 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
     });
   }
   const requirementMap = specRequirements(deltas);
+  const registered = await registeredChangeTasks(root, change.id);
+  const registrationWarnings = [];
 
   const slices = [];
   const sliceIds = new Set();
@@ -598,6 +618,16 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
     const brief = await readBounded(root, value.brief, { label: `slice ${value.id} brief` });
     const context = await readBounded(root, value.context, { label: `slice ${value.id} context` });
     const checks = await readBounded(root, value.checks, { label: `slice ${value.id} checks` });
+    // A slice's own brief, context and checks are its own wherever they sit; a
+    // sibling's folder may not hold them. A registered slice keeps its inputs, so
+    // it gets a warning, and only a new slice is refused.
+    const sliceFolder = posix.dirname(slicePath);
+    for (const [kind, filePath] of [['brief', value.brief], ['context', value.context], ['checks', value.checks]]) {
+      if (posix.dirname(filePath) === sliceFolder) continue;
+      const message = `slice ${value.id} ${kind} must be in the slice folder ${sliceFolder}: ${filePath}`;
+      if (!registered.has(value.id)) throw tinyError('SLICE_INPUT_OUTSIDE_FOLDER', message, { sliceId: value.id, kind, path: filePath, folder: sliceFolder });
+      registrationWarnings.push({ code: 'SLICE_INPUT_OUTSIDE_FOLDER', message: `${message}; the slice is already registered, so it keeps this input and an edit to it stales the slice. Move it into the folder and run task update for the slice while it is open`, details: { sliceId: value.id, kind, path: filePath, folder: sliceFolder } });
+    }
     addRead(files, brief);
     addRead(files, context);
     addRead(files, checks);
@@ -681,12 +711,18 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
   const protectedEntries = [
     ...change.featureTests.map((item) => ({ path: item, source: 'change.featureTests' })),
     ...(constitution === undefined ? [] : [constitution.path, constitution.approval].map((item) => ({ path: item, source: 'change.constitution' }))),
-    ...slices.flatMap((item) => item.value.protect.map((protectedPath) => ({ path: protectedPath, source: `slice ${item.value.id} protect` }))),
+    ...slices.flatMap((item) => item.value.protect.map((protectedPath) => ({ path: protectedPath, source: `slice ${item.value.id} protect`, sliceId: item.value.id }))),
   ];
   for (const entry of protectedEntries) {
-    if (sharedFolders.some((prefix) => entry.path.startsWith(prefix))) {
-      throw tinyError('PROTECTED_PATH_IN_CHANGE_FOLDER', `${entry.source} names a file inside the change's slice or delta folder: ${entry.path}`, { path: entry.path, source: entry.source });
-    }
+    if (!sharedFolders.some((prefix) => entry.path.startsWith(prefix))) continue;
+    // Already protected by a registered task (a slice's own protect entry, or a
+    // feature test and constitution that every registered task protects) is a
+    // warning: the registered task keeps it. Any other one is refused.
+    const known = entry.sliceId === undefined
+      ? [...registered.values()].some((task) => task.protect?.includes(entry.path) === true)
+      : registered.get(entry.sliceId)?.protect?.includes(entry.path) === true;
+    if (!known) throw tinyError('PROTECTED_PATH_IN_CHANGE_FOLDER', `${entry.source} names a file inside the change's slice or delta folder: ${entry.path}`, { path: entry.path, source: entry.source });
+    registrationWarnings.push({ code: 'PROTECTED_PATH_IN_CHANGE_FOLDER', message: `${entry.source} names ${entry.path}, inside the change's slice or delta folder; a registered task already protects it, so an edit to it stales that slice. Move it out of slices/ or deltas/; an open slice then needs task update --protect`, details: { path: entry.path, source: entry.source } });
   }
   const preparationPaths = new Set([
     changePath,
@@ -804,7 +840,7 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
       ...(slice.value.workerReason === undefined ? {} : { workerReason: slice.value.workerReason }),
     };
   });
-  const warnings = [...ownershipWarnings];
+  const warnings = [...registrationWarnings, ...ownershipWarnings];
   // Advisory: an edit to cited lines by another slice stales the citing slice.
   for (const slice of slices) {
     const cited = new Set(slice.contextManifest.resources.map((resource) => resource.path));
