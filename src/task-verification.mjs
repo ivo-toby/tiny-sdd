@@ -48,15 +48,19 @@ export function parseVerificationRecord(value) {
 }
 
 /**
- * Whether a stored verification still describes the candidate and checks the
- * task has now. `now` holds the current digests; null means it could not be read.
+ * Whether a stored verification still matches the approval and checks the task
+ * has now. `now` holds the current digests; null means it could not be read.
  */
 export function verificationStaleness(record, now) {
   const reasons = [];
   if (now.approvalDigest === null || now.approvalDigest !== record.binding.approvalDigest) reasons.push('approval');
   if (now.checksSha256 === null || now.checksSha256 !== record.binding.checks.sha256) reasons.push('checks');
-  if (now.candidateSnapshotSha256 === null || now.candidateSnapshotSha256 !== record.binding.candidate.snapshotSha256) reasons.push('candidate');
   return reasons;
+}
+
+/** Whether the retained candidate still has the recorded snapshot; null means it could not be read. */
+export function candidateStaleness(record, candidateSnapshotSha256) {
+  return candidateSnapshotSha256 === record.binding.candidate.snapshotSha256 ? [] : ['candidate'];
 }
 
 /** The status shape: summary per check with a short output tail. */

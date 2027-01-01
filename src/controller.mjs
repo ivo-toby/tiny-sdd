@@ -69,6 +69,7 @@ import {
   checkOutcome,
   parseVerificationRecord,
   publicVerification,
+  candidateStaleness,
   verificationStaleness,
 } from './task-verification.mjs';
 import { buildUsageReport } from './usage-report.mjs';
@@ -1893,6 +1894,7 @@ export async function verifyTask(projectRoot, options = {}) {
 // The newest readable verification of every run that has one, for a task. A
 // record this version cannot read is skipped: it never counts as a pass.
 async function latestVerifications(root, task, taskStatus) {
+  if (task.closure) return [];
   const runsDirectory = join(root, '.tinysdd', 'runs');
   const names = await readdir(runsDirectory).catch(() => []);
   const now = {
@@ -1914,8 +1916,13 @@ async function latestVerifications(root, task, taskStatus) {
         continue;
       }
       if (record.taskId !== task.id || record.runId !== name) continue;
-      const candidate = await retainedCandidateIdentity(root, name).catch(() => undefined);
-      found.push(publicVerification(record, verificationStaleness(record, { ...now, candidateSnapshotSha256: candidate?.sha256 ?? null })));
+      const reasons = verificationStaleness(record, now);
+      // Hashing the candidate is the expensive part, so it only runs when the record could still be current.
+      if (reasons.length === 0) {
+        const candidate = await retainedCandidateIdentity(root, name).catch(() => undefined);
+        reasons.push(...candidateStaleness(record, candidate?.sha256 ?? null));
+      }
+      found.push(publicVerification(record, reasons));
       break;
     }
   }

@@ -219,6 +219,34 @@ test('changing the checks manifest makes the verification stale', async () => {
   }
 });
 
+test('status does not hash the candidate of a verification whose approval is already stale', async () => {
+  const root = await project();
+  try {
+    const directory = await fakeRun(root, RUN_ONE);
+    await verify(root, recordingRunner().runner);
+    await approveTask(root, { id: 'one', by: 'someone else', reason: 'approved again' });
+    await rm(join(directory, 'workspace-after'), { recursive: true, force: true });
+    const [item] = (await controllerStatus(root)).tasks[0].verifications;
+    assert.equal(item.current, false);
+    assert.deepEqual(item.staleReasons, ['approval']);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('a closed task lists no verifications', async () => {
+  const root = await project();
+  try {
+    await fakeRun(root, RUN_ONE);
+    await verify(root, recordingRunner().runner);
+    assert.equal((await controllerStatus(root)).tasks[0].verifications.length, 1);
+    await closeTask(root, { id: 'one', by: 'operator', reason: 'gone' });
+    assert.equal(Object.hasOwn((await controllerStatus(root)).tasks[0], 'verifications'), false);
+  } finally {
+    await cleanup(root);
+  }
+});
+
 test('verification never applies, reviews or accepts and leaves controller state and the project alone', async () => {
   const root = await project();
   try {
