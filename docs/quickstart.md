@@ -642,11 +642,25 @@ stale once (`project dependency bytes changed`) when its mounts held
 secret-named package files or those caches; rerun `tinysdd feature accept` to
 refresh it.
 
-On macOS the check's `node_modules` is a writable scratch directory of links
-into the retained mount, so Vite's `.vite-temp` works without flags, and
+Every check that declares a dependency mount (a worker's checks, `task verify`,
+`feature accept` and the benchmark runner) sees the mount's target as a writable
+scratch directory of links into the mount, on both platforms, so Vite's
+`.vite-temp` works without flags (no `--configLoader runner` needed) and
 top-level workspace links (`@scope/pkg -> ../../packages/pkg`) resolve into the
-checked copy, as on Linux. On Linux the mount is bound read-only, so a vite or
-vitest config file needs `--configLoader runner` (vitest 3.1+). An `argv` path
+checked copy, also when a third-party package imports a workspace package. On
+macOS the links point into the retained mount. On Linux the mount is bound
+read-only once, below `/mnt/tinysdd/<n>/<target>` (so a package's real path is
+there, not under `/work`), and the links are made inside the sandbox; a mount
+with thousands of top-level entries adds about a second at 6,000 entries. The
+sibling links that send a workspace link inside the mount to the work copy are
+taken before the check starts, so a directory the check creates later is not
+reachable through a mount link followed from inside the hidden bind (it still
+resolves from `/work/<target>`). On Linux the tool
+caches are empty directories even when the project has a link or file of that
+name (macOS keeps a link). Within one run a check can add top-level entries, delete or repoint a
+top-level link, or rename the whole target aside and create its own, so
+`import 'pkg'` can resolve to the check's own copy; that stays in the run's
+scratch, and the mount's content is never writable. An `argv` path
 under `node_modules/` without a dependency mount refuses with
 `FEATURE_INTEGRATION_CONFIG` and says to declare
 `"dependencyMounts": ["node_modules"]`.
@@ -700,12 +714,10 @@ With `docker` declared:
   or changing it makes an earlier proof stale, and the proof records
   `dockerAccess.granted` with the socket the runner bound.
 
-On Linux the check runs under an 8 GiB address-space limit, which V8's
-WebAssembly guard regions exceed in vitest (`WebAssembly.instantiate(): Out of
-memory`). Add `--disable-wasm-trap-handler` after `node` in `argv` and run the
-workers as forks with the same flag (`pool: 'forks'`,
-`poolOptions.forks.execArgv: ['--disable-wasm-trap-handler']`). macOS does not
-apply that limit.
+On Linux the check runs under a 32 GiB address-space limit, because Node 24's
+V8 reserves more than 24 GiB of virtual address space for WebAssembly guard
+regions (vitest otherwise fails with `WebAssembly.instantiate(): Out of
+memory`). macOS does not apply that limit.
 
 ```sh
 tinysdd feature accept --feature reservations --by ivo --reason 'Reviewed the complete feature window'
