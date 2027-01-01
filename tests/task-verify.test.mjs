@@ -219,6 +219,34 @@ test('changing the checks manifest makes the verification stale', async () => {
   }
 });
 
+test('status does not hash the candidate of a verification whose approval is already stale', async () => {
+  const root = await project();
+  try {
+    const directory = await fakeRun(root, RUN_ONE);
+    await verify(root, recordingRunner().runner);
+    await approveTask(root, { id: 'one', by: 'someone else', reason: 'approved again' });
+    await rm(join(directory, 'workspace-after'), { recursive: true, force: true });
+    const [item] = (await controllerStatus(root)).tasks[0].verifications;
+    assert.equal(item.current, false);
+    assert.deepEqual(item.staleReasons, ['approval']);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('a closed task lists no verifications', async () => {
+  const root = await project();
+  try {
+    await fakeRun(root, RUN_ONE);
+    await verify(root, recordingRunner().runner);
+    assert.equal((await controllerStatus(root)).tasks[0].verifications.length, 1);
+    await closeTask(root, { id: 'one', by: 'operator', reason: 'gone' });
+    assert.equal(Object.hasOwn((await controllerStatus(root)).tasks[0], 'verifications'), false);
+  } finally {
+    await cleanup(root);
+  }
+});
+
 test('verification never applies, reviews or accepts and leaves controller state and the project alone', async () => {
   const root = await project();
   try {
@@ -351,6 +379,21 @@ test('refusal: a candidate or the checks that change while the checks run record
       return rawResult(options.check);
     };
     await assert.rejects(verifyTask(root, { id: 'one', run: RUN_ONE, runner: edit }), { code: 'VERIFY_CHANGED_DURING_RUN' });
+    await assert.rejects(readdir(join(root, '.tinysdd', 'runs', RUN_ONE, 'verifications')), { code: 'ENOENT' });
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('refusal: a task closed while the checks run records nothing', async () => {
+  const root = await project();
+  try {
+    await fakeRun(root, RUN_ONE);
+    const closeDuringRun = async (options) => {
+      await closeTask(root, { id: 'one', by: 'operator', reason: 'closed during the run' });
+      return rawResult(options.check);
+    };
+    await assert.rejects(verify(root, closeDuringRun), { code: 'VERIFY_CHANGED_DURING_RUN' });
     await assert.rejects(readdir(join(root, '.tinysdd', 'runs', RUN_ONE, 'verifications')), { code: 'ENOENT' });
   } finally {
     await cleanup(root);
