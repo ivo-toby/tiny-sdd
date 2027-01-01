@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-import { acceptFeature, addTask, closeTask, initProject } from '../src/controller.mjs';
+import { acceptFeature, addTask, approveTask, closeTask, initProject } from '../src/controller.mjs';
 import { FEATURE_INTEGRATION_TEST_ENV } from '../src/feature-integration.mjs';
 import { driftedBoundFiles } from '../src/change-stages.mjs';
 
@@ -560,6 +560,34 @@ test('controller state: files without changeApprovals stay valid; the field surv
     after.changeApprovals = { feat: { notes: {} } };
     await writeFile(statePath, JSON.stringify(after));
     await refused(root, 'STATE_MALFORMED', 'status');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('an existing task approval stays fresh beside changeApprovals: a state file without the field keeps the task ready after a change document is approved', async () => {
+  const root = await emptyProject();
+  try {
+    await writeFile(join(root, 'brief.md'), '# b\n');
+    await addTask(root, { id: 'plain', brief: 'brief.md', allow: ['src/a.mjs'] });
+    await approveTask(root, { id: 'plain', by: 'operator', reason: 'reviewed' });
+    const statePath = join(root, '.tinysdd/runs/controller.json');
+    const before = JSON.parse(await readFile(statePath, 'utf8'));
+    assert.equal(before.changeApprovals, undefined);
+    const taskBefore = (await ok(root, 'status')).tasks.find((task) => task.id === 'plain');
+    assert.equal(taskBefore.status, 'ready');
+    assert.equal(taskBefore.approval.current, true);
+
+    await ok(root, 'change', 'new', '--id', 'feat', '--title', 'Feat');
+    await writeFile(join(root, 'changes/feat/proposal.md'), '# p\n');
+    await approve(root, 'brief', (await status(root, 'feat')).documents.brief.digest, 'feat');
+
+    const after = JSON.parse(await readFile(statePath, 'utf8'));
+    assert.equal(after.changeApprovals.feat.brief.kind, 'approved');
+    assert.deepEqual(after.tasks.plain, before.tasks.plain);
+    const taskAfter = (await ok(root, 'status')).tasks.find((task) => task.id === 'plain');
+    assert.equal(taskAfter.status, 'ready');
+    assert.equal(taskAfter.approval.current, true);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
