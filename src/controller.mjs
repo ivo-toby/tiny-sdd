@@ -87,7 +87,7 @@ import {
   phaseStatus as phaseStatusGate,
   recordResearchDecision,
 } from './phase-gates.mjs';
-import { DEFAULT_RUNTIME_SCOPE, classifyFileScopeChange, detectFilesystemAliases, pathsOverlap, preparationPaths, observedPathError } from './file-scope.mjs';
+import { DEFAULT_RUNTIME_SCOPE, classifyFileScopeChange, detectFilesystemAliases, isReviewEvidencePath, pathsOverlap, preparationPaths, observedPathError } from './file-scope.mjs';
 import {
   assertSliceTestAcceptance,
   publishSliceTestOperatorRevision,
@@ -2252,6 +2252,10 @@ async function missingDirectories(root, absolute) {
   return missing;
 }
 
+function shellWord(value) {
+  return /^[\w./@:-]+$/u.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 async function applyTaskWithinState(root, state, task, { id, by, runId, exclude = [], onAbort = () => {} }) {
   if (!RUN_ID_PATTERN.test(runId)) throw tinyError('INVALID_RUN_ID', 'run id must be a TinySDD worker run id such as worker-2026-01-01T00-00-00-000Z-0a1b2c3d');
   const lineage = await loadApplyLineage(root, task, runId);
@@ -2272,6 +2276,21 @@ async function applyTaskWithinState(root, state, task, { id, by, runId, exclude 
   const excludedAllowed = exclude.filter((path) => task.allow.includes(path));
   if (excludedAllowed.length > 0) {
     throw tinyError('APPLY_EXCLUDE_ALLOWED', `--exclude applies only to extra paths, not allowed paths of task ${id}: ${excludedAllowed.join(', ')}; nothing was written`, { paths: excludedAllowed, runId: finalRun.id });
+  }
+  // Review evidence and controller state are never written by apply (#301). An
+  // allowed path of that kind is a plan error; a changed one is refused unless
+  // --exclude leaves it out, and it is refused on create, change and delete alike.
+  const reviewAllowed = task.allow.filter(isReviewEvidencePath);
+  if (reviewAllowed.length > 0) {
+    const others = task.allow.filter((path) => !isReviewEvidencePath(path));
+    const fix = `tinysdd task update --id ${id} --allow ${others.length > 0 ? others.join(',') : '<another path>'} --by OPERATOR --reason "..."`;
+    throw tinyError('APPLY_REVIEW_PATH', `task ${id} allows ${reviewAllowed.join(', ')}, which task apply never writes; nothing was written. Remove it from the plan with ${fix}, then dispatch a new run`, { paths: reviewAllowed, runId: finalRun.id, allowed: true });
+  }
+  const reviewPaths = [...recorded].filter((path) => isReviewEvidencePath(path) && !exclude.includes(path)).sort();
+  if (reviewPaths.length > 0) {
+    const leave = [...new Set([...exclude, ...reviewPaths])].sort();
+    const command = `tinysdd task apply --id ${id} --run ${finalRun.id} --by ${shellWord(by)} --exclude ${leave.join(',')}`;
+    throw tinyError('APPLY_REVIEW_PATH', `run ${finalRun.id} changes ${reviewPaths.join(', ')}; task apply never writes review evidence or .tinysdd, so nothing was written. To apply the rest, leave these out: ${command}`, { paths: reviewPaths, runId: finalRun.id });
   }
   const applicable = [...recorded].filter((path) => !exclude.includes(path)).sort();
   const after = new Map();

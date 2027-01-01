@@ -2547,6 +2547,156 @@ test('CLI task apply --exclude names the excluded paths', async () => {
   }
 });
 
+const REVIEW = 'docs/reviews/review.md';
+
+test('apply refuses a run that creates, changes or deletes review evidence and writes nothing (#301)', async () => {
+  const operator = { 'src/a.ts': 'v0\n', [REVIEW]: 'operator\n' };
+  // A deletion (and so a rename) is already refused by the scope rule, before this check.
+  const cases = [
+    ['create', { 'src/a.ts': 'v0\n' }, { 'src/a.ts': 'v1\n', [REVIEW]: 'worker\n' }, 'APPLY_REVIEW_PATH', [REVIEW]],
+    ['change', operator, { 'src/a.ts': 'v1\n', [REVIEW]: 'worker\n' }, 'APPLY_REVIEW_PATH', [REVIEW]],
+    ['case form', { 'src/a.ts': 'v0\n' }, { 'src/a.ts': 'v1\n', 'Docs/Reviews/review.md': 'worker\n' }, 'APPLY_REVIEW_PATH', ['Docs/Reviews/review.md']],
+    ['directory replaced by a file', { 'src/a.ts': 'v0\n' }, { 'src/a.ts': 'v1\n', 'docs/reviews': 'worker\n' }, 'APPLY_REVIEW_PATH', ['docs/reviews']],
+    ['delete', operator, { 'src/a.ts': 'v1\n' }, 'RUN_SCOPE_VIOLATION', [REVIEW]],
+    ['rename out of review', operator, { 'src/a.ts': 'v0\n', 'src/moved.ts': 'operator\n' }, 'RUN_SCOPE_VIOLATION', [REVIEW]],
+  ];
+  for (const [label, before, after, code, paths] of cases) {
+    const root = await applyProject(before, ['src/a.ts']);
+    try {
+      await fakeRun(root, RUN_ONE, { before, after });
+      const stateBefore = await rawState(root);
+      const error = await apply(root).catch((caught) => caught);
+      assert.equal(error.code, code, label);
+      if (code === 'APPLY_REVIEW_PATH') {
+        assert.deepEqual(error.details.paths, paths, label);
+        for (const path of paths) assert.ok(error.message.includes(path), `${label}: ${path}`);
+        assert.match(error.message, /--exclude /u, label);
+      } else {
+        assert.ok(error.details.paths.includes(paths[0]), label);
+      }
+      assert.deepEqual(await rawState(root), stateBefore, label);
+      for (const [path, content] of Object.entries(before)) assert.equal(await readProject(root, path), content, `${label}: ${path}`);
+      await assert.rejects(readProject(root, 'Docs/Reviews/review.md'), { code: 'ENOENT' }, label);
+    } finally {
+      await cleanup(root);
+    }
+  }
+});
+
+test('apply --exclude leaves review evidence out and applies the rest of the run (#301)', async () => {
+  const before = { 'src/a.ts': 'v0\n', [REVIEW]: 'operator\n' };
+  const root = await applyProject(before, ['src/a.ts']);
+  try {
+    await fakeRun(root, RUN_ONE, { before, after: { 'src/a.ts': 'v1\n', [REVIEW]: 'worker\n', 'src/keep.ts': 'keep\n' } });
+    const error = await apply(root).catch((caught) => caught);
+    assert.equal(error.code, 'APPLY_REVIEW_PATH');
+    assert.ok(error.message.includes(`tinysdd task apply --id one --run ${RUN_ONE} --by operator --exclude ${REVIEW}`), error.message);
+    const { applied } = await apply(root, RUN_ONE, { exclude: [REVIEW] });
+    assert.equal(await readProject(root, 'src/a.ts'), 'v1\n');
+    assert.equal(await readProject(root, 'src/keep.ts'), 'keep\n');
+    assert.equal(await readProject(root, REVIEW), 'operator\n');
+    assert.deepEqual(applied.excluded, [REVIEW]);
+    assert.deepEqual(applied.files.map(({ path }) => path), ['src/a.ts', 'src/keep.ts']);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('apply refuses review evidence changed by an earlier run of a --base-run chain (#301)', async () => {
+  const root = await applyProject({ 'src/a.ts': 'v0\n' }, ['src/a.ts']);
+  try {
+    await fakeRun(root, RUN_ONE, { before: { 'src/a.ts': 'v0\n' }, after: { 'src/a.ts': 'v1\n', [REVIEW]: 'worker\n' } });
+    await fakeRun(root, RUN_TWO, {
+      before: { 'src/a.ts': 'v1\n', [REVIEW]: 'worker\n' },
+      after: { 'src/a.ts': 'v2\n', [REVIEW]: 'worker\n' },
+      baseRun: { id: RUN_ONE, paths: ['src/a.ts', REVIEW] },
+    });
+    const error = await apply(root, RUN_TWO).catch((caught) => caught);
+    assert.equal(error.code, 'APPLY_REVIEW_PATH');
+    assert.deepEqual(error.details.paths, [REVIEW]);
+    await assertNothingApplied(root, { 'src/a.ts': 'v0\n', [REVIEW]: null });
+    const { applied } = await apply(root, RUN_TWO, { exclude: [REVIEW] });
+    assert.equal(await readProject(root, 'src/a.ts'), 'v2\n');
+    await assert.rejects(readProject(root, REVIEW), { code: 'ENOENT' });
+    assert.deepEqual(applied.excluded, [REVIEW]);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('apply refuses review evidence reached through a symlinked directory (#301)', async () => {
+  const root = await applyProject({ 'src/a.ts': 'v0\n' }, ['src/a.ts']);
+  try {
+    await mkdir(join(root, 'docs', 'reviews'), { recursive: true });
+    await symlink(join(root, 'docs', 'reviews'), join(root, 'linked'));
+    // A candidate that writes through the symlink is refused by the existing symlink check.
+    await fakeRun(root, RUN_ONE, { before: { 'src/a.ts': 'v0\n' }, after: { 'src/a.ts': 'v0\n', 'linked/review.md': 'worker\n' } });
+    await assert.rejects(apply(root), { code: 'SYMLINK_PATH' });
+    await assert.rejects(readProject(root, 'docs/reviews/review.md'), { code: 'ENOENT' });
+    assert.equal(await readProject(root, 'src/a.ts'), 'v0\n');
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('apply refuses review evidence when docs/reviews is itself a symlink (#301)', async () => {
+  const root = await applyProject({ 'src/a.ts': 'v0\n' }, ['src/a.ts']);
+  try {
+    await mkdir(join(root, 'elsewhere'), { recursive: true });
+    await mkdir(join(root, 'docs'), { recursive: true });
+    await symlink(join(root, 'elsewhere'), join(root, 'docs', 'reviews'));
+    await fakeRun(root, RUN_ONE, { before: { 'src/a.ts': 'v0\n' }, after: { 'src/a.ts': 'v1\n', [REVIEW]: 'worker\n' } });
+    const error = await apply(root).catch((caught) => caught);
+    assert.equal(error.code, 'APPLY_REVIEW_PATH');
+    assert.equal(await readProject(root, 'src/a.ts'), 'v0\n');
+    await assert.rejects(readProject(root, REVIEW), { code: 'ENOENT' });
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('an old state file whose task allows review evidence still reads and stays approved; apply refuses it with a fix (#301)', async () => {
+  const root = await project();
+  try {
+    await addOpenTask(root, 'one', { allow: ['src/a.ts'] });
+    const statePath = join(root, '.tinysdd', 'runs', 'controller.json');
+    const state = await rawState(root);
+    state.tasks.one.allow = [REVIEW, 'src/a.ts'];
+    await writeFile(statePath, JSON.stringify(state));
+    await approveTask(root, { id: 'one', by: 'operator', reason: 'scope' });
+    assert.equal(await taskStatus(root, 'one'), 'ready');
+    await fakeRun(root, RUN_ONE, { before: {}, after: { 'src/a.ts': 'v1\n' } });
+    const error = await apply(root).catch((caught) => caught);
+    assert.equal(error.code, 'APPLY_REVIEW_PATH');
+    assert.deepEqual(error.details, { paths: [REVIEW], runId: RUN_ONE, allowed: true });
+    assert.match(error.message, /tinysdd task update --id one --allow src\/a\.ts --by OPERATOR --reason/u);
+    assert.equal((await rawState(root)).tasks.one.applied, undefined);
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('CLI task apply refusal for review evidence has the --json error shape (#301)', async () => {
+  const root = await applyProject({ 'src/a.ts': 'v0\n' }, ['src/a.ts']);
+  try {
+    const bin = join(process.cwd(), 'bin', 'tinysdd.mjs');
+    const cli = (...args) => exec(process.execPath, [bin, '--project', root, ...args]);
+    await fakeRun(root, RUN_ONE, { before: { 'src/a.ts': 'v0\n' }, after: { 'src/a.ts': 'v1\n', [REVIEW]: 'worker\n' } });
+    const refused = await cli('--json', 'task', 'apply', '--id', 'one', '--run', RUN_ONE, '--by', 'operator').catch((error) => error);
+    assert.equal(refused.code, 1);
+    assert.equal(refused.stderr, '');
+    const body = JSON.parse(refused.stdout);
+    assert.deepEqual(Object.keys(body).sort(), ['error', 'ok']);
+    assert.equal(body.ok, false);
+    assert.equal(body.error.code, 'APPLY_REVIEW_PATH');
+    assert.deepEqual(body.error.details, { paths: [REVIEW], runId: RUN_ONE });
+    assert.match(body.error.message, /--exclude docs\/reviews\/review\.md/u);
+    await assert.rejects(readProject(root, REVIEW), { code: 'ENOENT' });
+  } finally {
+    await cleanup(root);
+  }
+});
+
 test('apply preserves the file mode of the candidate', async () => {
   const root = await applyProject({});
   try {
