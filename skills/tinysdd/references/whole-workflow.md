@@ -332,8 +332,8 @@ limits and the same slice, after a failure, is not a next step.
 | `response_token_limit` | One model response hit its output cap (`limitDetails`). | If it changed files and is scope-clean, continue with `continueWith`. Or split the slice, so each response is shorter. Or the operator picks a profile with a larger output cap (`profiles new --max-tokens`, then `worker set --profile`). |
 | `raw_output_limit` | The captured output reached TinySDD's cap. | If it changed files and is scope-clean, continue with `continueWith`. Or split the slice or narrow the context. No setting raises this cap. |
 | `no_progress` | No write call came before the first-write limit (`reason` `first-write`), the run was silent for `idleMs` (`reason` `idle`), or it repeated one call 12 times (`reason` `repetition`). | Make the brief say exactly what to edit first. Or narrow the context. If it changed files and is scope-clean, continue with `continueWith`; do not continue unchanged twice in a row without new changes. Or the operator raises `--idle-ms`. |
-| `failed` | The model run or its process failed. | Read `stderr.txt` and the events first. If the worker is the cause, propose a stronger worker. If the environment is the cause, fix it, then start again. |
-| `stopped` | The operator stopped the run. | Ask the operator whether to start again. |
+| `failed` | The model run or its process failed. | If the result has `continueWith`, propose to continue from it first. Otherwise read `stderr.txt` and the events: if the worker is the cause, propose a stronger worker; if the environment is the cause, fix it, then start again. |
+| `stopped` | The operator stopped the run. | If the result has `continueWith`, propose to continue from it first. Otherwise ask the operator whether to start again. |
 
 Also check `scopeViolations` and `candidateState`. A change outside the allowed files
 means the brief must name the files, or the slice must be split. A failed run can

@@ -1151,7 +1151,7 @@ A configuration with two named workers, as it looks in the file:
       "provider": "titan",
       "model": "titan/llamacpp/qwen3.6-35b-a3b-256k",
       "profile": "tinysdd-profiles/qwen36.json",
-      "limits": { "timeoutMs": 600000, "maxToolCalls": 100 }
+      "limits": { "timeoutMs": 3600000, "maxToolCalls": 400 }
     },
     "gemma": {
       "type": "pi",
@@ -1184,7 +1184,7 @@ provider and model from that file:
       "provider": "titan",
       "model": "gemma4-26b-a4b-256k",
       "opencodeConfig": "/home/you/.config/opencode/opencode.json",
-      "limits": { "timeoutMs": 600000, "maxToolCalls": 100 }
+      "limits": { "timeoutMs": 3600000, "maxToolCalls": 400 }
     }
   }
 }
