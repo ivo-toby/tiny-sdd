@@ -39,19 +39,25 @@ before specify. It governs the optional `change.constitution` reference, exact
 approval record and amendment workflow; it does not create a new task or phase
 approval.
 
-After the constitution entry check, follow the phase skills in order:
+Follow the phases in this order:
 
-1. [specify](specify/SKILL.md) writes observable requirements and clarifications.
+0. Setup, the constitution check and worker configuration: see step 0 of
+   [whole-workflow.md](../../../../references/whole-workflow.md).
+1. [specify](specify/SKILL.md) asks one question per turn, then writes the brief
+   with `tinysdd change new`. The operator approves the brief with `change approve`.
 2. [research](research/SKILL.md) retains exact cited excerpts, dependency facts
-   and UNKNOWNs.
-3. [plan](plan/SKILL.md) turns those excerpts into the #20 design, deltas and
-   change descriptor.
-4. [slice](slice/SKILL.md) creates a coherent slice DAG, protected integration
-   checks and worker packets.
-5. The operator approves each task through the existing CLI before a worker
-   starts.
+   and UNKNOWNs. When research is not needed, it writes one sentence saying why.
+3. [plan](plan/SKILL.md) writes the design, its feature checks and the spec
+   deltas. The operator approves the design with `change approve`, or skips it
+   with `change skip`.
+4. [slice](slice/SKILL.md) writes the slices and validates them. The operator
+   approves them with `change approve`, and `change register` creates the tasks.
+5. The operator approves each task with `task approve` before a worker starts.
 6. The operator routes the retained candidate through normal verification,
    review, apply and feature acceptance.
+
+The whole route, with the review rounds between the steps, is in
+[whole-workflow.md](../../../../references/whole-workflow.md).
 
 The [phase workflow reference](references/phase-workflow.md) is the detailed
 contract. The [templates](templates/README.md) contain valid-shaped starting
@@ -143,56 +149,23 @@ zero or an estimate. Do not silently recount a frozen feature snapshot.
 ## Foreign harness handoff
 
 Prepare and approve the normal TinySDD artifacts before a foreign harness
-consumes a slice. Run the read-only validator and use every value from its
-registrationPlan entry. Materialize exact descriptor bytes at the fixed
-controller paths, then register dependencies in topological order:
-
-Set these roots once before running the commands, from any working directory
-(the `tinysdd` command comes from the installed CLI, so no checkout is needed):
+consumes a slice. Follow steps e and f of
+[whole-workflow.md](../../../../references/whole-workflow.md). In short, with
+the target project selected explicitly:
 
     TARGET_PROJECT=/absolute/path/to/project
-    CHANGE_ROOT_RELATIVE=changes/feature
-    CHANGE_RELATIVE="$CHANGE_ROOT_RELATIVE/change.json"
-    TASK_ROOT_RELATIVE=.tinysdd/tasks
-    TASK_ROOT="$TARGET_PROJECT/$TASK_ROOT_RELATIVE"
-    SLICE_ID=SLICE_ID
-    BRIEF_SOURCE_RELATIVE=changes/feature/slices/SLICEDIR/brief.md
-    CONTEXT_SOURCE_RELATIVE=changes/feature/slices/SLICEDIR/context.json
-    CHECKS_SOURCE_RELATIVE=changes/feature/slices/SLICEDIR/checks.json
+    CHANGE_RELATIVE=changes/FEATURE/change.json
 
-`TARGET_PROJECT` is
-the canonical target checkout that owns the descriptor set and `.tinysdd/`
-state. Keep `CHANGE_RELATIVE` project-relative: the validator rejects an
-absolute `--change` value even when `--project` is absolute. Set the three
-`*_SOURCE_RELATIVE` values from the selected slice descriptor's actual
-`brief`, `context` and `checks` paths; do not derive a folder from `SLICE_ID`.
+    tinysdd --project "$TARGET_PROJECT" change validate --change "$CHANGE_RELATIVE" --ready --json
+    tinysdd --project "$TARGET_PROJECT" change approve --id FEATURE --doc slices --by OPERATOR --digest DIGEST
+    tinysdd --project "$TARGET_PROJECT" change register --id FEATURE
+    tinysdd --project "$TARGET_PROJECT" task approve --id "$SLICE_ID" --by OPERATOR --reason 'Reviewed the slice packet'
 
-    tinysdd --project "$TARGET_PROJECT" change validate \
-      --change "$CHANGE_RELATIVE" --ready --json
-
-    mkdir -p "$TASK_ROOT"
-    cp "$TARGET_PROJECT/$BRIEF_SOURCE_RELATIVE" "$TASK_ROOT/$SLICE_ID.md"
-    cp "$TARGET_PROJECT/$CONTEXT_SOURCE_RELATIVE" "$TASK_ROOT/$SLICE_ID.context.json"
-    cp "$TARGET_PROJECT/$CHECKS_SOURCE_RELATIVE" "$TASK_ROOT/$SLICE_ID.checks.json"
-
-    tinysdd --project "$TARGET_PROJECT" task add \
-      --id "$SLICE_ID" --feature FEATURE_ID \
-      --brief "$TASK_ROOT_RELATIVE/$SLICE_ID.md" \
-      --context "$TASK_ROOT_RELATIVE/$SLICE_ID.context.json" \
-      --checks "$TASK_ROOT_RELATIVE/$SLICE_ID.checks.json" \
-      --allow PLAN_ALLOW_PATHS \
-      --protect PLAN_PROTECT_PATHS \
-      --preparation PLAN_PREPARATION_PATHS \
-      --depends-on PLAN_DEPENDENCY_IDS
-
-    tinysdd --project "$TARGET_PROJECT" \
-      task approve --id "$SLICE_ID" --by OPERATOR --reason 'Reviewed the slice packet'
-
-Copy every allow, protect, preparation and dependsOn value from the exact plan;
-do not shorten or invent lists. Omit `--depends-on` when the plan entry is
-empty. When the plan entry has `worker`, add `--worker PLAN_WORKER` and
-`--worker-reason PLAN_WORKER_REASON`; the operator approves that choice with the
-task. Export only a freshly approved task and accepted dependency closure:
+`change register` creates one task per slice, dependencies first. Take the
+digest from `tinysdd --json change status --id FEATURE`. Do not copy files into
+`.tinysdd/tasks/` or edit the task by hand. The manual route is only a fallback:
+see [manual registration](references/phase-workflow.md#fallback-manual-registration).
+Export only a freshly approved task and accepted dependency closure:
 
     BUNDLE_OUT="/absolute/canonical/tmp/${SLICE_ID}-bundle"
     tinysdd --project "$TARGET_PROJECT" change export \

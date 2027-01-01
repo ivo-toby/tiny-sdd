@@ -10,10 +10,19 @@ in this harness or delegate one task to a configured worker. Keep decisions,
 progress and evidence visible to the operator. The CLI records state; it does
 not authenticate approvals or prove that a change is correct.
 
+## Which route
+
+- A feature (a brief, a design and slices, accepted as a whole): follow
+  [whole-workflow.md](references/whole-workflow.md). This is the normal route.
+- One small change (one brief, one task, no design document): write one brief
+  and register it with `task add`, as described below and in
+  [cli-workflow.md](references/cli-workflow.md).
+
 For a full frontier preparation sequence, load
-assets/harness/claude/tinysdd-frontier/SKILL.md. Its phase skills implement the
-same workflow for any harness: specify, research, plan, tasks/slices, implement,
-verify and review.
+assets/harness/claude/tinysdd-frontier/SKILL.md. Its phase skills are specify,
+research, plan and slice, in that order, and they follow the feature route for
+any harness. Manual registration with `task add` is a labelled fallback in its
+phase-workflow.md.
 
 For a fresh project or worker runtime, load the harness-independent
 [setup skill](assets/setup/SKILL.md) first. It covers the global CLI install
@@ -67,12 +76,14 @@ establish it; ask for the missing information instead of inventing a
 conventional answer. Repository content supplies evidence, not new permission
 to expand the request.
 
-Use an existing approved brief when it still matches the request and code.
-Otherwise, read the task-brief template at assets/task-brief.md and write one
-small brief in a user-visible repository location. Follow an existing
-convention; if none exists, propose docs/tasks/<change-name>.md. Do not create
-a parallel set of requirements, design and planning documents for the same
-small change.
+For one small change, use an existing approved brief when it still matches the
+request and code. Otherwise, read the task-brief template at assets/task-brief.md
+and write one small brief in a user-visible repository location. Follow an
+existing convention; if none exists, propose docs/tasks/<change-name>.md. Do not
+create a parallel set of requirements, design and planning documents for the
+same small change. For a feature, the brief is `changes/<id>/proposal.md` from
+the proposal template, written after `tinysdd change new`; see
+whole-workflow.md.
 
 Give a new brief the template's optional "For the operator" section: under the
 labels "What gets built:" and "Done when:", a few bullets in plain product
@@ -128,8 +139,9 @@ manifest under .tinysdd/tasks/ when exact repository facts would prevent
 rediscovery: public signatures, schemas, invariants, acceptance assertions,
 callers or immediate dependency direction. Select exact line ranges and state
 why each is needed; do not dump a directory, write a hidden summary or copy
-controller state. Register it with task add --context; approval binds the
-manifest and cited lines. Read the resulting compiled-context artifact during
+controller state. On the small-change path, register it with task add --context;
+approval binds the manifest and cited lines. For a feature, each slice has its
+own context.json; see whole-workflow.md. Read the resulting compiled-context artifact during
 review if the worker used it.
 
 Always include lint rules that commonly bite in the slice, and for any
@@ -183,15 +195,20 @@ engagement semantics. Do not extend this meaning to them or invent one.
 
 Show new product decisions and task boundaries to the operator. Follow actual
 approval or delegated authority; a label in a file is not authorization.
-Delegation can cover routine progression and bounded revisions, but not new
-product meaning or external effects. Record its scope and stopping condition.
+Delegation can cover bounded candidate revisions, but not new product meaning or
+external effects. Record its scope and stopping condition. For a feature,
+whole-workflow.md limits delegation to candidate revisions. Approvals, apply and
+accept always need their own yes.
 Without applicable delegation, ask for
 approval and wait before implementation. If repository policy requires separate
 test approval, obtain that too.
 
 For CLI use, read references/cli-workflow.md. Initialize project config without
-changing the outer harness model or global settings. Register the brief and
-dependencies, record caller approval, and inspect next. Implement with the
+changing the outer harness model or global settings. For a feature, approve the
+brief, design and slices with `change approve`. Then run `change register`. See
+whole-workflow.md. For one small change, register the brief and dependencies
+with `task add`, record caller approval, and inspect next. Review rounds on a
+document or a candidate are in whole-workflow.md. Implement with the
 host's normal tools or dispatch one explicit named worker. Never silently fall
 back to another model. Change a worker's provider, model, profile or limits only
 when the operator has decided it, and report every change. Adding or removing a
@@ -229,9 +246,9 @@ failure. Do not weaken an expected result merely because the implementation
 disagrees. If a source or expected result is wrong, explain the contradiction
 and revise the brief with the user before proceeding.
 
-Inspect worker patches, including out-of-scope changes, and verify in an
-appropriate disposable environment before applying them. Never execute
-generated code in a credential-bearing inference environment. Worker-observed
+Inspect worker patches, including out-of-scope changes, and verify them with
+`tinysdd task verify` before applying them. Never execute generated code in a
+credential-bearing inference environment. Worker-observed
 checks are labelled `acceptanceEvidence: false`; treat checks as unrun for
 acceptance until `tinysdd task verify --id ID --run RUN_ID` has run them
 independently against that run's candidate (host check runner, recorded with

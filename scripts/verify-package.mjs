@@ -20,6 +20,9 @@ export class PackageVerificationError extends Error {
 export const PACKAGED_RESOURCES = Object.freeze([
   'skills/tinysdd/SKILL.md',
   'skills/tinysdd/references/cli-workflow.md',
+  'skills/tinysdd/references/whole-workflow.md',
+  'skills/tinysdd/assets/review/document-review.md',
+  'skills/tinysdd/assets/review/candidate-review.md',
   'skills/tinysdd/assets/setup/SKILL.md',
   'skills/tinysdd/assets/setup/references/setup-workflow.md',
   'skills/tinysdd/assets/constitution/templates/constitution.md',

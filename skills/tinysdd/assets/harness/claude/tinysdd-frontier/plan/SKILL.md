@@ -5,7 +5,8 @@ description: Turn reviewed TinySDD requirements and verified research excerpts i
 
 # TinySDD plan
 
-Use this skill after research is current. The plan consumes the retained,
+Use this skill after research is current, or after research was skipped with its
+one-sentence reason. The plan consumes the retained,
 verified excerpts; it is not permission to rediscover the repository or
 invent missing facts. It writes #20 preparation artifacts and stops before task
 registration or implementation.
@@ -65,6 +66,12 @@ Run the read-only validator as soon as the descriptor set is coherent. Keep
 
     tinysdd --project "$TARGET_PROJECT" change validate \
       --change "$CHANGE_RELATIVE" --json
+
+When the design is ready, run review rounds on design.md and feature-checks.json.
+The operator then approves it with `tinysdd change approve --id FEATURE --doc
+design --by OPERATOR --digest DIGEST`. For a small change the operator may skip
+the design instead: `tinysdd change skip --id FEATURE --doc design --by OPERATOR
+--reason TEXT`. Either way, design.md and feature-checks.json must still exist.
 
 Fix structural errors and missing citations. Treat expected ownership and
 advisory budget warnings as explicit preparation feedback, not hidden policy.

@@ -1,5 +1,8 @@
 # CLI workflow
 
+For the route from idea to accepted feature, read
+[whole-workflow.md](whole-workflow.md) first. This file gives the command detail.
+
 Run `tinysdd --help` for the installed interface: it lists the commands grouped
 by phase with one-line descriptions and the normal flow. Each command also has
 its own help with usage, flag meanings, defaults and an example, via
@@ -287,11 +290,13 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
   still equals the change's tasks; whether that acceptance is still fresh is
   `feature report`'s answer.
 
-### Validating and registering a change by hand
+### Validating and registering a change by hand (fallback)
+
+Use `change register` for an approved change. It does the copy and `task add`
+steps below. Use the manual route only when `change register` cannot run.
 
 For a portable change descriptor, validate the bounded preparation and print a
-read-only topological registration plan (`change register` automates the copy and
-`task add` steps for an approved change):
+read-only topological registration plan:
 
 ```sh
 CHANGE_ROOT_RELATIVE=changes/example

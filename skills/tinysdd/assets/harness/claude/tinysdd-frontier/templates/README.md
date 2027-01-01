@@ -51,6 +51,8 @@ Copy the templates into that layout:
   line range exact and explain its purpose.
 - checks.json and feature-checks.json use the existing checks-manifest schema.
   Commands are argv arrays, never shell strings.
+- feature-integration.json is a fragment, not a whole config. Put its object under
+  the `featureIntegration` key of `.tinysdd/config.json`, next to the workers.
 - slice-brief.md must contain the exact Slice test review contract and Approved
   slice requirements sections before export readiness.
 

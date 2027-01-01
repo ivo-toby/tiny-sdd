@@ -11,10 +11,10 @@ requirement IDs throughout the preparation:
 
 | Phase | Frontier output | Gate or handoff |
 | --- | --- | --- |
-| specify | proposal.md with observable requirements, clarifications, decisions and UNKNOWN facts | operator reviews the requirements in the conversation |
+| specify | proposal.md, written after `change new`, with observable requirements, clarifications, decisions and UNKNOWN facts | operator approves it with `change approve --doc brief` |
 | research | cited source excerpts in a context manifest and the recorded research inputs | the configured human phase record gate, when enabled |
-| plan | design.md, spec deltas and a coherent change.json | plan entry is only a phase record; it is not plan artifact approval |
-| tasks/slices | slice descriptors, briefs, context and checks for a DAG | read-only `tinysdd change validate`; then operator reviews task packets |
+| plan | design.md, feature-checks.json and spec deltas | operator approves the design with `change approve --doc design`, or skips it with `change skip --doc design`; the phase entry alone approves nothing |
+| tasks/slices | change.json, slice folders, briefs, context and checks for a DAG | `change validate --ready`; operator approves with `change approve --doc slices`; `change register` creates the tasks |
 | implement | one freshly approved task packet or exported slice bundle | existing task approve is the implement gate |
 | verify/review | observed checks, candidate review and feature integration proof | existing task review, task apply and feature accept remain authoritative |
 
@@ -174,19 +174,42 @@ change filesystem types, edit preparation or protected inputs, bypass freshness,
 or use arbitrary commands in the inference sandbox. Report actual extra paths
 to the reviewer.
 
-Run the existing validator before registration:
+Run the validator, then register with the change commands (step e of
+[whole-workflow.md](../../../../../references/whole-workflow.md)):
 
     tinysdd --project "$TARGET_PROJECT" change validate \
       --change "$CHANGE_RELATIVE" --ready --json
+    tinysdd --project "$TARGET_PROJECT" change approve \
+      --id FEATURE --doc slices --by OPERATOR --digest DIGEST
+    tinysdd --project "$TARGET_PROJECT" change register --id FEATURE
 
 Treat readiness errors as blockers. Treat expected-file ownership or advisory
 budget warnings as preparation feedback, then resolve them or carry them into
-the operator review. The validator prints destination paths, not source
-descriptor paths; read the selected slice descriptor to set the three source
-variables above. Materialize the exact descriptor bytes at the target paths
-printed in the registrationPlan. Copy every allow, protect, preparation and
-dependsOn value from that plan into task add, in topological order. Do not
-shorten the lists by hand:
+the operator review. `change register` creates one task per slice, dependencies
+first. Each task still needs `task approve`. If `change register` cannot run,
+use the fallback below.
+
+Export only after the selected task and its accepted dependencies are freshly
+approved:
+
+    BUNDLE_OUT="/absolute/canonical/tmp/${SLICE_ID}-bundle"
+    tinysdd --project "$TARGET_PROJECT" change export \
+      --change "$CHANGE_RELATIVE" --slice "$SLICE_ID" \
+      --out "$BUNDLE_OUT" --json
+
+The validator and exporter are read-only with respect to source code and
+controller approval. They do not run slice or feature tests.
+
+## Fallback: manual registration
+
+Use this only when `change register` cannot run, for example with an older CLI
+that lacks it. This is the one place that writes out the manual copy and
+`task add` steps. Other files link here.
+
+Read the registrationPlan from `change validate --json` and copy every allow,
+protect, preparation and dependsOn value from it, in topological order. Do not
+shorten the lists by hand. The three `*_SOURCE_RELATIVE` values come from the
+selected slice descriptor, as above:
 
     mkdir -p "$TASK_ROOT"
     cp "$TARGET_PROJECT/$BRIEF_SOURCE_RELATIVE" "$TASK_ROOT/$SLICE_ID.md"
@@ -200,16 +223,8 @@ shorten the lists by hand:
       --allow PLAN_ALLOW --protect PLAN_PROTECT \
       --preparation PLAN_PREPARATION --depends-on PLAN_DEPENDS
 
-Export only after the selected task and its accepted dependencies are freshly
-approved:
-
-    BUNDLE_OUT="/absolute/canonical/tmp/${SLICE_ID}-bundle"
-    tinysdd --project "$TARGET_PROJECT" change export \
-      --change "$CHANGE_RELATIVE" --slice "$SLICE_ID" \
-      --out "$BUNDLE_OUT" --json
-
-The validator and exporter are read-only with respect to source code and
-controller approval. They do not run slice or feature tests.
+The manual route does not approve the change documents. Run `change approve
+--doc slices` first, as the operator. Then `task approve` each task.
 
 ## Protected feature acceptance
 
