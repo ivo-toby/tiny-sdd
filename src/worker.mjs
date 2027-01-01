@@ -24,6 +24,7 @@ import {
 } from "./compaction-runtime.mjs";
 import { createApprovedPacketAnchor } from "./deterministic-compaction.mjs";
 import { applyProfileLimits, isMeasuredProfile, profileIdentityDigest } from "./model-registry.mjs";
+import { isBaseRunOutcome } from "./outcomes.mjs";
 
 // Pinned benchmark limits keep the original cap; a real run can emit far more in
 // a four-hour window (the cap is a refusal, not a limit a run can continue from).
@@ -40,7 +41,6 @@ const MAX_SESSION_BYTES = 16 * 1024 * 1024;
 const SAFE_TASK_ID = /^[a-z0-9][a-z0-9_-]{0,127}$/u;
 const SAFE_RUN_ID = /^worker-[0-9A-Za-z-]+$/u;
 // A run cut off by a limit keeps a verifiable candidate; apply still requires a completed head.
-const REVISION_BASE_OUTCOMES = new Set(["completed", "timeout", "tool_limit", "no_progress", "response_token_limit", "stopped"]);
 const SYMLINK_UNSUPPORTED = "WORKSPACE_SYMLINK_UNSUPPORTED";
 const CONTROLLER_TASKS_PREFIX = ".tinysdd/tasks/";
 const CONTROLLER_REVIEWS_PREFIX = ".tinysdd/reviews/";
@@ -516,8 +516,8 @@ async function resolveRevisionBase(projectRoot, baseRunId, allowedPaths, taskId,
       if (error instanceof WorkerError) throw error;
       fail(`Cannot load base run ${currentId}: ${error instanceof Error ? error.message : String(error)}`);
     }
-    if (!REVISION_BASE_OUTCOMES.has(result?.outcome) || !Array.isArray(result?.changedPaths) || !Array.isArray(result?.scopeViolations) || result.scopeViolations.length > 0) {
-      fail("base run must be a completed, timeout, tool_limit, no_progress, response_token_limit or stopped, scope-clean TinySDD worker result");
+    if (!isBaseRunOutcome(result?.outcome, result?.failureCause) || !Array.isArray(result?.changedPaths) || !Array.isArray(result?.scopeViolations) || result.scopeViolations.length > 0) {
+      fail("base run must be a completed, timeout, tool_limit, no_progress, response_token_limit, stopped or raw_output_limit run, or a failed run whose model call failed, with scope-clean TinySDD worker result");
     }
     if (result.taskId !== taskId) fail("base run lineage belongs to a different task");
     if (currentId === baseRunId) immediateRuntime = await readOptionalRuntime(runDirectory);
@@ -550,7 +550,7 @@ async function resolveRevisionBase(projectRoot, baseRunId, allowedPaths, taskId,
       if (change.after?.kind !== "file") fail(`base run changed path is not a regular file: ${path}`);
       return path;
     });
-    if (paths.length === 0) fail("base run has no reusable source changes");
+    // A link may add nothing; the chain as a whole must have changes (checked below).
     chain.unshift({ id: currentId, outcome: result.outcome, candidateRoot: join(runDirectory, "workspace-after"), paths: [...new Set(paths)].sort() });
     const parentId = result?.baseRun?.id;
     if (parentId === undefined || parentId === null) break;
@@ -558,6 +558,7 @@ async function resolveRevisionBase(projectRoot, baseRunId, allowedPaths, taskId,
     currentId = parentId;
   }
   const paths = [...new Set(chain.flatMap((entry) => entry.paths))].sort();
+  if (paths.length === 0) fail("base run chain has no reusable source changes");
   return { id: baseRunId, outcome: chain.at(-1).outcome, chain, paths, runtime: immediateRuntime };
 }
 
@@ -1476,7 +1477,7 @@ async function captureProcess({ runner, command, args, cwd, env, stdoutPath, std
     if (pollBusy || !child) return;
     pollBusy = true;
     try {
-      try { checkChannel?.poll(); } catch { stop("failed"); }
+      try { checkChannel?.poll(); } catch { stop("failed", { cause: "check-channel" }); }
       const [outInfo, errInfo] = await Promise.all([stat(stdoutPath), stat(stderrPath)]);
       const bytes = outInfo.size + errInfo.size;
       latest.bytes = bytes;
@@ -1505,7 +1506,7 @@ async function captureProcess({ runner, command, args, cwd, env, stdoutPath, std
       latest.toolCalls = counts.toolCalls;
       if (latest.toolCalls >= maxToolCalls) stop("tool_limit");
       // The model must never be told about a tool it cannot call.
-      if (missingTools(expectedTools, counts.toolLoadout).length > 0) stop("failed");
+      if (missingTools(expectedTools, counts.toolLoadout).length > 0) stop("failed", { cause: "missing-tools" });
       // Poll-granular (100 ms): when the first write/edit start was seen.
       if (firstWriteAtMs === null && counts.writeCalls > 0) firstWriteAtMs = Date.now() - startedAt;
       // A worker that ended on its own is classified from its own stop reason.
@@ -1647,6 +1648,16 @@ async function createArtifactDir(projectRoot, runId) {
   const dir = join(runs, runId);
   await mkdir(dir, { mode: 0o700 });
   return dir;
+}
+
+// Why a run failed, from its structured stop reason. Only a model call that the
+// runtime reported as an error can be continued from (see isBaseRunOutcome).
+function failureCauseOf(capture, outcome) {
+  if (outcome !== "failed") return null;
+  if (capture.forcedOutcome === "failed") return capture.forcedDetail?.cause ?? "process";
+  if (capture.toolLoadout?.missing?.length > 0) return "missing-tools";
+  if (capture.parsed.stopReason === "error" || capture.parsed.errorMessage) return "model-call";
+  return "process";
 }
 
 function classifyOutcome(capture) {
@@ -2126,6 +2137,7 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
       filesystemAliases,
     })).filter(Boolean);
     const outcome = classifyOutcome(capture);
+    const failureCause = failureCauseOf(capture, outcome);
     const limitDetails = outcomeLimitDetails(outcome, capture, prepared.metadata, limits, runner);
     const touchedAllowedPaths = new Set(actualChanges.filter((change) => allowedSet.has(change.path)).map((change) => change.path));
     const actualPaths = actualChanges.map((change) => change.path);
@@ -2150,6 +2162,7 @@ export async function runWorker({ projectRoot, packet, worker, profile, runtime,
       },
       workspaceCopy: { mode: workspaceCopy.mode, ...(workspaceCopy.fallbackReason ? { fallbackReason: workspaceCopy.fallbackReason } : {}), files: workspaceCopy.files, bytes: workspaceCopy.bytes, missingSkipped: workspaceCopy.missingSkipped, symlinks: workspaceCopy.symlinks.size, skippedSymlinks: workspaceCopy.skippedSymlinks },
       outcome,
+      ...(failureCause ? { failureCause } : {}),
       ...(outcome !== "completed" ? {
         candidateState: {
           allowedPaths: selectedAllowed.length,

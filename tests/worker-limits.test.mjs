@@ -140,12 +140,52 @@ test('benchmarkWorker hands benchmarks the pinned limits, and the run limits sta
 test('continuationFor names the continue command only for a run that stopped at a continuable limit with changes', () => {
   const base = { runId: 'worker-2026-01-01T00-00-00-000Z-abcd', taskId: 'task-a', worker: 'coder', changedPaths: [{ path: 'src/a.txt', change: 'modified' }] };
   const command = 'tinysdd worker start --task task-a --worker coder --base-run worker-2026-01-01T00-00-00-000Z-abcd';
-  for (const outcome of ['timeout', 'tool_limit', 'no_progress', 'response_token_limit', 'stopped']) {
+  for (const outcome of ['timeout', 'tool_limit', 'no_progress', 'response_token_limit', 'stopped', 'raw_output_limit']) {
     assert.deepEqual(continuationFor({ ...base, outcome }), { continueWith: command }, outcome);
   }
-  for (const outcome of ['completed', 'failed', 'raw_output_limit', undefined]) assert.equal(continuationFor({ ...base, outcome }), null, String(outcome));
+  for (const outcome of ['completed', 'failed', undefined]) assert.equal(continuationFor({ ...base, outcome }), null, String(outcome));
   assert.deepEqual(continuationFor({ ...base, outcome: 'timeout', scopeViolations: [{ path: 'x' }] }), { continueWith: null, continueNote: 'the candidate has a scope violation, and a base run must be scope-clean' });
   assert.deepEqual(continuationFor({ ...base, outcome: 'timeout', changedPaths: [] }), { continueWith: null, continueNote: 'the run changed no files, so there is nothing to continue from' });
+});
+
+test('a failed run continues only when its model call failed; other failures leave no candidate to continue', () => {
+  const base = { runId: 'r1', taskId: 't', worker: 'w', changedPaths: [{ path: 'src/a.txt', change: 'modified' }] };
+  assert.equal(continuationFor({ ...base, outcome: 'failed', failureCause: 'model-call' }).continueWith, 'tinysdd worker start --task t --worker w --base-run r1');
+  for (const failureCause of ['missing-tools', 'check-channel', 'process', undefined]) {
+    assert.equal(continuationFor({ ...base, outcome: 'failed', failureCause }), null, String(failureCause));
+  }
+});
+
+test('continuationFor names the profile and the project when the run was given them', () => {
+  const base = { runId: 'r1', taskId: 't', worker: 'w', outcome: 'timeout', changedPaths: [{ path: 'src/a.txt', change: 'modified' }] };
+  assert.equal(continuationFor({ ...base, profile: 'gemma-v1', project: '../repo' }).continueWith, 'tinysdd worker start --task t --worker w --profile gemma-v1 --project ../repo --base-run r1');
+  assert.equal(continuationFor({ ...base, project: '/srv/my project' }).continueWith, "tinysdd worker start --task t --worker w --project '/srv/my project' --base-run r1");
+});
+
+test('an empty newest run continues from the chain with a note; two in a row give no command', () => {
+  const base = { runId: 'r3', taskId: 't', worker: 'w', outcome: 'timeout' };
+  const changed = [{ path: 'src/a.txt', change: 'modified' }];
+  // r3 added nothing; r2 (the base) and r1 changed src/a.txt.
+  const oneEmpty = continuationFor({ ...base, changedPaths: [], baseRun: { id: 'r2', paths: ['src/a.txt'], chain: [{ id: 'r1', paths: ['src/a.txt'] }, { id: 'r2', paths: ['src/a.txt'] }] } });
+  assert.equal(oneEmpty.continueWith, 'tinysdd worker start --task t --worker w --base-run r3');
+  assert.match(oneEmpty.continueNote, /^the newest run changed no files \(1 run in a row added nothing\)/u);
+  // r3 and r2 added nothing; r1 changed src/a.txt.
+  const twoEmpty = continuationFor({ ...base, changedPaths: [], baseRun: { id: 'r2', paths: ['src/a.txt'], chain: [{ id: 'r1', paths: ['src/a.txt'] }, { id: 'r2', paths: [] }] } });
+  assert.equal(twoEmpty.continueWith, null);
+  assert.match(twoEmpty.continueNote, /^2 runs in a row changed no files.*change the slice, context, worker or limit/u);
+  // A base with no chain is one link: r3 empty on top of a changed r2 is one run in a row.
+  assert.equal(continuationFor({ ...base, changedPaths: [], baseRun: { id: 'r2', paths: changed.map(({ path }) => path) } }).continueWith, 'tinysdd worker start --task t --worker w --base-run r3');
+  // Nothing changed anywhere in the chain: there is nothing to continue from.
+  assert.equal(continuationFor({ ...base, changedPaths: [], baseRun: { id: 'r2', paths: [] } }).continueNote, 'the run changed no files, so there is nothing to continue from');
+  // A newest run with changes ends the streak, and the note is not needed.
+  assert.equal(continuationFor({ ...base, changedPaths: changed, baseRun: { id: 'r2', paths: [], chain: [{ id: 'r1', paths: ['src/b.txt'] }, { id: 'r2', paths: [] }] } }).continueNote, undefined);
+});
+
+test('no continue command while the test review route blocks a worker start', () => {
+  const base = { runId: 'r1', taskId: 't', worker: 'w', outcome: 'timeout', changedPaths: [{ path: 'src/a.txt', change: 'modified' }] };
+  const blocked = continuationFor({ ...base, testReviewBlocked: true });
+  assert.equal(blocked.continueWith, null);
+  assert.match(blocked.continueNote, /test review route blocks/u);
 });
 
 test('continuationFor quotes values that are not plain words', () => {

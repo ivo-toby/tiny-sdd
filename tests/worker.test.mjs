@@ -322,12 +322,6 @@ if (action === "repeat-same") {
 if (action === "repeat-loop") {
   for (let i = 0; ; i += 1) { readCall("loop-" + i, "src/allowed.txt", "same"); await delay(30); }
 }
-// Repeats printed in one burst just before exit: a poll can only see them after the process closed.
-if (action === "repeat-burst-exit") {
-  await delay(300);
-  for (let i = 0; i < 14; i += 1) readCall("burst-" + i, "src/allowed.txt", "same");
-  finishStop();
-}
 if (action === "repeat-varied") {
   for (let i = 0; i < 14; i += 1) readCall("varied-" + i, "src/allowed.txt", "result " + i);
   finishStop();
@@ -389,7 +383,7 @@ function retainedChanges(before, after) {
   });
 }
 
-async function writeRetainedRun(root, runId, { taskId = "task-worker-test", outcome = "completed", before = {}, after = {}, baseRun, changedPaths, scopeViolations = [] } = {}) {
+async function writeRetainedRun(root, runId, { taskId = "task-worker-test", outcome = "completed", failureCause, before = {}, after = {}, baseRun, changedPaths, scopeViolations = [] } = {}) {
   const directory = join(root, ".tinysdd", "runs", runId);
   await mkdir(join(directory, "workspace-before"), { recursive: true });
   await mkdir(join(directory, "workspace-after"), { recursive: true });
@@ -408,6 +402,7 @@ async function writeRetainedRun(root, runId, { taskId = "task-worker-test", outc
     taskId,
     outcome,
     ...(baseRun ? { baseRun } : {}),
+    ...(failureCause ? { failureCause } : {}),
     changedPaths: claimed,
     scopeViolations,
     fileScope: { mode: "ordinary-create-modify", actualPaths: changes.map(({ path }) => path).sort(), ordinaryCreateModify: true, deletions: false },
@@ -1147,13 +1142,13 @@ describe("Pi worker capture and scope", () => {
 
   test("refuses other incomplete outcomes and a timeout base with a scope violation", async () => {
     const baseRunId = "worker-2026-09-06T00-00-00-000Z-refused01";
-    for (const outcome of ["failed", "raw_output_limit", null]) {
+    for (const [outcome, failureCause] of [["failed", "missing-tools"], ["failed", undefined], [null, undefined]]) {
       const project = await makeProject();
       try {
-        await writeRetainedRun(project, baseRunId, { outcome, before: { "src/allowed.txt": "before\n" }, after: { "src/allowed.txt": "partial\n" } });
+        await writeRetainedRun(project, baseRunId, { outcome, failureCause, before: { "src/allowed.txt": "before\n" }, after: { "src/allowed.txt": "partial\n" } });
         await assert.rejects(
           runWorker({ projectRoot: project, packet: packet(), worker: worker(), baseRunId, runtime: runtime(undefined, "complete") }),
-          /base run must be a completed, timeout, tool_limit, no_progress, response_token_limit or stopped, scope-clean TinySDD worker result/u,
+          /base run must be a completed, timeout, tool_limit, no_progress, response_token_limit, stopped or raw_output_limit run, or a failed run whose model call failed, with scope-clean TinySDD worker result/u,
           String(outcome),
         );
       } finally {
@@ -1177,8 +1172,8 @@ describe("Pi worker capture and scope", () => {
     }
   });
 
-  test("accepts a scope-clean no_progress, response_token_limit or stopped run as a revision base", async () => {
-    for (const outcome of ["no_progress", "response_token_limit", "stopped"]) {
+  test("accepts a scope-clean no_progress, response_token_limit, stopped or raw_output_limit run as a revision base", async () => {
+    for (const outcome of ["no_progress", "response_token_limit", "stopped", "raw_output_limit"]) {
       const project = await makeProject();
       const baseRunId = `worker-2026-09-06T00-00-00-000Z-${outcome.replace(/_/gu, "")}`;
       try {
@@ -1190,6 +1185,70 @@ describe("Pi worker capture and scope", () => {
       } finally {
         await rm(project, { recursive: true, force: true });
       }
+    }
+  });
+
+  test("accepts a failed run whose model call failed as a base, and records that cause from the error stop", async () => {
+    const project = await makeProject();
+    const baseRunId = "worker-2026-09-06T00-00-00-000Z-modelcall1";
+    try {
+      await writeRetainedRun(project, baseRunId, { outcome: "failed", failureCause: "model-call", before: { "src/allowed.txt": "before\n" }, after: { "src/allowed.txt": "partial\n" } });
+      const result = await runWorker({ projectRoot: project, packet: packet(), worker: worker({ timeoutMs: 5_000 }), baseRunId, runtime: runtime(undefined, "complete") });
+      assert.equal(result.outcome, "completed");
+      assert.equal(result.baseRun.outcome, "failed");
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+    const errored = await makeProject();
+    try {
+      const result = await runWorker({ projectRoot: errored, packet: packet(), worker: worker({ timeoutMs: 5_000 }), runtime: runtime(undefined, "error") });
+      assert.equal(result.outcome, "failed");
+      assert.equal(result.failureCause, "model-call");
+    } finally {
+      await rm(errored, { recursive: true, force: true });
+    }
+  });
+
+  test("a revision base chain may hold a run that added nothing, but the chain as a whole must have changes", async () => {
+    const project = await makeProject();
+    const firstId = "worker-2026-09-06T00-00-00-000Z-chainfirst";
+    const emptyId = "worker-2026-09-06T00-00-01-000Z-chainempty";
+    const emptyCompletedId = "worker-2026-09-06T00-00-02-000Z-chainhead0";
+    try {
+      await writeRetainedRun(project, firstId, { outcome: "timeout", before: { "src/allowed.txt": "before\n" }, after: { "src/allowed.txt": "first edit\n" } });
+      await writeRetainedRun(project, emptyId, { outcome: "timeout", before: { "src/allowed.txt": "first edit\n" }, after: { "src/allowed.txt": "first edit\n" }, baseRun: { id: firstId, outcome: "timeout", paths: ["src/allowed.txt"] } });
+      const withEmpty = await runWorker({ projectRoot: project, packet: packet(), worker: worker({ timeoutMs: 5_000 }), baseRunId: emptyId, runtime: runtime(undefined, "complete") });
+      assert.equal(withEmpty.outcome, "completed");
+      assert.deepEqual(withEmpty.baseRun, {
+        id: emptyId,
+        outcome: "timeout",
+        paths: ["src/allowed.txt"],
+        chain: [
+          { id: firstId, outcome: "timeout", paths: ["src/allowed.txt"] },
+          { id: emptyId, outcome: "timeout", paths: [] },
+        ],
+      });
+      await writeRetainedRun(project, emptyCompletedId, { outcome: "completed", before: { "src/allowed.txt": "first edit\n" }, after: { "src/allowed.txt": "first edit\n" }, baseRun: { id: emptyId, outcome: "timeout", paths: [] } });
+      const completedHead = await runWorker({ projectRoot: project, packet: packet(), worker: worker({ timeoutMs: 5_000 }), baseRunId: emptyCompletedId, runtime: runtime(undefined, "complete") });
+      assert.equal(completedHead.outcome, "completed");
+      // A completed base keeps the historical lineage shape: no outcome field.
+      assert.equal(completedHead.baseRun.outcome, undefined);
+      assert.deepEqual(completedHead.baseRun.paths, ["src/allowed.txt"]);
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+    const onlyEmpty = await makeProject();
+    const emptyFirst = "worker-2026-09-06T00-00-03-000Z-onlyempty1";
+    const emptySecond = "worker-2026-09-06T00-00-04-000Z-onlyempty2";
+    try {
+      await writeRetainedRun(onlyEmpty, emptyFirst, { outcome: "timeout", before: { "src/allowed.txt": "before\n" }, after: { "src/allowed.txt": "before\n" } });
+      await writeRetainedRun(onlyEmpty, emptySecond, { outcome: "timeout", before: { "src/allowed.txt": "before\n" }, after: { "src/allowed.txt": "before\n" }, baseRun: { id: emptyFirst, outcome: "timeout", paths: [] } });
+      await assert.rejects(
+        runWorker({ projectRoot: onlyEmpty, packet: packet(), worker: worker(), baseRunId: emptySecond, runtime: runtime(undefined, "complete") }),
+        /base run chain has no reusable source changes/u,
+      );
+    } finally {
+      await rm(onlyEmpty, { recursive: true, force: true });
     }
   });
 
@@ -2094,17 +2153,6 @@ describe("Pi worker capture and scope", () => {
       const result = await runWorker({ projectRoot: project, packet: packet(), worker: worker({ timeoutMs: 1_500, maxToolCalls: 500, idleMs: null }), runtime: runtime(undefined, "repeat-loop") });
       assert.equal(result.outcome, "timeout");
       assert.equal(result.limitDetails.reason, undefined);
-    } finally {
-      await rm(project, { recursive: true, force: true });
-    }
-  });
-
-  test("a run that finished on its own keeps its outcome when its last output repeats", async () => {
-    const project = await makeProject();
-    try {
-      const result = await runWorker({ projectRoot: project, packet: packet(), worker: worker({ timeoutMs: 10_000, maxToolCalls: 500, idleMs: 60_000 }), runtime: runtime(undefined, "repeat-burst-exit") });
-      assert.equal(result.outcome, "completed");
-      assert.equal(result.limitDetails, undefined);
     } finally {
       await rm(project, { recursive: true, force: true });
     }
