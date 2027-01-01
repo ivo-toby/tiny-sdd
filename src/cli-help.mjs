@@ -182,6 +182,18 @@ const COMMANDS = [
     example: 'tinysdd change approve --id reservations --doc brief --by operator --digest <digest from change status>',
   },
   {
+    command: 'change confirm',
+    group: 'Changes',
+    summary: 'Confirm the changed shared documents (change.json, proposal.md, design.md, feature-checks.json, deltas/) for every accepted slice that only they affect, in one action. Operator decision only.',
+    usage: 'tinysdd [--json] [--project PATH] change confirm --id ID --by LABEL --digest SHA',
+    flags: [
+      { flag: '--id ID', description: 'change id', required: true },
+      { flag: '--by LABEL', description: 'operator label confirming; it records who decided, not who checked', required: true },
+      { flag: '--digest SHA', description: 'the confirmation digest from \`change status\`; refused when the list has changed', required: true },
+    ],
+    example: 'tinysdd change confirm --id reservations --by operator --digest <digest from change status>',
+  },
+  {
     command: 'change skip',
     group: 'Changes',
     summary: 'Skip the design of a small change. Only the design can be skipped.',
