@@ -5,9 +5,12 @@ description: Collect exact, verified source excerpts and dependency facts for a 
 
 # TinySDD research
 
-Use this skill after the proposal is reviewed. Research supplies the plan with
+Use this skill after the proposal is approved. Research supplies the plan with
 auditable source excerpts. It does not rewrite requirements, choose an
 implementation, approve a plan, or invoke a model or provider.
+
+Research is needed when the design or the slices depend on facts that must be
+cited. When it is not needed, write one sentence saying why and go on to plan.
 
 Use the [context manifest template](../templates/context.json) and the shared
 [phase workflow reference](../references/phase-workflow.md); preserve this

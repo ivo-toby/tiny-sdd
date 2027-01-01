@@ -1,0 +1,6 @@
+{
+  "argv": ["node", "tests/feature-integration.test.mjs"],
+  "testPaths": ["tests/feature-integration.test.mjs"],
+  "entrypoints": ["src/entrypoint.mjs"],
+  "dependencyMounts": []
+}

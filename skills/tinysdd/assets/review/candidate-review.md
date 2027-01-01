@@ -33,8 +33,12 @@ if there are any.
 3. Check, one by one, every requirement and acceptance criterion of the brief
    against the code. Check the error paths and the state that must be preserved,
    not only the successful result.
-4. Check the scope: files outside the allowed paths, protected files, and changes
-   that the brief does not ask for.
+4. Check the scope. Read `.tinysdd/runs/RUN_ID/result.json` and review the whole
+   lineage: every path in `changedPaths` of this run and in `baseRun.paths`,
+   including the runs in its `chain`. Extra files outside the allowed paths are
+   applied too, so judge each one. Name each extra path in `fileScope.extraPaths`
+   in your report. Any file under `docs/reviews/` or `.tinysdd/` is a P0. Protected
+   files and changes that the brief does not ask for are findings too.
 5. If the message lists findings of earlier rounds, check each one: fixed, or
    still there. A finding that is still there is reported again, with the same
    expectation.
@@ -54,6 +58,10 @@ Give every finding exactly one class:
   break a caller.
 - P3: minor. Naming, structure, small duplication, readability.
 - P4: a nit. Taste, formatting, wording.
+
+The operator's route starts a revision round only for an open P0, P1 or P2
+finding. P3 and P4 findings do not start one, so do not use the verdict alone to
+mean that a round is needed.
 
 Be honest about the class. Do not inflate a nit to make the report look serious. Do not hide a defect in P3 to be nice.
 

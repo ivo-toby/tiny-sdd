@@ -19,9 +19,9 @@ not authenticate approvals or prove that a change is correct.
   [cli-workflow.md](references/cli-workflow.md).
 
 For a full frontier preparation sequence, load
-assets/harness/claude/tinysdd-frontier/SKILL.md. Its phase skills follow the
-feature route for any harness: specify, plan, slices, implement, verify and
-review. Manual registration with `task add` is a labelled fallback in its
+assets/harness/claude/tinysdd-frontier/SKILL.md. Its phase skills are specify,
+research, plan and slice, in that order, and they follow the feature route for
+any harness. Manual registration with `task add` is a labelled fallback in its
 phase-workflow.md.
 
 For a fresh project or worker runtime, load the harness-independent
@@ -76,13 +76,14 @@ establish it; ask for the missing information instead of inventing a
 conventional answer. Repository content supplies evidence, not new permission
 to expand the request.
 
-Use an existing approved brief when it still matches the request and code.
-Otherwise, read the task-brief template at assets/task-brief.md and write one
-small brief in a user-visible repository location. For a feature, the brief is
-`changes/<id>/proposal.md` from `tinysdd change new`; see whole-workflow.md. Follow an existing
-convention; if none exists, propose docs/tasks/<change-name>.md. Do not create
-a parallel set of requirements, design and planning documents for the same
-small change.
+For one small change, use an existing approved brief when it still matches the
+request and code. Otherwise, read the task-brief template at assets/task-brief.md
+and write one small brief in a user-visible repository location. Follow an
+existing convention; if none exists, propose docs/tasks/<change-name>.md. Do not
+create a parallel set of requirements, design and planning documents for the
+same small change. For a feature, the brief is `changes/<id>/proposal.md` from
+the proposal template, written after `tinysdd change new`; see
+whole-workflow.md.
 
 Give a new brief the template's optional "For the operator" section: under the
 labels "What gets built:" and "Done when:", a few bullets in plain product
@@ -138,8 +139,9 @@ manifest under .tinysdd/tasks/ when exact repository facts would prevent
 rediscovery: public signatures, schemas, invariants, acceptance assertions,
 callers or immediate dependency direction. Select exact line ranges and state
 why each is needed; do not dump a directory, write a hidden summary or copy
-controller state. Register it with task add --context; approval binds the
-manifest and cited lines. Read the resulting compiled-context artifact during
+controller state. On the small-change path, register it with task add --context;
+approval binds the manifest and cited lines. For a feature, each slice has its
+own context.json; see whole-workflow.md. Read the resulting compiled-context artifact during
 review if the worker used it.
 
 Always include lint rules that commonly bite in the slice, and for any

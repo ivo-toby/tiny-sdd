@@ -2,6 +2,21 @@
 
 Status: draft
 
+## For the operator
+
+Optional. A few plain bullets for the person who approves this brief and may not
+know the code: the product, not the process. No file paths, internal names or
+TinySDD terms. If you cannot state the change plainly, delete the section. Keep
+the two labels as they are.
+
+What gets built:
+
+- <One plain sentence on what exists or behaves differently afterwards.>
+
+Done when:
+
+- <One plain sentence on how the operator can tell it works.>
+
 ## Outcome
 
 State the observable behavior this change should add or change. Include the
@@ -31,9 +46,11 @@ out-of-scope boundary.
 ## Requirements
 
 Use stable slug IDs because delta and integration descriptors reference them.
+A slug uses only lowercase letters, digits, `-` and `_`, for example
+`greet-rejects-empty`.
 
-- R-<id>: <observable requirement with success and rejection behavior>.
-- R-<id>: <preserved state or compatibility requirement>.
+- <requirement-slug>: <observable requirement with success and rejection behavior>.
+- <requirement-slug>: <preserved state or compatibility requirement>.
 
 ## Acceptance criteria
 

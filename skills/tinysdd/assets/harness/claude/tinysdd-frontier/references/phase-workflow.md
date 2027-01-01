@@ -174,7 +174,7 @@ change filesystem types, edit preparation or protected inputs, bypass freshness,
 or use arbitrary commands in the inference sandbox. Report actual extra paths
 to the reviewer.
 
-Run the validator, then register with the change commands (step d of
+Run the validator, then register with the change commands (step e of
 [whole-workflow.md](../../../../../references/whole-workflow.md)):
 
     tinysdd --project "$TARGET_PROJECT" change validate \

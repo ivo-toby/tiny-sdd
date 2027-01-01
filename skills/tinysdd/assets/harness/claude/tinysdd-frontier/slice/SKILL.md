@@ -98,7 +98,6 @@ lists by hand. If `change register` cannot run, use the fallback in
 [phase-workflow.md](../references/phase-workflow.md#fallback-manual-registration).
 Task approval remains the existing implement gate and must be obtained
 separately with `tinysdd task approve`.
-implement gate and must be obtained separately.
 
 After normal task approval and accepted prerequisites, export with the installed
 CLI if a foreign harness needs a portable bundle. Export does not run

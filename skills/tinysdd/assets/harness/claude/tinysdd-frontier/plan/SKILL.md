@@ -5,7 +5,8 @@ description: Turn reviewed TinySDD requirements and verified research excerpts i
 
 # TinySDD plan
 
-Use this skill after research is current. The plan consumes the retained,
+Use this skill after research is current, or after research was skipped with its
+one-sentence reason. The plan consumes the retained,
 verified excerpts; it is not permission to rediscover the repository or
 invent missing facts. It writes #20 preparation artifacts and stops before task
 registration or implementation.

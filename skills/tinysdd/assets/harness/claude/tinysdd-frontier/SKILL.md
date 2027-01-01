@@ -39,12 +39,14 @@ before specify. It governs the optional `change.constitution` reference, exact
 approval record and amendment workflow; it does not create a new task or phase
 approval.
 
-After the constitution entry check, follow the phase skills in order:
+Follow the phases in this order:
 
+0. Setup, the constitution check and worker configuration: see step 0 of
+   [whole-workflow.md](../../../../references/whole-workflow.md).
 1. [specify](specify/SKILL.md) asks one question per turn, then writes the brief
    with `tinysdd change new`. The operator approves the brief with `change approve`.
 2. [research](research/SKILL.md) retains exact cited excerpts, dependency facts
-   and UNKNOWNs.
+   and UNKNOWNs. When research is not needed, it writes one sentence saying why.
 3. [plan](plan/SKILL.md) writes the design, its feature checks and the spec
    deltas. The operator approves the design with `change approve`, or skips it
    with `change skip`.
@@ -147,7 +149,7 @@ zero or an estimate. Do not silently recount a frozen feature snapshot.
 ## Foreign harness handoff
 
 Prepare and approve the normal TinySDD artifacts before a foreign harness
-consumes a slice. Follow steps d and e of
+consumes a slice. Follow steps e and f of
 [whole-workflow.md](../../../../references/whole-workflow.md). In short, with
 the target project selected explicitly:
 
