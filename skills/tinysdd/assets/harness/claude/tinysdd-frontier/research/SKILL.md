@@ -34,6 +34,9 @@ and line range. Record unresolved claims as UNKNOWN. A research artifact must
 make it possible for another agent to verify the same bytes; prose summaries
 without citations are not research evidence.
 
+Write the facts, or `Research skipped: REASON.`, to `changes/ID/research.md`.
+The manifest is only for the optional phase gate.
+
 Create the existing context-manifest shape:
 
 ~~~json

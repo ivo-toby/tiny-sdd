@@ -5,7 +5,7 @@
   ],
   "resources": [
     {
-      "path": "src/example-entrypoint.mjs",
+      "path": "src/entrypoint.mjs",
       "startLine": 1,
       "endLine": 40,
       "purpose": "Existing real entrypoint and interface used by the feature integration test."

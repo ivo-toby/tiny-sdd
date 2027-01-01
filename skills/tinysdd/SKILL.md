@@ -195,8 +195,10 @@ engagement semantics. Do not extend this meaning to them or invent one.
 
 Show new product decisions and task boundaries to the operator. Follow actual
 approval or delegated authority; a label in a file is not authorization.
-Delegation can cover routine progression and bounded revisions, but not new
-product meaning or external effects. Record its scope and stopping condition.
+Delegation can cover bounded candidate revisions, but not new product meaning or
+external effects. Record its scope and stopping condition. For a feature,
+whole-workflow.md limits delegation to candidate revisions. Approvals, apply and
+accept always need their own yes.
 Without applicable delegation, ask for
 approval and wait before implementation. If repository policy requires separate
 test approval, obtain that too.
@@ -244,9 +246,9 @@ failure. Do not weaken an expected result merely because the implementation
 disagrees. If a source or expected result is wrong, explain the contradiction
 and revise the brief with the user before proceeding.
 
-Inspect worker patches, including out-of-scope changes, and verify in an
-appropriate disposable environment before applying them. Never execute
-generated code in a credential-bearing inference environment. Worker-observed
+Inspect worker patches, including out-of-scope changes, and verify them with
+`tinysdd task verify` before applying them. Never execute generated code in a
+credential-bearing inference environment. Worker-observed
 checks are labelled `acceptanceEvidence: false`; treat checks as unrun for
 acceptance until `tinysdd task verify --id ID --run RUN_ID` has run them
 independently against that run's candidate (host check runner, recorded with
