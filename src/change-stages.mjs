@@ -680,7 +680,8 @@ export async function confirmChangeAcceptance(projectRoot, options = {}) {
     const view = await inspect(root, id, state, events);
     for (const doc of CHANGE_DOCUMENTS) {
       const current = view.documents[doc];
-      if (current.state === 'approved' || (current.state === 'skipped' && current.files.length === 0)) continue;
+      // A skipped document is settled, as it is for register; its changed files are listed like any shared document.
+      if (settled(current)) continue;
       if (current.state === 'stale') {
         throw tinyError('CHANGE_DOC_STALE', `${doc} changed after it was approved; approve its current digest ${current.digest} before confirming`, { doc, state: current.state, digest: current.digest });
       }

@@ -209,3 +209,50 @@ test('change confirm prints one JSON object, and the help lists change confirm w
     await cleanup(root);
   }
 });
+
+// The fixture with its design skipped: the brief and slices approved, the design files still present.
+async function acceptedSkippedDesignFixture() {
+  const root = await fixtureProject();
+  await approveDoc(root, 'brief');
+  await ok(root, 'change', 'skip', '--id', ID, '--doc', 'design', '--by', 'operator', '--reason', 'small change');
+  await approveDoc(root, 'slices');
+  await ok(root, 'change', 'register', '--id', ID);
+  for (let pass = 0; pass < 10; pass += 1) {
+    const pending = (await controllerStatus(root)).tasks.filter((task) => task.status !== 'accepted' && task.blockedBy.length === 0);
+    for (const task of pending) await accept(root, task.id);
+  }
+  return root;
+}
+
+test('a skipped design is settled for change confirm, as it is for register', async () => {
+  const root = await acceptedSkippedDesignFixture();
+  try {
+    // The proposal is a shared document too: edit it, approve the brief again, then confirm.
+    await writeFile(join(root, `${CHANGE_DIR}/proposal.md`), `${await readFile(join(root, `${CHANGE_DIR}/proposal.md`), 'utf8')}\nrevised\n`);
+    await approveDoc(root, 'brief');
+    const view = await changeStatus(root);
+    assert.equal(view.documents.design.state, 'skipped');
+    assert.equal(view.confirmation.tasks.length, 6);
+    const done = await ok(root, ...confirmArgs(view.confirmation.digest));
+    assert.equal(done.confirmed.length, 6);
+    assert.deepEqual(done.confirmed.map((item) => item.status), Array(6).fill('accepted'));
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('an edited design.md of a skipped design is a shared change in the list, and confirming it needs no design approval', async () => {
+  const root = await acceptedSkippedDesignFixture();
+  try {
+    await editDesign(root, '\nrevised after the skip\n');
+    const view = await changeStatus(root);
+    assert.equal(view.documents.design.state, 'skipped');
+    assert.equal(view.confirmation.tasks.length, 6);
+    assert.ok(view.confirmation.tasks.every((item) => item.documents.some((doc) => doc.path === `${CHANGE_DIR}/design.md`)));
+    const done = await ok(root, ...confirmArgs(view.confirmation.digest));
+    assert.equal(done.confirmed.length, 6);
+    assert.equal((await controllerStatus(root)).tasks.filter((task) => task.status === 'accepted').length, 6);
+  } finally {
+    await cleanup(root);
+  }
+});
