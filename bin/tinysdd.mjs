@@ -1096,11 +1096,14 @@ async function run(argv) {
     worker: parsed.values.worker,
     workerReason: parsed.values['worker-reason'],
   });
-  else if (parsed.command === 'task' && parsed.subcommand === 'approve') data = await approveTask(project, {
-    id: parsed.values.id,
-    by: parsed.values.by,
-    reason: parsed.values.reason,
-  });
+  else if (parsed.command === 'task' && parsed.subcommand === 'approve') {
+    data = await approveTask(project, {
+      id: parsed.values.id,
+      by: parsed.values.by,
+      reason: parsed.values.reason,
+    });
+    presentation = 'task-approve';
+  }
   else if (parsed.command === 'task' && parsed.subcommand === 'packet') data = await resolveTaskPacket(project, parsed.values.id);
   else if (parsed.command === 'task' && parsed.subcommand === 'apply') data = await applyTask(project, {
     id: parsed.values.id,
@@ -1304,20 +1307,36 @@ function describeTask(task) {
   return task.status ?? 'registered';
 }
 
-// One stable reason code with the path, paths or task it names, when it names one.
-function describeReason(reason) {
-  if (reason.paths !== undefined) return `${reason.code} (${reason.paths.join(', ')})`;
-  if (reason.path !== undefined) return `${reason.code} ${reason.path}`;
-  if (reason.task !== undefined) return `${reason.code} ${reason.task}`;
-  return reason.code;
+// One cause that makes an accepted slice stale, in words. The slice's own brief is
+// named `brief`; a shared document is named by its place in the change folder.
+function describeCause(reason) {
+  switch (reason.code) {
+    case 'approval': return 'approved again';
+    case 'brief': return 'brief changed';
+    case 'context': return 'context changed';
+    case 'checks': return 'checks changed';
+    case 'shape': return 'task shape changed';
+    case 'dependency': return `dependency ${reason.task} is not current`;
+    case 'evidence': return 'evidence changed';
+    case 'candidate': return `candidate files changed (${reason.paths.join(', ')})`;
+    case 'slice-tests': return 'slice test review changed';
+    case 'shared': return `${reason.path.replace(/^changes\/[^/]+\//u, '')} changed`;
+    case 'protected': return reason.path === undefined ? 'protected files changed' : `${reason.path} changed`;
+    default: return reason.path === undefined ? reason.code : `${reason.path} changed`;
+  }
 }
 
-// Names the reasons the acceptance is not current, the changed files, and whether `change confirm` can settle it.
+// The causes that make the slice stale, then the one next step. Kept sibling files
+// and confirmed documents are not causes; --json still lists every file.
 function describeStaleAcceptance(stale) {
-  const files = stale.files.map((file) => `${file.path} (${file.kind})`);
-  const reasons = stale.reasons.map(describeReason);
-  const tail = stale.confirmable ? 'change confirm can settle it, on the operator\'s decision' : 'not settled by change confirm';
-  return `reasons: ${reasons.join('; ')}${files.length > 0 ? `; files: ${files.join(', ')}` : ''}; ${tail}`;
+  const own = stale.reasons.filter((reason) => reason.settles !== true);
+  const causes = (own.length > 0 ? own : stale.reasons).map(describeCause);
+  const next = stale.confirmable && stale.reasons.some((reason) => reason.code === 'shared')
+    ? 'confirm it with change confirm, on the operator\'s decision'
+    : stale.reasons.some((reason) => reason.code === 'approval')
+      ? 'review the slice again'
+      : 'approve and review it again, on the operator\'s decision';
+  return `${causes.join('; ')}; ${next}`;
 }
 
 function describeStatusTask(task) {
@@ -1472,6 +1491,13 @@ function writeResult(result, json) {
     renderStatusTree(result.data);
     return;
   }
+  if (result.presentation === 'task-approve') {
+    // An accepted slice approved again must be reviewed again before it is accepted.
+    const again = result.data.task.review?.verdict === 'accepted' ? '; it must be reviewed again' : '';
+    process.stdout.write(`${result.data.task.id}: ${describeTask(result.data.task)}${again}\n`);
+    for (const warning of result.data.sizing?.warnings ?? []) process.stderr.write(`Warning: ${warning}\n`);
+    return;
+  }
   if (result.presentation === 'task-verify') {
     renderTaskVerify(result.data);
     if (!result.ok) process.stderr.write(`ERROR [${result.error.code}] ${result.error.message}\n`);
@@ -1538,7 +1564,7 @@ function writeResult(result, json) {
     }
     if (report.confirmation.refused.length > 0) {
       process.stdout.write(`  accepted slices not settled by change confirm:\n`);
-      for (const item of report.confirmation.refused) process.stdout.write(`    ${item.id}: ${item.reasons.map(describeReason).join('; ')}\n`);
+      for (const item of report.confirmation.refused) process.stdout.write(`    ${item.id}: ${item.reasons.map(describeCause).join('; ')}\n`);
     }
     return;
   }
@@ -1552,7 +1578,7 @@ function writeResult(result, json) {
   if (result.presentation === 'change-confirm') {
     const report = result.data;
     process.stdout.write(`Change ${report.id}: confirmed ${report.confirmed.length} accepted slice(s) for ${report.digest} (${report.confirmed.map((item) => `${item.id} ${item.status}`).join(', ') || 'none'}).\n`);
-    for (const item of report.refused) process.stdout.write(`Not confirmed: ${item.id} (${item.status}): ${item.reasons.map(describeReason).join('; ')}\n`);
+    for (const item of report.refused) process.stdout.write(`Not confirmed: ${item.id} (${item.status}): ${item.reasons.map(describeCause).join('; ')}\n`);
     return;
   }
   if (result.presentation === 'change-skip') {

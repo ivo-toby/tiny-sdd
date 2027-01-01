@@ -288,7 +288,7 @@ test('change status prints no confirmation header when only refused slices exist
     const human = await exec(process.execPath, [cli, '--project', root, 'change', 'status', '--id', ID], { env });
     assert.doesNotMatch(human.stdout, /waiting for a confirmation/u);
     assert.match(human.stdout, /accepted slices not settled by change confirm:/u);
-    assert.match(human.stdout, /broker-s3: candidate \(src\/s3-backend\.mjs, /u);
+    assert.match(human.stdout, /broker-s3: candidate files changed \(src\/s3-backend\.mjs, /u);
   } finally {
     await cleanup(root);
   }
@@ -310,6 +310,27 @@ test('an old copy with no run of its own task is taken from a run of a sibling s
     const runId = copy.path.split('/')[2];
     const owner = JSON.parse(await readFile(join(root, '.tinysdd', 'runs', runId, 'result.json'), 'utf8')).taskId;
     assert.notEqual(owner, 'broker-s1');
+  } finally {
+    await cleanup(root);
+  }
+});
+
+test('the human status names only the causes that make an accepted slice stale, and one next step', async () => {
+  const root = await acceptedFixture();
+  try {
+    await editDesign(root, 'a shared edit\n');
+    const env = { ...process.env, TYPESAFE_API_KEY: 'stub' };
+    const status = await exec(process.execPath, [cli, '--project', root, 'status', '--feature', ID], { env });
+    const staleLines = status.stdout.split('\n').filter((line) => line.includes('(stale: '));
+    assert.ok(staleLines.length > 0);
+    for (const line of staleLines) {
+      assert.ok(line.includes('(stale: design.md changed; confirm it with change confirm, on the operator\'s decision)'), line);
+      assert.doesNotMatch(line, /sibling|files:|reasons:/u);
+    }
+
+    // A new approval of an accepted slice says it must be reviewed again.
+    const approved = await exec(process.execPath, [cli, '--project', root, 'task', 'approve', '--id', 'broker-s1', '--by', 'operator', '--reason', 'again'], { env });
+    assert.match(approved.stdout, /^broker-s1: .*; it must be reviewed again$/mu);
   } finally {
     await cleanup(root);
   }

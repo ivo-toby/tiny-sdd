@@ -1054,7 +1054,7 @@ export async function acceptedPreparationChanges(projectRoot, task, currentRecor
 // where the stored data names one, the path. Reported together, not just the first.
 // The candidate reason names the candidate files the acceptance covers: the changed
 // one is among them, and the stored digest does not say which.
-function acceptanceReasons({ task, approval, briefDigest, checksDigest, compiledContext, dependencyAcceptances, shapeBindsApproval, evidenceDigest, allowedDigest, coreBase, sliceReviewFresh, changes, protectMatchesApproval }) {
+function acceptanceReasons({ task, approval, briefDigest, checksDigest, compiledContext, dependencyAcceptances, shapeBindsApproval, evidenceDigest, allowedDigest, coreBase, sliceReviewFresh, changes, protectMatchesApproval, confirmableDependencies }) {
   const review = task.review;
   const reasons = [];
   if (!approval || review.approvalDigest !== approval.approvalDigest) reasons.push({ code: 'approval' });
@@ -1064,7 +1064,9 @@ function acceptanceReasons({ task, approval, briefDigest, checksDigest, compiled
   if (!shapeBindsApproval) reasons.push({ code: 'shape' });
   for (const dependency of task.dependsOn) {
     const bound = Object.hasOwn(approval?.dependencyAcceptances ?? {}, dependency) && approval.dependencyAcceptances[dependency] === dependencyAcceptances[dependency];
-    if (!bound) reasons.push({ code: 'dependency', task: dependency });
+    // A dependency that the same confirmation settles is named with settles, so a
+    // reader can leave it out; it is not a cause of its own.
+    if (!bound) reasons.push(confirmableDependencies.has(dependency) ? { code: 'dependency', task: dependency, settles: true } : { code: 'dependency', task: dependency });
   }
   if (review.evidenceDigest !== evidenceDigest) reasons.push({ code: 'evidence', path: review.evidence });
   // The candidate is only read when the rest of the approval binds; otherwise it is not known.
@@ -1240,6 +1242,7 @@ async function inspectTaskUncached(projectRoot, state, task, nextSeen, cache) {
         sliceReviewFresh,
         changes,
         protectMatchesApproval,
+        confirmableDependencies: new Set(dependencyStates.filter((item) => item.acceptanceDigest === undefined && item.confirmable === true).map((item) => item.id)),
       }),
     }
     : undefined;
