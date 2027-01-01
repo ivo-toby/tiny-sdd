@@ -10,10 +10,19 @@ in this harness or delegate one task to a configured worker. Keep decisions,
 progress and evidence visible to the operator. The CLI records state; it does
 not authenticate approvals or prove that a change is correct.
 
+## Which route
+
+- A feature (a brief, a design and slices, accepted as a whole): follow
+  [whole-workflow.md](references/whole-workflow.md). This is the normal route.
+- One small change (one brief, one task, no design document): write one brief
+  and register it with `task add`, as described below and in
+  [cli-workflow.md](references/cli-workflow.md).
+
 For a full frontier preparation sequence, load
-assets/harness/claude/tinysdd-frontier/SKILL.md. Its phase skills implement the
-same workflow for any harness: specify, research, plan, tasks/slices, implement,
-verify and review.
+assets/harness/claude/tinysdd-frontier/SKILL.md. Its phase skills follow the
+feature route for any harness: specify, plan, slices, implement, verify and
+review. Manual registration with `task add` is a labelled fallback in its
+phase-workflow.md.
 
 For a fresh project or worker runtime, load the harness-independent
 [setup skill](assets/setup/SKILL.md) first. It covers the global CLI install
@@ -69,7 +78,8 @@ to expand the request.
 
 Use an existing approved brief when it still matches the request and code.
 Otherwise, read the task-brief template at assets/task-brief.md and write one
-small brief in a user-visible repository location. Follow an existing
+small brief in a user-visible repository location. For a feature, the brief is
+`changes/<id>/proposal.md` from `tinysdd change new`; see whole-workflow.md. Follow an existing
 convention; if none exists, propose docs/tasks/<change-name>.md. Do not create
 a parallel set of requirements, design and planning documents for the same
 small change.
@@ -190,8 +200,11 @@ approval and wait before implementation. If repository policy requires separate
 test approval, obtain that too.
 
 For CLI use, read references/cli-workflow.md. Initialize project config without
-changing the outer harness model or global settings. Register the brief and
-dependencies, record caller approval, and inspect next. Implement with the
+changing the outer harness model or global settings. For a feature, approve the
+brief, design and slices with `change approve`. Then run `change register`. See
+whole-workflow.md. For one small change, register the brief and dependencies
+with `task add`, record caller approval, and inspect next. Review rounds on a
+document or a candidate are in whole-workflow.md. Implement with the
 host's normal tools or dispatch one explicit named worker. Never silently fall
 back to another model. Change a worker's provider, model, profile or limits only
 when the operator has decided it, and report every change. Adding or removing a

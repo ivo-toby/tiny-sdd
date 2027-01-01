@@ -85,27 +85,19 @@ argument project-relative; the validator rejects an absolute change path:
     tinysdd --project "$TARGET_PROJECT" change validate \
       --change "$CHANGE_RELATIVE" --ready --json
 
-Read the complete registrationPlan. Set the three `*_SOURCE_RELATIVE` values
-from the selected slice descriptor's actual `brief`, `context` and `checks`
-paths; a slice folder need not match its `id`. Materialize exact bytes at the
-printed target paths. Register each dependency first and pass every
-plan allow, protect, preparation and dependsOn value to task add. Do not
-shorten a plan list or add an approval flag:
+Read the complete registrationPlan. Run review rounds on the slices. When they
+are clean, and the operator has approved the slice documents with
+`tinysdd change approve --id FEATURE --doc slices --by OPERATOR --digest DIGEST`,
+register the tasks:
 
-    mkdir -p "$TASK_ROOT"
-    cp "$TARGET_PROJECT/$BRIEF_SOURCE_RELATIVE" "$TASK_ROOT/$SLICE_ID.md"
-    cp "$TARGET_PROJECT/$CONTEXT_SOURCE_RELATIVE" "$TASK_ROOT/$SLICE_ID.context.json"
-    cp "$TARGET_PROJECT/$CHECKS_SOURCE_RELATIVE" "$TASK_ROOT/$SLICE_ID.checks.json"
-    tinysdd --project "$TARGET_PROJECT" task add \
-      --id "$SLICE_ID" --feature FEATURE \
-      --brief "$TASK_ROOT_RELATIVE/$SLICE_ID.md" \
-      --context "$TASK_ROOT_RELATIVE/$SLICE_ID.context.json" \
-      --checks "$TASK_ROOT_RELATIVE/$SLICE_ID.checks.json" \
-      --allow PLAN_ALLOW --protect PLAN_PROTECT \
-      --preparation PLAN_PREPARATION --depends-on PLAN_DEPENDS
+    tinysdd --project "$TARGET_PROJECT" change register --id FEATURE
 
-Use the actual operator attribution and reason. Omit --depends-on when the plan
-entry is empty. The validator is read-only. Task approval remains the existing
+`change register` creates one task per slice, dependencies first, and copies
+the brief, context and checks for each one. Do not copy files or shorten the plan
+lists by hand. If `change register` cannot run, use the fallback in
+[phase-workflow.md](../references/phase-workflow.md#fallback-manual-registration).
+Task approval remains the existing implement gate and must be obtained
+separately with `tinysdd task approve`.
 implement gate and must be obtained separately.
 
 After normal task approval and accepted prerequisites, export with the installed

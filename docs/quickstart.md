@@ -187,8 +187,11 @@ The suite stubs the semantic-gate judge; without `TYPESAFE_API_KEY` set, five
 semantic-gate tests fail before the stub is called.
 
 `tinysdd --help` lists the commands grouped by phase with one-line
-descriptions and the normal flow (`setup → init → task add → task approve →
-worker start → worker status → task apply → task review`). Every command has
+descriptions and a short flow (`setup → init → task add → task approve →
+worker start → worker status → task apply → task review`). That flow is the
+small-change path. For a feature with a brief, a design and slices, follow the
+[whole workflow](../skills/tinysdd/references/whole-workflow.md): `change new`,
+the approvals, `change register`, then the same task steps for each slice. Every command has
 its own help with usage, flag meanings and defaults, and an example:
 `tinysdd worker stop --help` or `tinysdd help worker stop`.
 
@@ -267,6 +270,10 @@ session or restart the harness, then use the direct
 [TinySDD skill path](../skills/tinysdd/SKILL.md).
 
 ### Change stages: brief, design and slices (#256)
+
+The [whole workflow](../skills/tinysdd/references/whole-workflow.md) covers the
+interview, the review rounds and the worker steps around these commands. The
+commands below are its document steps.
 
 A feature is a `changes/<id>/` directory. Its progress is derived, never stored:
 `idea` (the change exists, no `proposal.md`), then the first of `brief`,
@@ -394,6 +401,9 @@ below); do not infer plan approval elsewhere or #38 engagement semantics. Record
 observed frontier usage through the existing canonical phases and mark missing
 telemetry UNKNOWN, never zero.
 
+This is the small-change path: one brief, one task. For a feature with several
+slices, use the whole workflow instead.
+
 The first controller sequence is:
 
 ```sh
@@ -430,7 +440,8 @@ Read the selected slice descriptor's actual `brief`,
 `context` and `checks` paths; do not derive a source folder from its ID. Before
 registering each slice, copy those exact descriptor bytes to the fixed target
 task paths shown by the plan, then use those paths for `task add` and approval.
-For example:
+For an approved change, `change register` does this for you. The steps below are
+the fallback. For example:
 
 ```sh
 mkdir -p "$TASK_ROOT"

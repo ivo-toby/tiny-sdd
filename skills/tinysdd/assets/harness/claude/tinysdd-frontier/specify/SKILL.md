@@ -24,8 +24,8 @@ proposed decisions and UNKNOWN facts in separate sections. An UNKNOWN must say
 which check or operator decision would resolve it. Do not convert a familiar
 pattern or a model suggestion into a requirement.
 
-Write one proposal at changes/<change-id>/proposal.md using the proposal
-template. Give every requirement and acceptance criterion a stable slug or ID
+Create the change first with `tinysdd change new --id ID --title TEXT`. Then
+write changes/<change-id>/proposal.md using the proposal template. Give every requirement and acceptance criterion a stable slug or ID
 because the delta and integration descriptors refer to those IDs. Describe:
 
 - observable success, rejection and preserved state;
@@ -34,13 +34,18 @@ because the delta and integration descriptors refer to those IDs. Describe:
 - exact sources, callers and checks;
 - questions whose answers would change behavior.
 
-Ask the operator one coherent clarification batch when answers affect product
-meaning, acceptance, permissions, or data preservation. Keep the unanswered
-items visible; do not silently choose a default. Strong review of the proposal
+Ask the operator one question per turn when answers affect product meaning,
+acceptance, permissions, or data preservation. Give two to four real
+alternatives, and add "You decide and write it down". Stop when enough is known,
+at most 8 questions by default. The operator can stop at any time. Keep the
+unanswered items visible under "Open questions"; do not silently choose a
+default. See step a of [the whole workflow](../../../../../references/whole-workflow.md). Strong review of the proposal
 is a conversation decision, not a frontmatter flag.
 
 Finish this phase with the proposal path, source citations, unresolved
-UNKNOWNs, proposed decisions and the exact checks still needed. Do not write
+UNKNOWNs, proposed decisions and the exact checks still needed. Run review rounds
+on the proposal. The operator approves it with `tinysdd change approve --id ID
+--doc brief --by OPERATOR --digest DIGEST`, and not before. Do not write
 design.md, deltas, slice descriptors, implementation code or tests in this
 phase. If the requested change is larger than a bounded feature, return to the
 operator with the concrete split or scope decision required.
