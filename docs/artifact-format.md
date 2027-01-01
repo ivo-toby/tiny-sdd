@@ -453,5 +453,31 @@ deviation gate; normal review, approval freshness and operator acceptance remain
 the authority for applying and accepting a candidate.
 #28 owns phase gates and enforcing the revised feature-check prerequisite;
 #30 spec merge/archive, #38 engagement levels, #39 plan-level approval. None is
-silently implemented here. Live #40/provider work and #32/#8 evidence contracts
+silently implemented here, with one exception decided by the operator on
+2026-12-06 and implemented in #256: for the brief, design and slices documents
+of a change only, an approval binds the exact bytes of the document and any later
+change makes it stale (see "Change stages" below). Plan-level approval for
+anything else stays open. Live #40/provider work and #32/#8 evidence contracts
 must be coordinated for #81; current offline foundations do not complete them.
+
+## Change stages (#256)
+
+`tinysdd change new|list|status|approve|skip|register` track a change through
+three documents. The stage is derived: `idea` (no `proposal.md`), then the first
+of `brief`, `design`, `slices` that is not approved or skipped, then `build` (all
+slices registered as tasks labelled with the change id) and `accepted` (a
+`feature accept` event covers those tasks). Documents are `brief`
+(`proposal.md`), `design` (`design.md` and `feature-checks.json`) and `slices`
+(`change.json` and every file under `slices/`; `deltas/` is not covered). A
+document is `missing`, `draft`, `approved`, `stale` or `skipped`; only the design
+can be skipped.
+
+An approval records `{ kind, digest, by, approvedAt }` in controller state
+(`changeApprovals` in `.tinysdd/runs/controller.json`, an optional key), never in
+a source document, and binds the digest of the exact bytes: SHA-256 of
+`<path>\0<file sha256>\n` lines in path order. `change.json` must keep the
+proposal, design, feature checks and every slice file inside `changes/<id>/`, so
+that an edit to any file the approval relies on makes it stale. `change register`
+registers the slices through the existing `addTask` in dependency order; it
+grants no task approval, review or acceptance. See the quickstart for the
+commands and refusal codes.

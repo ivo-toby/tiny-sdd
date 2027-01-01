@@ -214,12 +214,84 @@ configured one.
 Negative assessments use only an explicit bounded revision policy; every
 positive assessment requires independent strong review of identical bytes;
 exhaustion escalates. Thresholds and uncertain/unavailable routes have no
-implicit defaults. Do not infer #39 plan approval or #38 engagement semantics.
+implicit defaults. #39 is decided only for the three change documents (see
+"Change stages" below); do not infer plan approval elsewhere or #38 engagement semantics.
 Record observed frontier usage only with the existing canonical usage phases;
 missing telemetry is UNKNOWN, never zero.
 
+### Change stages: brief, design and slices (#256)
+
+A feature is a `changes/<id>/` directory. Its progress is derived, never stored:
+`idea` (the change exists, no `proposal.md`), then the first of `brief`,
+`design`, `slices` that is not approved or skipped, then `build` (all slices
+registered as tasks) and `accepted` (an existing `feature accept` event covers
+the change's tasks). Editing a document after it was approved makes the approval
+`stale` and moves the stage back to that document.
+
+| Document | Files (exact bytes) |
+| --- | --- |
+| `brief` | `changes/<id>/proposal.md` |
+| `design` | `changes/<id>/design.md`, `changes/<id>/feature-checks.json` |
+| `slices` | `changes/<id>/change.json` and every file under `changes/<id>/slices/` |
+
+Per document the state is `missing`, `draft`, `approved`, `stale` or `skipped`.
+Its digest is the SHA-256 of the lines `<project-relative path>\0<file sha256>\n`
+in path order, so any edit, new file or removal changes it. `deltas/` is not part
+of any digest. `change.json` must name `proposal.md`, `design.md`,
+`feature-checks.json` and all slice files inside the change directory; approval
+of `slices` is refused otherwise, since an edit elsewhere could not make it stale.
+
+```sh
+tinysdd change new --id reservations --title "Table reservations"
+tinysdd --json change list
+tinysdd --json change status --id reservations
+tinysdd change approve --id reservations --doc brief --by operator --digest "$DIGEST"
+tinysdd change skip --id reservations --doc design --by operator --reason "small change"
+tinysdd change approve --id reservations --doc slices --by operator --digest "$DIGEST"
+tinysdd change register --id reservations
+tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
+```
+
+- `change new` writes `change.json` (a skeleton with empty lists, so `change
+  validate` refuses it until it is filled in) and `title.txt`. No document is
+  created. `archive` is not a valid id; `changes/archive/` is skipped by `list`.
+- `change list` is cheap (no validation, no context compilation) and never fails
+  as a whole because one change is broken: that change appears with
+  `"valid": false` and an `error` code and message.
+- `change status --json` gives each document's `state`, `digest`, `files`,
+  `approval`, `skip` and, for a draft or stale document, `approvable`
+  (`{ ok: true }` or the code and message `approve` would refuse with). Pass
+  `documents.<doc>.digest` back to `change approve --digest` exactly as shown.
+- `change approve` records the approval only if the files still hash to
+  `--digest`, the document exists and validates (brief and design: non-empty,
+  and `feature-checks.json` parses; slices: `change validate --ready`), and the
+  previous document is approved or skipped. Approving what is already approved
+  with the same digest changes nothing (`alreadyApproved: true`).
+- `change skip` is only for the design and needs the brief approved. A skip
+  binds nothing; approving the design later replaces it.
+- `change register` registers every slice as a task labelled with the change id,
+  dependencies first, copying brief, context and checks to
+  `.tinysdd/tasks/<slice>.*` as in the manual steps below. It is refused while
+  any document is not approved or skipped (`CHANGE_DOC_NOT_APPROVED`) or is stale
+  (`CHANGE_DOC_STALE`), and when a slice id is already a task of another feature
+  (`CHANGE_TASK_CONFLICT`, nothing registered). Slices that are already tasks are
+  left alone, so a rerun after a failure registers the rest. It never approves a
+  task: each one still needs `task approve`, and review, apply and `feature
+  accept` keep their authority.
+- Approvals are controller state in `.tinysdd/runs/controller.json` under the
+  optional `changeApprovals` key, written only by these commands. No source
+  document carries an approval flag.
+- A skipped design still needs `design.md` and `feature-checks.json` to exist,
+  because `change.json` names them and the validator reads them.
+- `accepted` is derived from the latest `feature accept` event whose task list
+  still equals the change's tasks; whether that acceptance is still fresh is
+  `feature report`'s answer.
+
+### Validating and registering a change by hand
+
 For a portable change descriptor, validate the bounded preparation and print a
-read-only topological registration plan:
+read-only topological registration plan (`change register` automates the copy and
+`task add` steps for an approved change):
 
 ```sh
 CHANGE_ROOT_RELATIVE=changes/example

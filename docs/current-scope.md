@@ -63,7 +63,8 @@ GitHub issues track open work. In short, `main` has:
 Open as of this date: the end-to-end and live experiments (#110–#117) and
 benchmark calibration (#33); bugs #179, #180, #190, #206 and #209;
 enhancements #191 and #201; and the product decisions on engagement levels (#38) and
-plan-level approval (#39). Live Pi, OpenCode, bubblewrap and Seatbelt behavior
+plan-level approval beyond the brief, design and slices of a change (#39; decided
+for those three, see the quickstart). Live Pi, OpenCode, bubblewrap and Seatbelt behavior
 of several recent changes is unverified; see the section 3.7 table in
 [worker-runtime-next.md](worker-runtime-next.md).
 
