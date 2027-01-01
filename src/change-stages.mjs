@@ -504,14 +504,17 @@ export async function changeStatus(projectRoot, options = {}) {
   }
   // A re-cut plan that the registered tasks do not follow yet: name the next step, even when every document is approved.
   const differences = await planDifferences(root, id);
-  if (differences !== null && differences.updates.length + differences.named.length + differences.news.length > 0) {
+  // Before the first registration every slice is new; that is no difference from registered tasks.
+  const anyRegistered = view.registration.registered.length > 0 || (differences?.named.length ?? 0) > 0;
+  if (differences !== null && anyRegistered && differences.updates.length + differences.named.length + differences.news.length > 0) {
     view.registration.differences = {
       digest: differences.digest,
       open: differences.updates.map((item) => item.id),
       named: differences.named.map((item) => ({ id: item.id, status: item.status })),
       news: differences.news,
     };
-    view.next = 'register';
+    // An accepted difference alone is nothing `change register` can resolve, so it must not hide the next step.
+    if (differences.updates.length + differences.news.length > 0 || differences.named.some((item) => item.status !== 'accepted' && item.accepted !== true)) view.next = 'register';
   }
   return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, ...view, confirmation: await confirmationView(root, state, id) };
 }

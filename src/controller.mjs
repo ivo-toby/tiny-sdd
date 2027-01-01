@@ -1902,6 +1902,17 @@ function planShape(item, existing) {
   });
 }
 
+const openDependents = (state, id) => Object.values(state.tasks).filter((other) => !other.closure && other.dependsOn.includes(id)).map((other) => other.id).sort();
+
+// `task supersede` is named only when it would be accepted: it refuses a current
+// acceptance and a task that open tasks still wait for.
+async function replaceAccepted(root, state, task, prefix) {
+  if ((await inspectTask(root, state, task)).status === 'accepted') return { message: `${prefix}; further work for it needs a slice with a new id`, command: null };
+  const waiting = openDependents(state, task.id);
+  if (waiting.length > 0) return { message: `${prefix}; it cannot be superseded while ${waiting.join(', ')} wait for it`, command: null };
+  return { message: prefix, command: `tinysdd task supersede --id ${task.id} --with NEW_ID --by OPERATOR --reason TEXT` };
+}
+
 // Read-only. `plan` is the registration plan of the change; `sources` maps each
 // slice id to its brief, context and checks text and its own protect entries.
 // Returns the open tasks to renew, the tasks named but not renewed, the planned
@@ -1931,7 +1942,7 @@ export async function planRegistrationDiff(projectRoot, state, { feature, plan, 
     if (Object.keys(changes).length === 0) continue;
     const fields = PLAN_FIELDS.filter((field) => changes[field] !== undefined);
     if (accepted) {
-      named.push({ id: item.id, status: 'accepted', fields, changes, message: `accepted: it keeps its acceptance and is not renewed`, command: `tinysdd task supersede --id ${item.id} --with NEW_ID --by OPERATOR --reason TEXT` });
+      named.push({ id: item.id, status: 'accepted', fields, changes, ...await replaceAccepted(root, state, task, 'accepted: it keeps its acceptance and is not renewed') });
       continue;
     }
     updates.push({ id: item.id, status: 'open', fields, changes });
@@ -1942,7 +1953,11 @@ export async function planRegistrationDiff(projectRoot, state, { feature, plan, 
   for (const task of Object.values(state.tasks)) {
     if (task.feature !== feature || task.closure || planned.has(task.id)) continue;
     const accepted = task.review?.verdict === 'accepted';
-    named.push({ id: task.id, status: 'removed', accepted, message: `no longer in the plan of ${feature}`, command: accepted ? `tinysdd task supersede --id ${task.id} --with NEW_ID --by OPERATOR --reason TEXT` : `tinysdd task close --id ${task.id} --by OPERATOR --reason TEXT` });
+    const gone = `no longer in the plan of ${feature}`;
+    const waiting = openDependents(state, task.id);
+    named.push({ id: task.id, status: 'removed', accepted, ...(accepted
+      ? await replaceAccepted(root, state, task, gone)
+      : { message: waiting.length > 0 ? `${gone}; close it after --update, once ${waiting.join(', ')} no longer wait for it` : gone, command: `tinysdd task close --id ${task.id} --by OPERATOR --reason TEXT` }) });
   }
   const list = {
     feature,
@@ -2009,7 +2024,6 @@ export async function applyPlanUpdate(projectRoot, options = {}) {
     }
     const touched = [...diff.updates.map((item) => item.id), ...diff.news];
     const shapes = new Map(touched.map((id) => [id, planShape(items.get(id), state.tasks[id])]));
-    const approvalOrder = dependenciesFirst(touched, (id) => shapes.get(id).dependsOn);
     const graph = new Map(Object.entries(state.tasks).map(([id, task]) => [id, { dependsOn: task.dependsOn, closed: Boolean(task.closure), label: task.closure ? closureLabel(task) : '' }]));
     for (const id of touched) graph.set(id, { dependsOn: shapes.get(id).dependsOn, closed: false, label: '' });
     assertPlanGraph(graph, touched);
@@ -2068,6 +2082,9 @@ export async function applyPlanUpdate(projectRoot, options = {}) {
       sizing.warnings.push(...await citedFileWarnings(root, state, state.tasks[id]));
       for (const message of sizing.warnings) warnings.push({ taskId: id, message });
     }
+    // Every planned task that still needs an approval, also one an earlier run without --update registered.
+    const pending = plan.map((item) => item.id).filter((id) => !state.tasks[id].closure && !state.tasks[id].approval && state.tasks[id].review?.verdict !== 'accepted');
+    const approvalOrder = dependenciesFirst(pending, (id) => state.tasks[id].dependsOn);
     return {
       updated: diff.updates.map((item) => item.id),
       registered: diff.news,

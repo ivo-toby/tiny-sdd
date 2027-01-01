@@ -210,7 +210,8 @@ test('change register --update: the s3 split renews open tasks after one confirm
     assert.deepEqual(done.registered, []);
     assert.deepEqual(done.differences, []);
     // The steps after the update: confirm the accepted slices that wait, then approve dependencies first.
-    assert.deepEqual(done.approvalOrder, ['broker-s3', 'broker-s4', 'broker-s5a']);
+    // broker-s3b was registered by the run without --update and still needs its approval.
+    assert.deepEqual(done.approvalOrder, ['broker-s3', 'broker-s3b', 'broker-s4', 'broker-s5a']);
     assert.deepEqual(done.confirmation.tasks, ['broker-s1', 'broker-s2']);
     assert.equal(done.confirmation.digest, confirm.confirmation.digest);
     // Every renewed task is bound to the whole new file list, so none stays on the old one.
@@ -264,7 +265,9 @@ test('change register --update: an accepted task that differs is named, not rene
     const named = listed.differences.find((item) => item.id === 'broker-s1');
     assert.equal(named.status, 'accepted');
     assert.deepEqual(named.fields, ['brief']);
-    assert.match(named.command, /task supersede --id broker-s1/u);
+    // broker-s4 still waits for broker-s1, so task supersede would be refused and is not named.
+    assert.equal(named.command, undefined);
+    assert.match(named.message, /cannot be superseded while broker-s4 wait/u);
     // The file list of the change did not change, only the bytes of one file: broker-s3 is not listed.
     // Its approval binds the old bytes, so it is stale until task approve binds the new ones.
     assert.deepEqual(listed.differences.map((item) => item.id), ['broker-s1']);
@@ -501,7 +504,7 @@ test('change register prints one line per task, names the file list of the chang
     const [head, confirmStep, approveStep] = done.trim().split('\n');
     assert.equal(head, 'Change broker-recut: renewed 3 open task(s) (broker-s3, broker-s4, broker-s5a) and registered 0 (none). Their approvals are removed.');
     assert.match(confirmStep, /^  1\. tinysdd change confirm --id broker-recut --by OPERATOR --digest [0-9a-f]{64} \(accepted slices waiting: broker-s1, broker-s2; /u);
-    assert.equal(approveStep, '  2. tinysdd task approve --id broker-s3 --by OPERATOR --reason TEXT, then broker-s4, then broker-s5a (dependencies first)');
+    assert.equal(approveStep, '  2. tinysdd task approve --id broker-s3 --by OPERATOR --reason TEXT, then broker-s3b, then broker-s4, then broker-s5a (dependencies first; a task is approved only after every task it waits for is accepted)');
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -555,5 +558,39 @@ test('worker start refuses a task that differs from the approved plan, and write
   } finally {
     await rm(root, { recursive: true, force: true });
     await rm(agentDir, { recursive: true, force: true });
+  }
+});
+
+test('change status: a change that was never registered reports no differences', async () => {
+  const root = await scenarioProject();
+  try {
+    for (const doc of ['brief', 'design', 'slices']) await approveDoc(root, doc);
+    const view = await changeStatus(root);
+    assert.equal(view.registration.differences, undefined);
+    assert.equal(view.next, 'register');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('an accepted difference names no command that would be refused and does not become the next step', async () => {
+  const root = await registeredScenario();
+  try {
+    await accept(root, 'broker-s1');
+    const path = `${CHANGE_DIR}/slices/s1/checks.json`;
+    const checks = await readJson(root, path);
+    checks.checks[0].timeoutMs += 1;
+    await writeJson(root, path, checks);
+    await approveDoc(root, 'slices');
+    // s1 is stale now and s4 waits for it, so supersede would be refused.
+    const [item] = (await register(root)).differences;
+    assert.equal(item.id, 'broker-s1');
+    assert.equal(item.command, undefined);
+    assert.match(item.message, /cannot be superseded while broker-s4 wait/u);
+    const view = await changeStatus(root);
+    assert.deepEqual(view.registration.differences.named, [{ id: 'broker-s1', status: 'accepted' }]);
+    assert.notEqual(view.next, 'register');
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

@@ -159,19 +159,19 @@ approved first. No file is removed. `design.md` still holds one sentence, such a
 through `change register`, with one confirmation; `task update` stays the route
 for one task.
 
-1. Agent: `tinysdd --json change register --id ID` (no `--update`) registers new
+1. First approve the changed documents ([staleness rule](#staleness)).
+2. Agent: `tinysdd --json change register --id ID` (no `--update`) registers new
    slices and lists each registered task that differs from the approved slices,
-   with its fields, the two paths of a changed brief, context or checks, and the
-   digest. Changed bytes alone are not listed; `task approve` binds them. Accepted tasks and tasks with a running launch are listed, not renewed.
-2. Operator says yes to the list. Agent: `tinysdd change register --id ID --update
+   with a digest. Changed bytes alone are not listed; `task approve` binds them.
+3. Operator says yes to the list. Agent: `tinysdd change register --id ID --update
    --by OPERATOR --reason TEXT --digest DIGEST`. It renews the listed open tasks in
-   one action (none is renewed if one is invalid). A renewed task loses its approval.
-3. As the [staleness rule](#staleness) requires: approve the changed documents
-   (brief, design, slices), and when `change status` lists accepted slices waiting
-   for a confirmation, `tinysdd change confirm --id ID --by OPERATOR --digest DIGEST`.
-4. Each renewed or new slice, in dependency order, on the operator's yes:
-   `tinysdd task approve --id SLICE --by OPERATOR --reason TEXT`. An accepted
-   slice approved again needs `task review` before it counts again.
+   one action, or none. A renewed task loses its approval. Stop a running launch
+   first; give a slice with a closed id a new id; `task close` a removed slice after.
+4. If `change status` lists accepted slices waiting: on the operator's yes,
+   `tinysdd change confirm --id ID --by OPERATOR --digest DIGEST`.
+5. Each renewed or new slice, dependencies first, on the operator's yes and only
+   once its dependencies are accepted: `tinysdd task approve --id SLICE --by
+   OPERATOR --reason TEXT`. A stale accepted slice approved again needs `task review`.
 
 Check the result with `tinysdd status --feature ID`. An old verification can
 still say `stale: approval`. Only the task state counts.

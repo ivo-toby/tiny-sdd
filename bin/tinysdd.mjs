@@ -1423,8 +1423,8 @@ function describeDifferences(items) {
         shownFileList.done = true;
       }
     }
-    if (item.status === 'open') return `${item.id} (open): ${parts.join('; ')}`;
-    if (item.status === 'accepted') return `${item.id} (accepted, not renewed): ${[...parts, item.command].join('; ')}`;
+    if (item.status === 'open') return `${item.id} (open): ${parts.join('; ') || 'file list of the change (named above)'}`;
+    if (item.status === 'accepted') return `${item.id} (accepted, not renewed): ${[...parts, item.command ?? item.message].join('; ')}`;
     if (item.status === 'active') return `${item.id} (worker running, refuses the update): ${item.message}; ${item.command}`;
     return `${item.id} (${item.status}): ${item.message}${item.command ? `; ${item.command}` : ''}`;
   });
@@ -1446,7 +1446,7 @@ function renewalNextSteps(report) {
   }
   const [first, ...rest] = report.approvalOrder ?? [];
   if (first !== undefined) {
-    steps.push(`  ${steps.length + 1}. tinysdd task approve --id ${first} --by OPERATOR --reason TEXT${rest.length > 0 ? `, then ${rest.join(', then ')}` : ''} (dependencies first)`);
+    steps.push(`  ${steps.length + 1}. tinysdd task approve --id ${first} --by OPERATOR --reason TEXT${rest.length > 0 ? `, then ${rest.join(', then ')}` : ''} (dependencies first; a task is approved only after every task it waits for is accepted)`);
   }
   return steps;
 }
