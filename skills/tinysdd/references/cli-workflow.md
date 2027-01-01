@@ -643,13 +643,16 @@ Change workers of an existing project (writes only the worker keys of
 `defaultWorker`, `warnings` and the resulting `config`):
 
 ```sh
-tinysdd worker set --worker NAME [--provider ID] [--model ID] [--profile ID|PATH]
+tinysdd worker set --worker NAME [--type pi|opencode] [--provider ID] [--model ID] [--opencode-config PATH] [--profile ID|PATH]
 tinysdd worker default --worker NAME
 tinysdd worker remove --worker NAME
 ```
 
 `worker set` creates a worker (`--provider` and `--model` required; the first
-worker becomes the default) or changes the given fields and keeps the rest. A
+worker becomes the default) or changes the given fields and keeps the rest.
+`--type opencode` needs `--opencode-config` (absolute path of the OpenCode config
+file); that flag is `INVALID_ARGUMENT` for a Pi worker, and `--type pi` on an
+OpenCode worker drops the path. Profiles match on the model route for both types. A
 new model takes the single profile measured on its exact route
 (`PROFILE_MATCH_AMBIGUOUS`: rerun with `--profile ID`; `PROFILE_ROUTE_MISMATCH`
 for a foreign profile); with none the worker has no profile and the old one is

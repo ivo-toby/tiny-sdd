@@ -357,11 +357,62 @@ test('human output is short and the commands are in the help', async () => {
   try {
     await box.cli('init');
     const set = await box.run(['worker', 'set', '--worker', 'coder', '--provider', 'p', '--model', 'titan/gemma']);
-    assert.match(set.stdout, /Added worker coder: p \/ titan\/gemma, profile gemma-v1 \(measured\)/u);
+    assert.match(set.stdout, /Added worker coder \(pi\): p \/ titan\/gemma, profile gemma-v1 \(measured\)/u);
     const help = await box.run(['help', 'worker']);
     for (const name of ['set', 'remove', 'default']) assert.match(help.stdout, new RegExp(`^\\s+${name}\\s`, 'mu'));
     const usage = await box.run(['worker', 'set', '--help']);
-    assert.match(usage.stdout, /worker set --worker NAME \[--provider ID\] \[--model ID\] \[--profile ID\|PATH\]/u);
+    assert.match(usage.stdout, /worker set --worker NAME \[--type pi\|opencode\] \[--provider ID\] \[--model ID\] \[--opencode-config PATH\] \[--profile ID\|PATH\]/u);
+  } finally {
+    await box.cleanup();
+  }
+});
+
+test('worker set makes an OpenCode worker, keeps its config file and can change its type', async () => {
+  const box = await sandbox([profile('gemma-v1', 'titan/gemma')]);
+  const file = join(box.root, 'opencode.json');
+  const other = join(box.root, 'other.json');
+  try {
+    await box.cli('init');
+    const created = await box.cli('worker', 'set', '--worker', 'oc', '--type', 'opencode', '--opencode-config', file, '--provider', 'lab', '--model', 'titan/gemma');
+    assert.equal(created.ok, true, JSON.stringify(created));
+    assert.deepEqual(created.data.current, { type: 'opencode', provider: 'lab', model: 'titan/gemma', opencodeConfig: file, profile: 'gemma-v1' });
+    assert.equal(created.data.profile.id, 'gemma-v1');
+    assert.equal((await box.cli('config', 'validate')).ok, true);
+    const moved = await box.cli('worker', 'set', '--worker', 'oc', '--opencode-config', other);
+    assert.equal(moved.data.config.workers.oc.opencodeConfig, other);
+    assert.equal(moved.data.config.workers.oc.type, 'opencode');
+    const toPi = await box.cli('worker', 'set', '--worker', 'oc', '--type', 'pi');
+    assert.equal(toPi.ok, true, JSON.stringify(toPi));
+    assert.deepEqual(toPi.data.config.workers.oc, { type: 'pi', provider: 'lab', model: 'titan/gemma', profile: 'gemma-v1' });
+    assert.match(toPi.data.warnings.join('\n'), /opencodeConfig is removed/u);
+    const back = await box.cli('worker', 'set', '--worker', 'oc', '--type', 'opencode');
+    assert.equal(back.error.code, 'INVALID_ARGUMENT');
+    const again = await box.cli('worker', 'set', '--worker', 'oc', '--type', 'opencode', '--opencode-config', file);
+    assert.equal(again.data.config.workers.oc.opencodeConfig, file);
+    assert.equal((await box.cli('config', 'validate')).ok, true);
+  } finally {
+    await box.cleanup();
+  }
+});
+
+test('worker set refuses a bad type, a relative config path and a config file on a Pi worker, and writes nothing', async () => {
+  const box = await sandbox();
+  try {
+    await box.cli('init');
+    await box.cli('worker', 'set', '--worker', 'pi1', '--provider', 'p', '--model', 'm');
+    const before = await box.rawConfig();
+    const file = join(box.root, 'opencode.json');
+    const attempts = [
+      ['--worker', 'pi1', '--type', 'claude'],
+      ['--worker', 'pi1', '--opencode-config', file],
+      ['--worker', 'pi1', '--type', 'opencode', '--opencode-config', 'relative.json'],
+      ['--worker', 'new', '--type', 'pi', '--opencode-config', file, '--provider', 'p', '--model', 'm'],
+      ['--worker', 'new', '--type', 'opencode', '--provider', 'p', '--model', 'm'],
+    ];
+    for (const args of attempts) assert.equal((await box.cli('worker', 'set', ...args)).error.code, 'INVALID_ARGUMENT', args.join(' '));
+    assert.equal(await box.rawConfig(), before);
+    const help = await box.run(['worker', 'set', '--help']);
+    assert.match(help.stdout, /--opencode-config PATH/u);
   } finally {
     await box.cleanup();
   }

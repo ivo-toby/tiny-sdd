@@ -215,7 +215,7 @@ function parseCommand(args) {
   if (command === 'worker') {
     if (!['run', 'start', 'status', 'stop', 'settings', 'events', 'set', 'remove', 'default'].includes(subcommand)) throw cliError(`worker requires run, start, status, stop, events, settings, set, remove, or default.\n\n${commandHelp('worker')}`);
     const allowedBySubcommand = {
-      set: new Map([['worker', 'value'], ['provider', 'value'], ['model', 'value'], ['profile', 'value']]),
+      set: new Map([['worker', 'value'], ['provider', 'value'], ['model', 'value'], ['profile', 'value'], ['type', 'value'], ['opencode-config', 'value']]),
       remove: new Map([['worker', 'value']]),
       default: new Map([['worker', 'value']]),
       settings: new Map([['worker', 'value'], ['profile', 'value'], ['entry-kind', 'value'], ['observed-reasoning-tokens', 'value']]),
@@ -1094,7 +1094,7 @@ async function run(argv) {
     reason: parsed.values.reason,
   });
   else if (parsed.command === 'worker' && parsed.subcommand === 'set') {
-    data = await setWorker(project, parsed.values);
+    data = await setWorker(project, { ...parsed.values, opencodeConfig: parsed.values['opencode-config'] });
     presentation = 'worker-set';
   }
   else if (parsed.command === 'worker' && parsed.subcommand === 'remove') {
@@ -1371,7 +1371,7 @@ function writeResult(result, json) {
     const data = result.data;
     const entry = data.current;
     const profile = data.profile.id === undefined ? 'no profile' : `profile ${data.profile.id} (${data.profile.measured ? 'measured' : data.profile.status})`;
-    process.stdout.write(`${data.created ? 'Added' : data.changed ? 'Changed' : 'Unchanged'} worker ${data.worker}: ${entry.provider} / ${entry.model}, ${profile}.\n`);
+    process.stdout.write(`${data.created ? 'Added' : data.changed ? 'Changed' : 'Unchanged'} worker ${data.worker} (${entry.type}): ${entry.provider} / ${entry.model}, ${profile}.\n`);
     if (data.changed) process.stdout.write('Takes effect at the next worker start; approvals are not changed.\n');
     for (const warning of data.warnings) process.stderr.write(`Warning: ${warning}\n`);
     return;
