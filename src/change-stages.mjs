@@ -550,7 +550,7 @@ export async function approveChangeDocument(projectRoot, options = {}) {
     if (current.state === 'approved') {
       return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, id, doc, digest, alreadyApproved: true, approval: current.approval, stage: view.stage };
     }
-    await validateDocument(root, id, doc);
+    const validated = await validateDocument(root, id, doc);
     // Re-read after validation: the files must still be the ones that were approved.
     const after = documentDigest(await collectDocument(root, id, doc));
     if (after !== digest) {
@@ -560,7 +560,8 @@ export async function approveChangeDocument(projectRoot, options = {}) {
     state.changeApprovals = { ...(state.changeApprovals ?? {}) };
     state.changeApprovals[id] = { ...(state.changeApprovals[id] ?? {}), [doc]: { kind: 'approved', digest, by, approvedAt } };
     const next = await inspect(root, id, state, events);
-    return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, id, doc, digest, alreadyApproved: false, approval: { by, at: approvedAt, digest }, stage: next.stage };
+    const warnings = (validated?.warnings ?? []).map((warning) => ({ code: warning.code, message: warning.message }));
+    return { schemaVersion: CHANGE_STAGE_SCHEMA_VERSION, id, doc, digest, alreadyApproved: false, approval: { by, at: approvedAt, digest }, stage: next.stage, ...(warnings.length > 0 ? { warnings } : {}) };
   });
 }
 

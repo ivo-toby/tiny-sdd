@@ -1575,6 +1575,7 @@ function writeResult(result, json) {
     process.stdout.write(report.alreadyApproved
       ? `Change ${report.id}: ${report.doc} was already approved for ${report.digest}.\n`
       : `Change ${report.id}: ${report.doc} approved (${report.digest}). Stage: ${report.stage}.\n`);
+    for (const warning of report.warnings ?? []) process.stderr.write(`Warning: ${warning.message}\n`);
     return;
   }
   if (result.presentation === 'change-confirm') {

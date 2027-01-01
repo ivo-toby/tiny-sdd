@@ -246,10 +246,6 @@ export function parseSliceDocument(text) {
   if (implementationFiles.some((item) => sliceTests.includes(item))) {
     invalid('slice.implementationFiles and slice.sliceTests must be disjoint');
   }
-  // A worker may not own review evidence; task apply would refuse the plan (#301).
-  for (const item of [...implementationFiles, ...sliceTests]) {
-    if (isReviewEvidencePath(item)) invalid(`slice allowed path may not name review evidence under docs/reviews/: ${item}`);
-  }
   if (value.workerReason !== undefined && value.worker === undefined) invalid('slice.workerReason needs slice.worker');
   return {
     schemaVersion: 1,
@@ -629,6 +625,13 @@ export async function validateChange(projectRootOrOptions, changePathArgument, o
     const value = parseSliceDocument(descriptorFile.text);
     if (sliceIds.has(value.id)) invalid(`slice id is repeated: ${value.id}`);
     sliceIds.add(value.id);
+    // A slice may not allow review evidence: task apply would refuse a run that
+    // changes it. A registered slice keeps its entry, so it gets a warning (#301).
+    for (const filePath of [...value.implementationFiles, ...value.sliceTests].filter(isReviewEvidencePath)) {
+      const message = `slice ${value.id} allows ${filePath}, which is review evidence under docs/reviews/ that task apply never writes`;
+      if (!registered.get(value.id)?.allow?.includes(filePath)) throw tinyError('REVIEW_PATH_IN_SLICE', message, { sliceId: value.id, path: filePath });
+      registrationWarnings.push({ code: 'REVIEW_PATH_IN_SLICE', message: `${message}; the registered task keeps it, and a run that changes it is refused. Remove it with task update --allow while the slice is open`, details: { sliceId: value.id, path: filePath } });
+    }
     addRead(files, descriptorFile);
     const brief = await readBounded(root, value.brief, { label: `slice ${value.id} brief` });
     const context = await readBounded(root, value.context, { label: `slice ${value.id} context` });
