@@ -265,7 +265,7 @@ tinysdd task approve --id reservations-s1 --by operator --reason "reviewed"
 - `change approve` records the approval only if the files still hash to
   `--digest`, the document exists and validates (brief and design: non-empty,
   and `feature-checks.json` parses; slices: `change validate --ready`), and the
-  previous document is approved or skipped. Approving what is already approved
+  every earlier document (brief, then design) is approved or skipped. Approving what is already approved
   with the same digest changes nothing (`alreadyApproved: true`).
 - `change skip` is only for the design and needs the brief approved. A skip
   binds nothing; approving the design later replaces it.

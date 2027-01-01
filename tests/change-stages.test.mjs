@@ -294,6 +294,28 @@ test('upstream edits move the stage back; a stale document is not approved again
   }
 });
 
+test('slices cannot be approved while an earlier document is stale, even when the one before is approved', async () => {
+  const root = await fixtureProject();
+  try {
+    await approve(root, 'brief', (await status(root)).documents.brief.digest);
+    await approve(root, 'design', (await status(root)).documents.design.digest);
+    const slicesDigest = (await status(root)).documents.slices.digest;
+    await writeFile(join(root, 'changes', ID, 'proposal.md'), `${await readFile(join(root, 'changes', ID, 'proposal.md'), 'utf8')}\nedited after approval\n`);
+    const view = await status(root);
+    assert.equal(view.documents.brief.state, 'stale');
+    assert.equal(view.documents.design.state, 'approved');
+    assert.equal(view.documents.slices.approvable.ok, false);
+    assert.equal(view.documents.slices.approvable.code, 'CHANGE_PREVIOUS_NOT_APPROVED');
+    const refusal = await refused(root, 'CHANGE_PREVIOUS_NOT_APPROVED', 'change', 'approve', '--id', ID, '--doc', 'slices', '--by', 'operator', '--digest', slicesDigest);
+    assert.equal(refusal.details.previous, 'brief');
+    await approve(root, 'brief', view.documents.brief.digest);
+    assert.equal((await status(root)).documents.slices.approvable.ok, true);
+    await approve(root, 'slices', slicesDigest);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('register: refused unless every document is approved or skipped and fresh', async () => {
   const root = await fixtureProject();
   try {

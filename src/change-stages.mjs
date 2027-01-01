@@ -457,17 +457,13 @@ async function validateDocument(root, id, doc) {
   return null;
 }
 
-function previousDoc(doc) {
-  return CHANGE_DOCUMENTS[CHANGE_DOCUMENTS.indexOf(doc) - 1];
-}
-
+// Every earlier document must be settled, not only the one before it: an
+// approved slices under a stale brief would be approved against an outdated brief.
 function assertPrevious(view, doc, verb) {
-  const previous = previousDoc(doc);
+  const previous = CHANGE_DOCUMENTS.slice(0, CHANGE_DOCUMENTS.indexOf(doc)).find((item) => !settled(view.documents[item]));
   if (previous === undefined) return;
   const state = view.documents[previous].state;
-  if (!settled(view.documents[previous])) {
-    throw tinyError('CHANGE_PREVIOUS_NOT_APPROVED', `${previous} must be approved${doc === 'design' || doc === 'slices' ? ' or skipped' : ''} before ${doc} can be ${verb} (it is ${state})`, { doc, previous, previousState: state });
-  }
+  throw tinyError('CHANGE_PREVIOUS_NOT_APPROVED', `${previous} must be approved${previous === 'design' ? ' or skipped' : ''} before ${doc} can be ${verb} (it is ${state})`, { doc, previous, previousState: state });
 }
 
 // Everything approve checks before it records, so `change status` can show the
