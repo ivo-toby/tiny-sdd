@@ -5,7 +5,10 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { checkRunnerAvailable, runCheck } from './check-runner.mjs';
 import { containedSymlinkTarget } from './fs-utils.mjs';
 
+// Requests the channel accepts in one run: one per run_checks call, so the
+// worker passes its tool-call limit. The ceiling bounds the host work a flood can cause.
 const MAX_REQUESTS = 64;
+const MAX_REQUESTS_CEILING = 10001;
 const MAX_REQUEST_BYTES = 1024;
 const REQUEST_NAME = /^[a-f0-9]{64}\.json$/u;
 const digest = (value) => createHash('sha256').update(value).digest('hex');
@@ -230,8 +233,9 @@ export async function identifyDependencyMounts({ manifest, sourceRoot, allowedPa
   return { mounts, dependencyIdentity };
 }
 
-export async function createCheckChannel({ manifest, sourceRoot, workspace, artifactDir, tempRoot, allowedPaths, maxCheckRuns, runner = runCheck, nodeRoot, dependencies, tool = 'pi-extension' }) {
+export async function createCheckChannel({ manifest, sourceRoot, workspace, artifactDir, tempRoot, allowedPaths, maxCheckRuns, maxRequests = MAX_REQUESTS, runner = runCheck, nodeRoot, dependencies, tool = 'pi-extension' }) {
   if (!Object.hasOwn(CHECK_TOOLS, tool)) throw new Error(`unknown check tool: ${tool}`);
+  if (!Number.isInteger(maxRequests) || maxRequests < 1 || maxRequests > MAX_REQUESTS_CEILING) throw new Error(`maxRequests must be an integer from 1 to ${MAX_REQUESTS_CEILING}`);
   const { mounts, dependencyIdentity } = dependencies ?? await identifyDependencyMounts({ manifest, sourceRoot, allowedPaths });
   const root = await mkdtemp(join(tempRoot, 'tinysdd-channel-'));
   const requests = join(root, 'requests');
@@ -330,7 +334,7 @@ export async function createCheckChannel({ manifest, sourceRoot, workspace, arti
     }
     let entries = 0;
     for await (const entry of await opendir(requests)) {
-      if (++entries > MAX_REQUESTS * 2) throw new Error('too many outstanding check requests');
+      if (++entries > maxRequests * 2) throw new Error('too many outstanding check requests');
       if (entry.name.endsWith('.tmp')) {
         const info = await lstat(join(requests, entry.name)).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
         if (!info) continue;
@@ -347,7 +351,7 @@ export async function createCheckChannel({ manifest, sourceRoot, workspace, arti
         }
         continue;
       }
-      if (seen.size >= MAX_REQUESTS) throw new Error('check request limit exceeded');
+      if (seen.size >= maxRequests) throw new Error('check request limit exceeded');
       seen.set(entry.name, identity);
       if (!REQUEST_NAME.test(entry.name)) { await log({ error: { code: 'CHECK_REQUEST_INVALID', message: 'invalid request filename' } }); continue; }
       if (closed) break;
