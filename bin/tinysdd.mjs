@@ -993,8 +993,9 @@ async function run(argv) {
     ? await configShow(project, { worker: parsed.values.worker, profile: parsed.values.profile })
     : await configValidate(project, { worker: parsed.values.worker, profile: parsed.values.profile });
   else if (parsed.command === 'status') {
-    data = await controllerStatus(project, { feature: parsed.values.feature });
-    const plan = await planStatusFor(project, data.tasks);
+    const state = await readControllerState(project);
+    data = await controllerStatus(project, { feature: parsed.values.feature, state });
+    const plan = await planStatusFor(project, data.tasks, state);
     if (plan.changes.length > 0) data = { ...data, planChanges: plan.changes };
     if (plan.problems.length > 0) data = { ...data, planProblems: plan.problems };
     return { ok: true, data, presentation: 'status' };
@@ -1366,12 +1367,12 @@ function describeStatusTask(task) {
 
 // The registered tasks follow a re-cut plan only after `change register --update`; these name the changes that do not yet (#304).
 // A plan that cannot be checked is a problem of its own: status still succeeds and names it.
-async function planStatusFor(project, tasks) {
+async function planStatusFor(project, tasks, state) {
   const features = [...new Set(tasks.map((task) => task.feature).filter((feature) => feature !== undefined))].sort();
   const changes = [];
   const problems = [];
   for (const feature of features) {
-    const diff = await planDifferences(project, feature);
+    const diff = await planDifferences(project, feature, { state });
     if (diff?.problem) {
       problems.push({ feature, ...diff.problem });
       continue;
@@ -1388,9 +1389,10 @@ function planProblemText(problem) {
 
 // A warning for task approve and worker start when the task differs from the approved plan of its change.
 async function planWarningsFor(project, taskId) {
-  const feature = (await readControllerState(project)).tasks[taskId]?.feature;
+  const state = await readControllerState(project);
+  const feature = state.tasks[taskId]?.feature;
   if (feature === undefined) return [];
-  const diff = await planDifferences(project, feature);
+  const diff = await planDifferences(project, feature, { state });
   const entry = diff === null || diff.problem !== undefined ? undefined : [...diff.updates, ...diff.named].find((item) => item.id === taskId && item.status !== 'closed');
   if (entry === undefined) return [];
   const what = entry.status === 'open' ? `differs in ${entry.fields.join(', ')}` : entry.status;

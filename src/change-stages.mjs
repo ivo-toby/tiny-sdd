@@ -504,7 +504,7 @@ export async function changeStatus(projectRoot, options = {}) {
   }
   // A re-cut plan that the registered tasks do not follow yet: name the next step, even when every document is approved.
   // A plan that cannot be read is shown as a problem, and the next step is to fix the slices, never to run tasks.
-    const differences = await planDifferences(root, id);
+  const differences = await planDifferences(root, id, { state, events });
   if (differences?.problem) {
     view.registration.problem = differences.problem;
     if (view.stage !== 'accepted') view.next = 'fix-slices';
@@ -635,12 +635,13 @@ function plannedSources(validated) {
 }
 
 /** Differences between the registered tasks and the approved slices, or null while a document is not settled. Reads only. */
-export async function planDifferences(projectRoot, id) {
+// `options.state` and `options.events` are what the caller has just read, so the state is not read twice.
+export async function planDifferences(projectRoot, id, options = {}) {
   let root = projectRoot;
   try {
     root = await canonicalProjectRoot(projectRoot);
-    const state = await readControllerState(root);
-    const events = await readEvents(root);
+    const state = options.state ?? await readControllerState(root);
+    const events = options.events ?? await readEvents(root);
     const view = await inspect(root, id, state, events);
     if (!CHANGE_DOCUMENTS.every((doc) => settled(view.documents[doc]))) return null;
     const validated = await validateDocument(root, id, 'slices');

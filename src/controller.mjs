@@ -264,24 +264,34 @@ async function validateTaskInputs(root, task, { refreshPreparation = false } = {
 // classification both use these records, so they see the same bytes. A symlink
 // or special file is kept as an `invalid` record: the digest refuses it, and the
 // acceptance check reports it as a change that is never confirmable.
-async function preparationFacts(root, preparation) {
+// `cache` is the per-pass cache of one inspection: every task of a change binds the same files,
+// so each file is read once per pass, not once per task.
+async function preparationFacts(root, preparation, cache) {
   const facts = [];
   for (const entry of preparation) {
-    const absolute = (await resolveProjectPath(root, entry.path, { allowMissing: true })).absolutePath;
-    try {
-      const info = await lstat(absolute);
-      if (info.isSymbolicLink() || !info.isFile()) {
-        facts.push({ path: entry.path, invalid: true });
-        continue;
-      }
-      const content = await readFile(absolute);
-      facts.push({ path: entry.path, exists: true, bytes: content.byteLength, sha256: sha256(content) });
-    } catch (caught) {
-      if (caught?.code !== 'ENOENT') throw caught;
-      facts.push({ path: entry.path, exists: false });
+    const key = cache === undefined ? undefined : `preparation:${entry.path}`;
+    if (key !== undefined && cache.has(key)) {
+      facts.push(cache.get(key));
+      continue;
     }
+    const fact = await preparationFact(root, entry);
+    if (key !== undefined) cache.set(key, fact);
+    facts.push(fact);
   }
   return facts;
+}
+
+async function preparationFact(root, entry) {
+  const absolute = (await resolveProjectPath(root, entry.path, { allowMissing: true })).absolutePath;
+  try {
+    const info = await lstat(absolute);
+    if (info.isSymbolicLink() || !info.isFile()) return { path: entry.path, invalid: true };
+    const content = await readFile(absolute);
+    return { path: entry.path, exists: true, bytes: content.byteLength, sha256: sha256(content) };
+  } catch (caught) {
+    if (caught?.code !== 'ENOENT') throw caught;
+    return { path: entry.path, exists: false };
+  }
 }
 
 function factRecord(fact) {
@@ -1115,7 +1125,7 @@ async function inspectTaskUncached(projectRoot, state, task, nextSeen, cache) {
   const checksDigest = task.checks
     ? await readProjectFile(projectRoot, task.checks, taskBriefOptions()).then((text) => sha256(text)).catch(() => undefined)
     : null;
-  const facts = await preparationFacts(projectRoot, task.preparation ?? []).catch(() => undefined);
+  const facts = await preparationFacts(projectRoot, task.preparation ?? [], cache).catch(() => undefined);
   const factMap = new Map((facts ?? []).map((fact) => [fact.path, fact]));
   const preparationDigest = facts === undefined ? undefined : preparationDigestOf(facts);
   const protectDigest = task.protect ? await protectDigestOf(projectRoot, task.protect, factMap).catch(() => undefined) : null;
@@ -3678,11 +3688,12 @@ export async function advancePhase(projectRoot, options = {}) {
   return advancePhaseGate(root, { ...options, ...phaseCallbacks(root, policy) });
 }
 
-export async function controllerStatus(projectRoot, { feature } = {}) {
+// `state` is the controller state the caller has just read; without it the state is read here.
+export async function controllerStatus(projectRoot, { feature, state: given } = {}) {
   const selectedFeature = feature === undefined ? undefined : validateFeature(feature);
   const root = await canonicalProjectRoot(projectRoot);
   const info = await layout(root, { create: false });
-  const state = await readState(info);
+  const state = given ?? await readState(info);
   const tasks = [];
   const cache = new Map();
   for (const task of Object.values(state.tasks)) {
